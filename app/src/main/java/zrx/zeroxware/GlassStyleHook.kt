@@ -120,13 +120,27 @@ internal object GlassStyleHook {
                             if (args[0] is Boolean) args[0] = false
                             else if (args[0] is Bundle) args[0] = Bundle(args[0] as Bundle).apply { putBoolean("enable", false) }
                         }
-                        "setMaterialCustomized" -> if (style.recolors && args.size >= 10 && args[2] is Int) recolor(args, style)
+                        "setMaterialCustomized" -> if (style.recolors && args.size >= 10 && args[2] is Int) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false)
+                        // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
+                        "setMaterialMaskFusion" -> if (style.recolors && args.size >= 9 && args[1] is Int) recolor(args, style, 1, if (args.size >= 12) 3 else 2, true)
                         "setMaterial" -> if (args.size == 1 && args[0] is Bundle && !style.highlights) {
                             // RemoteViews (widgets) carry the stroke light as a nested bundle.
                             val bundle = Bundle(args[0] as Bundle)
                             bundle.getBundle("setGlassEffectInnerStrokeLight")?.let { bundle.putBundle("setGlassEffectInnerStrokeLight", muted(it)) }
                             args[0] = bundle
                         }
+                    }
+                }
+
+                override fun afterSafe(param: MethodHookParam) {
+                    // Presets (the control center's tiles) resolve their masks inside the framework:
+                    // the tint goes on top as an extra mask.
+                    if (method.name == "setMaterial" && param.args.firstOrNull() is Int) {
+                        val view = param.thisObject as? View ?: return
+                        // The plugin's views carry its own context: check the process instead.
+                        if (android.app.Application.getProcessName() != SYSTEM_UI) return
+                        presets[view] = true
+                        overlay(view, style(view.context))
                     }
                 }
             })
@@ -136,6 +150,11 @@ internal object GlassStyleHook {
 
     /** Keeps the call (in call order, Bundles copied) before the hook rewrites its arguments. */
     private fun remember(view: View, method: Method, args: Array<Any?>) {
+        // A preset is not replayed: it would reset the group and region set after it.
+        if (method.name == "setMaterial" && args.firstOrNull() is Int) {
+            if (!observing) observe(view.context)
+            return
+        }
         val copy = copied(args)
         synchronized(calls) {
             val log = calls.getOrPut(view) { LinkedHashMap() }
@@ -160,6 +179,8 @@ internal object GlassStyleHook {
     private fun restyle() {
         cached = null
         val replay = synchronized(calls) { calls.map { (view, log) -> view to log.entries.map { it.key to it.value } } }
+        val tinted = synchronized(presets) { presets.keys.toList() }
+        tinted.forEach { view -> view.post { overlay(view, style(view.context)); view.invalidate() } }
         replay.forEach { (view, log) ->
             view.post {
                 log.forEach { (method, args) ->
@@ -169,7 +190,7 @@ internal object GlassStyleHook {
                 view.invalidate()
             }
         }
-        HookDiagnostics.event(TAG, "RESTYLED", "${replay.size} views")
+        HookDiagnostics.event(TAG, "RESTYLED", "${replay.size} views, ${tinted.size} presets")
     }
 
     private fun copied(args: Array<Any?>): Array<Any?> = Array(args.size) { (args[it] as? Bundle)?.let(::Bundle) ?: args[it] }
@@ -180,28 +201,53 @@ internal object GlassStyleHook {
     }
 
     /**
-     * setMaterialCustomized(blurRadius, saturation, color1, opacity1, fusion1, color2, opacity2,
-     * fusion2, [color3, opacity3, fusion3,] finalOpacity, finalFusion[, positionType]).
+     * The masks of setMaterialCustomized(blurRadius, saturation, color1, opacity1, fusion1, color2,
+     * opacity2, fusion2, [color3, opacity3, fusion3,] finalOpacity, finalFusion[, positionType])
+     * from [first] = 2, or of setMaterialMaskFusion(saturation, color1, ...) from [first] = 1.
+     * The shade's background is made of dense blend masks ([denseBlend]); elsewhere a dense mask is
+     * a state fill (an active tile, a slider's level), not the glass itself.
      */
-    private fun recolor(args: Array<Any?>, style: Style) {
-        val masks = if (args.size >= 13) 3 else 2
+    private fun recolor(args: Array<Any?>, style: Style, first: Int, masks: Int, denseBlend: Boolean) {
         for (mask in 0 until masks) {
-            val at = 2 + mask * 3
+            val at = first + mask * 3
             val color = args[at] as? Int ?: continue
             val opacity = args[at + 1] as? Float ?: continue
             val fusion = args[at + 2] as? Int ?: continue
-            // A dense mask is a state fill (an active tile, a slider's level), not the glass itself.
-            if (opacity >= STATE_FILL_OPACITY) continue
+            if (opacity >= STATE_FILL_OPACITY && !(denseBlend && fusion != 0)) continue
             args[at] = style.color(color)
             args[at + 1] = style.opacity(opacity, fusion)
         }
     }
 
+    private val presets = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+    private val maskAdd: Method? by lazy {
+        val i = Int::class.javaPrimitiveType
+        val f = Float::class.javaPrimitiveType
+        runCatching { View::class.java.getMethod("setMaterialMaskAdd", i, f, i, i, f, i, i, f, i) }
+            .onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "setMaterialMaskAdd", it) }
+            .getOrNull()
+    }
+
+    /**
+     * The tint and the tone as extra masks over a preset: the tint at up to 35%, white or black at
+     * up to 45%. Masks at zero opacity clear an earlier overlay.
+     */
+    private fun overlay(view: View, style: Style) {
+        val method = maskAdd ?: return
+        val tint = if (style.tint != 0) (style.tint or 0xFF000000.toInt()) else 0
+        val tintOpacity = if (style.tint != 0) 0.35f * style.strength else 0f
+        val tone = if (style.tone > 0f) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        val toneOpacity = 0.45f * abs(style.tone)
+        runCatching { method.invoke(view, tint, tintOpacity, 0, tone, toneOpacity, 0, 0, 0f, 0) }
+            .onFailure { HookDiagnostics.event(TAG, "OVERLAY_FAILED", view.javaClass.name, it) }
+    }
+
+    private const val SYSTEM_UI = "com.android.systemui"
     private const val STYLE_TTL_MS = 2_000L
     private const val STATE_FILL_OPACITY = 0.6f
     private val HOOKED = setOf(
         "setGlassEffectInnerStrokeLight", "setGlassEffectHighInnerStrokeLight",
         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed",
-        "setMaterialCustomized", "setMaterial"
+        "setMaterialCustomized", "setMaterial", "setMaterialMaskFusion"
     )
 }
