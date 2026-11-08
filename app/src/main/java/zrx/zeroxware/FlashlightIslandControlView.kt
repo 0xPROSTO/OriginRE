@@ -443,13 +443,29 @@ class FlashlightIslandControlView(context: Context) : View(context) {
             }.getOrNull()
         }
 
+        /**
+         * The brightest torch level that is still brighter than the one below it. The X300's HAL
+         * reports six levels, but only 1–4 are torch currents (60, 111, 156, 195 mA per LED in the
+         * aw36515 kernel log); 5 stays at 195 mA and 6 drops to 130 mA. vivo's own flashlight
+         * panel offers the same four gears (`MoveGearLevel.GEAR_ONE`..`GEAR_MAX`) whenever
+         * `persist.vendor.camera.vivo_torch` is set, so the levels above are left out there.
+         */
         fun maximumStrength(context: Context): Int {
             val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val id = flashCameraId(context) ?: return 1
             if (Build.VERSION.SDK_INT < 33) return 1
-            return runCatching {
+            val reported = runCatching {
                 manager.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
             }.getOrDefault(1)
+            return if (vivoTorchGears()) reported.coerceAtMost(VIVO_TORCH_GEARS) else reported
         }
+
+        private const val VIVO_TORCH_GEARS = 4
+
+        private fun vivoTorchGears(): Boolean = runCatching {
+            Class.forName("android.os.SystemProperties")
+                .getMethod("getInt", String::class.java, Int::class.javaPrimitiveType)
+                .invoke(null, "persist.vendor.camera.vivo_torch", 0) as Int > 0
+        }.getOrDefault(false)
     }
 }
