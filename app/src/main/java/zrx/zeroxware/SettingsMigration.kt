@@ -1,0 +1,18 @@
+package zrx.zeroxware
+
+import android.content.Context
+import android.provider.Settings
+import android.util.Log
+
+/** Settings saved by older ZeroXWare builds that newer hooks read differently. */
+object SettingsMigration {
+    fun run(context: Context) {
+        runCatching {
+            val resolver = context.contentResolver
+            // The clock styles but the anime one are gone: an anime clock stays on.
+            if (Settings.Global.getString(resolver, Keys.LOCK_CLOCK_ANIME) == null &&
+                Settings.Global.getString(resolver, "zeroxware_lock_clock_style") == "anime"
+            ) Settings.Global.putString(resolver, Keys.LOCK_CLOCK_ANIME, "1")
+        }.onFailure { Log.w("ZeroXWare", "Settings migration failed", it) }
+    }
+}

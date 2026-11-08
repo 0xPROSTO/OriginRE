@@ -1,0 +1,23 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = "OriginIconPacks"
+include(":app")
+include(":xposed-api-stub")
+include(":libxposed-api", ":libxposed-service", ":libxposed-interface")
+project(":libxposed-api").projectDir = file("vendor/libxposed-api")
+project(":libxposed-service").projectDir = file("vendor/libxposed-service")
+project(":libxposed-interface").projectDir = file("vendor/libxposed-interface")

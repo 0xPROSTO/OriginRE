@@ -1,0 +1,267 @@
+package zrx.zeroxware
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.provider.Settings
+import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+
+/**
+ * Glass in notifications. App icons come from vivo's
+ * `NotificationImageUtil.getDefaultVivoThemeIcon(Context, String)` (status bar and rows) and are
+ * redrawn the way the home screen draws glass icons: themed glass when themed icons are on,
+ * otherwise the app's own glyph on a glass plate.
+ *
+ * The rest of a row is switched part by part: system apps' own icons, avatars (conversation and
+ * sender pictures, and the large icon vivo shows in the app icon's place) and media previews (big
+ * pictures, thumbnails, images in messages). They turn monochrome and see-through. vivo's own
+ * glass material under them (a liquid glass switch) was tried and removed at the user's request.
+ * A row is decorated whenever it is set up or updated: an update reuses its views (messaging rows
+ * even recycle their message groups), which came back in colour otherwise.
+ * The settings ask for a SystemUI restart, so they are read once.
+ */
+object NotificationGlassHook {
+    private const val IMAGE_UTIL = "com.vivo.systemui.statusbar.utils.NotificationImageUtil"
+    private const val REDRAW_HELPER = "com.vivo.systemui.statusbar.notification.NotificationIconRedrawHelper"
+    private const val SUMMARY_RES = "vivo.summaryIconRes"
+    private const val SUMMARY_BITMAP = "vivo.summaryIconResBitmap"
+    /** Glyph key of summary pictures: matches no app, so the glyph comes from the picture itself. */
+    private const val SUMMARY_GLYPH = "zeroxware.summary"
+    private const val CONTENT_VIEW = "com.android.systemui.statusbar.notification.row.NotificationContentView"
+    private const val ROW = "com.android.systemui.statusbar.notification.row.ExpandableNotificationRow"
+    private const val IMAGE_MESSAGE = "com.android.internal.widget.MessagingImageMessage"
+    private val AVATARS = setOf("conversation_icon", "conversation_face_top", "conversation_face_bottom", "message_icon", "left_icon")
+    private val PREVIEWS = setOf("right_icon", "big_picture")
+    /** Opacity of see-through avatars and previews: the row's glass shows through them. */
+    private const val SEE_THROUGH = 150
+    private val cache = android.util.LruCache<String, Bitmap>(48)
+    @Volatile private var mode: Int = -1
+    private val ours = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<Bitmap, Boolean>()))
+    private val systemApps = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private class Parts(val system: Boolean, val avatars: Boolean, val previews: Boolean) {
+        val any get() = system || avatars || previews
+    }
+    @Volatile private var parts: Parts? = null
+
+    fun install(loader: ClassLoader) {
+        val util = HookDiagnostics.findClass(IMAGE_UTIL, false, loader)
+        HookBridge.hookAllMethods(util, "getDefaultVivoThemeIcon", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val original = param.result as? Bitmap ?: return
+                if (original.isRecycled) return
+                val context = param.args.firstOrNull() as? Context ?: return
+                val pkg = param.args.getOrNull(1) as? String ?: return
+                val glass = mode(context)
+                if (glass == 0) return
+                val key = "$pkg:${original.width}:${context.resources.configuration.uiMode}"
+                val result = cache.get(key) ?: render(context, pkg, original, glass)?.also { cache.put(key, it); ours += it } ?: return
+                param.result = result
+                HookDiagnostics.applied("NotificationGlassHook", "status bar icon on glass")
+            }
+        })
+        runCatching { installSummaryIcons(loader) }.onFailure { HookDiagnostics.event("NotificationGlassHook", "INSTALL_ERROR", "summary icons", it) }
+        runCatching { installRowParts(loader) }.onFailure { HookDiagnostics.event("NotificationGlassHook", "INSTALL_ERROR", "row parts", it) }
+    }
+
+    /**
+     * Each layout of a row (collapsed, expanded, heads-up) is decorated when it is set, and all of
+     * them again after every update of the row (`ExpandableNotificationRow.onNotificationUpdated`).
+     */
+    private fun installRowParts(loader: ClassLoader) {
+        val content = HookDiagnostics.findClass(CONTENT_VIEW, false, loader)
+        val sbnField = runCatching { content.getField("mSbn") }.getOrNull()
+        fun decorateLayout(layout: Any, child: View) {
+            val parts = parts(child.context)
+            if (!parts.any) return
+            val sbn = sbnField?.get(layout) as? android.service.notification.StatusBarNotification
+            val system = sbn?.packageName?.let { isSystem(child.context, it) } ?: false
+            val picture = !system && sbn?.notification?.getLargeIcon() != null
+            decorate(child, parts, system, picture)
+        }
+        val hook = object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                decorateLayout(param.thisObject, param.args.firstOrNull() as? View ?: return)
+            }
+        }
+        listOf("setContractedChild", "setExpandedChild", "setHeadsUpChild").forEach { HookBridge.hookAllMethods(content, it, hook) }
+        val children = listOf("getContractedChild", "getExpandedChild", "getHeadsUpChild").mapNotNull { runCatching { content.getMethod(it) }.getOrNull() }
+        val row = HookDiagnostics.findClass(ROW, false, loader)
+        val layouts = listOf("mPrivateLayout", "mPublicLayout").mapNotNull { runCatching { row.getField(it) }.getOrNull() }
+        if (children.size != 3 || layouts.isEmpty()) {
+            HookDiagnostics.event("NotificationGlassHook", "UNSUPPORTED_SIGNATURE", "row layouts: ${children.size} children, ${layouts.size} layouts")
+            return
+        }
+        val updates = HookBridge.hookAllMethods(row, "onNotificationUpdated", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                layouts.forEach { field ->
+                    val layout = field.get(param.thisObject) ?: return@forEach
+                    children.forEach { getter -> (getter.invoke(layout) as? View)?.let { decorateLayout(layout, it) } }
+                }
+            }
+        })
+        HookDiagnostics.applied("NotificationGlassHook", "row updates hooked: ${updates.size}")
+    }
+
+    /**
+     * [picture]: the row has a large icon, which vivo shows in the app icon's place ("icon") with
+     * the app as a small badge, so there "icon" is an avatar, not the app.
+     */
+    private fun decorate(view: View, parts: Parts, system: Boolean, picture: Boolean) {
+        if (view is ImageView) {
+            val name = if (view.id != View.NO_ID && view.id ushr 24 != 0x7f) runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull() else null
+            when {
+                name == "icon" && system && parts.system -> systemIcon(view)
+                (name in AVATARS || (name == "icon" && picture)) && parts.avatars -> seeThrough(view)
+                (name in PREVIEWS || view.javaClass.name == IMAGE_MESSAGE) && parts.previews -> seeThrough(view)
+            }
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) decorate(view.getChildAt(i), parts, system, picture)
+    }
+
+    /**
+     * Monochrome and see-through: the row's glass shows through a grey picture. Done as the view's
+     * layer paint, because pictures like big_picture draw their bitmap themselves and ignore the
+     * image alpha and colour filter.
+     */
+    private val MONOCHROME = android.graphics.Paint().apply {
+        colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
+        alpha = SEE_THROUGH
+    }
+
+    private fun seeThrough(view: ImageView) {
+        if (view.layerType != View.LAYER_TYPE_HARDWARE) view.setLayerType(View.LAYER_TYPE_HARDWARE, MONOCHROME)
+        HookDiagnostics.applied("NotificationGlassHook", "row picture monochrome see-through")
+    }
+
+    /** A system app's own icon on a glass plate like the app icons. */
+    private fun systemIcon(view: ImageView) {
+        val drawable = view.drawable ?: return
+        if ((drawable as? BitmapDrawable)?.bitmap?.let(ours::contains) == true) return
+        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: view.width.takeIf { it > 0 } ?: return
+        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: width
+        val original = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bounds = drawable.copyBounds()
+        drawable.setBounds(0, 0, width, height)
+        drawable.draw(Canvas(original))
+        drawable.bounds = bounds
+        val glass = MonetThemedIconFactory.renderGlassKeep(view.context, original)
+        if (glass == null) {
+            view.imageAlpha = SEE_THROUGH
+            return
+        }
+        ours += glass
+        view.setImageBitmap(glass)
+        HookDiagnostics.applied("NotificationGlassHook", "system icon on glass")
+    }
+
+    private fun isSystem(context: Context, pkg: String): Boolean = systemApps.getOrPut(pkg) {
+        val flags = runCatching { context.packageManager.getApplicationInfo(pkg, 0).flags }.getOrDefault(0)
+        flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
+    }
+
+    private fun parts(context: Context): Parts = parts ?: run {
+        val resolver = context.contentResolver
+        fun on(key: String) = Settings.Global.getInt(resolver, key, 0) == 1
+        Parts(on(Keys.GLASS_NOTIF_SYSTEM), on(Keys.GLASS_NOTIF_AVATARS), on(Keys.GLASS_NOTIF_MEDIA)).also { parts = it }
+    }
+
+    /**
+     * System apps (battery, USB, downloads) give their rows a picture of their own through
+     * `vivo.summaryIconRes` / `vivo.summaryIconResBitmap`, which `createExpandIcon` turns into the
+     * row's icon without the vivo theme icon. A themed glyph of the posting app (iManager) would
+     * not show what the notification is about, so the picture itself goes on a glass plate: as it
+     * is, or with the system icons switch as its own glyph in white (a USB picture is a blue
+     * square with a white sign, which would stay a blue square on the glass).
+     * The status bar gets the same picture in `setRedrawStyleIcon`, which hands it to the
+     * StatusBarIconView directly: while it runs, the icon it sets goes on glass too.
+     */
+    private fun installSummaryIcons(loader: ClassLoader) {
+        val helper = HookDiagnostics.findClass(REDRAW_HELPER, false, loader)
+        HookBridge.hookAllMethods(helper, "createExpandIcon", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val result = param.result ?: return
+                val sbn = sbnOf(param.args.firstOrNull()) ?: return
+                if (summaryGlass(result, sbn)) HookDiagnostics.applied("NotificationGlassHook", "summary icon on glass")
+            }
+        })
+        val redrawing = ThreadLocal<android.service.notification.StatusBarNotification?>()
+        HookBridge.hookAllMethods(helper, "setRedrawStyleIcon", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) = redrawing.set(sbnOf(param.args.firstOrNull()))
+            override fun afterSafe(param: MethodHookParam) = redrawing.remove()
+        })
+        val iconView = HookDiagnostics.findClass("com.android.systemui.statusbar.StatusBarIconView", false, loader)
+        HookBridge.hookAllMethods(iconView, "set", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                val sbn = redrawing.get() ?: return
+                val icon = param.args.firstOrNull() ?: return
+                if (summaryGlass(icon, sbn)) HookDiagnostics.applied("NotificationGlassHook", "status bar summary icon on glass")
+            }
+        })
+    }
+
+    private val ourIcons = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<android.graphics.drawable.Icon, Boolean>()))
+
+    private fun sbnOf(entry: Any?): android.service.notification.StatusBarNotification? =
+        entry?.let { runCatching { it.javaClass.getField("mSbn").get(it) }.getOrNull() } as? android.service.notification.StatusBarNotification
+
+    /** Puts a system app's own picture in [statusBarIcon] (a StatusBarIcon) on glass. */
+    private fun summaryGlass(statusBarIcon: Any, sbn: android.service.notification.StatusBarNotification): Boolean {
+        val extras = sbn.notification.extras ?: return false
+        val res = extras.getInt(SUMMARY_RES, 0)
+        if (res == 0 && !extras.containsKey(SUMMARY_BITMAP)) return false
+        val context = HookDiagnostics.currentApplication() ?: return false
+        if (mode(context) == 0) return false
+        val iconField = runCatching { statusBarIcon.javaClass.getField("icon") }.getOrNull() ?: return false
+        val icon = iconField.get(statusBarIcon) as? android.graphics.drawable.Icon ?: return false
+        if (icon in ourIcons) return false
+        val key = "summary:${parts(context).system}:${sbn.packageName}:$res:${extras.getParcelable(SUMMARY_BITMAP, Bitmap::class.java)?.generationId}:${context.resources.configuration.uiMode}"
+        val glass = cache.get(key) ?: run {
+            val drawable = icon.loadDrawable(context) ?: return false
+            val size = drawable.intrinsicWidth.takeIf { it > 0 } ?: 144
+            val original = Bitmap.createBitmap(size, drawable.intrinsicHeight.takeIf { it > 0 } ?: size, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, original.width, original.height)
+            drawable.draw(Canvas(original))
+            val glyph = if (parts(context).system) {
+                MonetThemedIconFactory.renderAospThemedLive(context, drawable, SUMMARY_GLYPH, original.width, true, 1f, null, null, original.height)
+            } else null
+            (glyph ?: MonetThemedIconFactory.renderGlassKeep(context, original))?.also { cache.put(key, it); ours += it }
+        } ?: return false
+        iconField.set(statusBarIcon, android.graphics.drawable.Icon.createWithBitmap(glass).also { ourIcons += it })
+        return true
+    }
+
+    /** 0 off, 1 glass over the app's icon, 2 themed glass. */
+    private fun mode(context: Context): Int {
+        if (mode != -1) return mode
+        val resolver = context.contentResolver
+        mode = when {
+            Settings.Global.getInt(resolver, Keys.GLASS_NOTIFICATIONS, 0) != 1 -> 0
+            Settings.Global.getInt(resolver, Keys.THEMED_ICONS, 0) == 1 &&
+                Settings.Global.getInt(resolver, MonetThemedIconFactory.SETTING_THEMED_GLASS, 0) == 1 &&
+                Settings.Global.getInt(resolver, Keys.GLASS_KEEP_ICONS, 0) != 1 -> 2
+            else -> 1
+        }
+        return mode
+    }
+
+    /**
+     * A package without a launcher activity (a watch plugin) has no component: its own application
+     * icon stands in, since vivo's flattened bitmap of it (a black tile) has no glyph to find.
+     */
+    private fun render(context: Context, pkg: String, original: Bitmap, glass: Int): Bitmap? {
+        val component = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull()
+        val appIcon = if (component == null) MonetThemedIconFactory.rawApplicationIcon(context, pkg) else null
+        if (glass == 2) {
+            val scale = (Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100).coerceIn(65, 118) / 100f
+            MonetThemedIconFactory.renderAospThemedLive(
+                context, appIcon ?: BitmapDrawable(context.resources, original), pkg, original.width, true, scale, original, component, original.height
+            )?.let { return it }
+        }
+        return MonetThemedIconFactory.renderGlassKeep(context, original, component, appIcon)
+    }
+}

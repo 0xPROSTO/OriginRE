@@ -1,0 +1,94 @@
+package zrx.zeroxware
+
+/**
+ * Which hooks each scoped process gets. Every install is guarded on its own, so a class missing
+ * from this firmware skips that one feature (with a CLASS_MISSING / INSTALL_ERROR record) and
+ * leaves the rest of the process hooked.
+ */
+object HookRouter {
+    const val SYSTEMUI = "com.android.systemui"
+    const val PLUGIN = "com.vivo.systemuiplugin"
+    const val LAUNCHER = "com.bbk.launcher2"
+    /** vivo's music card app: the full Origin player the control center card opens is its window. */
+    const val MUSIC_CARD = "com.vivo.musicwidgetmix"
+    const val SYSTEM = "android"
+    /** Settings app: the About phone banner and spec rows. */
+    const val SETTINGS = "com.android.settings"
+
+    fun handle(target: HookPackage) {
+        val loader = target.classLoader
+        if (target.packageName in GlassStyleHook.PACKAGES) guarded("GlassStyleHook") { GlassStyleHook.install() }
+        when (target.packageName) {
+            SYSTEM -> {
+                guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemServer(loader) }
+                guarded("PredictiveBack") { PredictiveBack.restoreFromSystemServer(loader) }
+            }
+            SYSTEMUI -> {
+                guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemUi(loader) }
+                guarded("OriginIslandLiveUpdatesHook") { OriginIslandLiveUpdatesHook().install(loader) }
+                guarded("ShakeControlCenter") { ShakePhysicsHook().installControlCenter() }
+                guarded("AospElementsHook") { AospElementsHook.install(loader) }
+                guarded("NotificationGlassHook") { NotificationGlassHook.install(loader) }
+                guarded("LockscreenClockHook") { LockscreenClockHook.install() }
+                guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.install(loader) }
+                guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.installOverlap(loader) }
+                guarded("IslandPlayerHook") { IslandPlayerHook.install() }
+                guarded("IslandPlayerHook") { IslandPlayerHook.installMixCard() }
+            }
+            PLUGIN -> {
+                guarded("OriginIslandLiveUpdatesHook") { OriginIslandLiveUpdatesHook().install(loader) }
+                guarded("IslandPlayerHook") { IslandPlayerHook.installIsland(loader) }
+            }
+            MUSIC_CARD -> guarded("IslandPlayerHook") { IslandPlayerHook.installMusicCard(loader) }
+            SETTINGS -> {
+                guarded("AboutBannerHook") { AboutBannerHook.install() }
+                guarded("AboutSpecsHook") { AboutSpecsHook.install() }
+            }
+            LAUNCHER -> {
+                guarded("ShakePhysicsHook") { ShakePhysicsHook().install(loader) }
+                guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
+            }
+        }
+    }
+
+    private inline fun guarded(feature: String, install: () -> Unit) {
+        runCatching(install).onFailure { HookDiagnostics.event(feature, "INSTALL_ERROR", it.toString(), it) }
+    }
+}
+
+/**
+ * vivo's SystemUI plugin is not a scoped package inside SystemUI: SystemUI loads each plugin
+ * component with a class loader of its own. Features that hook plugin classes register here and
+ * get every such loader once, right when SystemUI loads the component class.
+ */
+object VivoPlugin {
+    private val entries = listOf(
+        "com.vivo.systemuiplugin.plugin.portal.VivoKeyguardPluginImpl",
+        "com.vivo.systemuiplugin.systemui.qs.VivoQSCenterPluginImpl",
+        "com.vivo.systemuiplugin.systemui.qs.VivoQSFragment",
+        "com.vivo.systemuiplugin.systemui.volume.VivoVolumeDialogImpl",
+        "com.vivo.systemuiplugin.systemui.statusbar.notification.PluginNotificationListenerImpl",
+        "com.vivo.systemuiplugin.superx.statusbar.StatusBarIslandImpl"
+    )
+    private val loaders = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
+    private val callbacks = java.util.concurrent.CopyOnWriteArrayList<(ClassLoader) -> Unit>()
+    private val installed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun onLoaded(callback: (ClassLoader) -> Unit) {
+        callbacks += callback
+        synchronized(loaders) { loaders.toList() }.forEach { loader -> deliver(callback, loader) }
+        if (!installed.compareAndSet(false, true)) return
+        entries.forEach { name ->
+            ClassWatcher.watch(name, null) { type ->
+                val loader = type.classLoader ?: return@watch
+                if (synchronized(loaders) { loaders.add(loader) }) callbacks.forEach { deliver(it, loader) }
+            }
+        }
+    }
+
+    private fun deliver(callback: (ClassLoader) -> Unit, loader: ClassLoader) =
+        runCatching { callback(loader) }.onFailure { HookDiagnostics.event("VivoPlugin", "CALLBACK_ERROR", loader.toString(), it) }
+
+    /** The class [name] of a plugin [loader], or null with a CLASS_MISSING record. */
+    fun find(loader: ClassLoader, name: String): Class<*>? = runCatching { HookDiagnostics.findClass(name, false, loader) }.getOrNull()
+}

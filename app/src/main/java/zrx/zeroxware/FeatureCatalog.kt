@@ -1,0 +1,253 @@
+package zrx.zeroxware
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LockClock
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.SmartButton
+import androidx.compose.material.icons.rounded.ToggleOn
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.ui.graphics.vector.ImageVector
+
+/** A UI string in both app languages. */
+class Txt(val ru: String, val en: String) {
+    override fun toString() = if (AppLanguage.current == AppLanguage.RUSSIAN) ru else en
+}
+
+fun t(ru: String, en: String) = if (AppLanguage.current == AppLanguage.RUSSIAN) ru else en
+
+/** Raw Settings.Global values of every catalog key; a missing key reads as its default. */
+typealias Values = Map<String, String?>
+
+fun Values.on(key: String, default: Boolean = false) = this[key]?.toIntOrNull()?.let { it != 0 } ?: default
+fun Values.int(key: String, default: Int) = this[key]?.toFloatOrNull()?.toInt() ?: default
+fun Values.text(key: String, default: String) = this[key]?.takeIf { it.isNotEmpty() && it != "null" } ?: default
+
+/**
+ * A process the hooks of a setting live in. Hooks that re-read their setting live need none;
+ * the rest show a restart bar, so several changes cost one restart.
+ */
+enum class Restart(val title: Txt, val command: String) {
+    LAUNCHER(Txt("Рабочий стол", "Home screen"),
+        "am force-stop com.bbk.launcher2; ${Keys.MARK_LAUNCHER_ICONS_DIRTY} am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"),
+    SYSTEMUI(Txt("SystemUI", "SystemUI"),
+        "am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+}
+
+sealed class Option(
+    val key: String,
+    val title: Txt,
+    val summary: Txt?,
+    val restart: Restart?,
+    val visible: (Values) -> Boolean
+)
+
+class SwitchOption(
+    key: String, title: Txt, summary: Txt?, val default: Boolean = false, restart: Restart? = null,
+    visible: (Values) -> Boolean = { true },
+    /** Extra root commands for a new value, run before the restart. */
+    val extra: ((Boolean) -> String)? = null
+) : Option(key, title, summary, restart, visible)
+
+class SliderOption(
+    key: String, title: Txt, val default: Int, val range: IntRange, val unit: String = "",
+    restart: Restart? = null, visible: (Values) -> Boolean = { true }
+) : Option(key, title, null, restart, visible)
+
+class Choice(val value: String, val title: Txt)
+
+class ChoiceOption(
+    key: String, title: Txt, summary: Txt?, val default: String, val choices: List<Choice>,
+    restart: Restart? = null, visible: (Values) -> Boolean = { true }
+) : Option(key, title, summary, restart, visible)
+
+class TintOption(
+    key: String, title: Txt, restart: Restart? = null, visible: (Values) -> Boolean = { true }
+) : Option(key, title, null, restart, visible)
+
+/** A block the screen draws itself: icon packs, the Pop Out editor, predictive back, clock preview. */
+class BlockOption(id: String, visible: (Values) -> Boolean = { true }) : Option(id, Txt("", ""), null, null, visible)
+
+class Group(val title: Txt?, val options: List<Option>, val footer: Txt? = null)
+
+class Category(
+    val id: String,
+    val title: Txt,
+    val summary: Txt,
+    val icon: ImageVector,
+    /** Packages whose hooks the page configures. */
+    val apps: List<String>,
+    val groups: List<Group>
+) {
+    val options get() = groups.flatMap { it.options }
+    /** Switches that count as "features" on the overview. */
+    val features get() = options.filterIsInstance<SwitchOption>()
+}
+
+object Keys {
+    const val THEMED_ICONS = "zeroxware_themed_launcher_icons"
+    const val GLASS_KEEP_ICONS = "zeroxware_glass_keep_icons"
+    const val GLASS_DOCK_DIM = "zeroxware_glass_dock_dim"
+    const val GLASS_WIDGETS = "zeroxware_glass_widgets"
+    const val GLASS_NOTIFICATIONS = "zeroxware_glass_notifications"
+    const val GLASS_NOTIF_SYSTEM = "zeroxware_glass_notif_system"
+    const val GLASS_NOTIF_AVATARS = "zeroxware_glass_notif_avatars"
+    const val GLASS_NOTIF_MEDIA = "zeroxware_glass_notif_media"
+    const val MONET_SCALE = "zeroxware_monet_icon_scale"
+    const val ISLAND_PLAYBACK_MODE = "zeroxware_island_playback_mode"
+    const val ISLAND_LIKE = "zeroxware_island_spotify_like"
+    const val LOCK_CLOCK_ANIME = "zeroxware_lock_clock_anime"
+    const val LOCK_CLOCK_SCALE = "zeroxware_lock_clock_scale"
+    const val LOCK_CLOCK_OFFSET = "zeroxware_lock_clock_offset"
+    const val LOCK_CLOCK_DATE = "zeroxware_lock_clock_date"
+    const val LOCK_NOTIFICATIONS_ALWAYS = "zeroxware_lock_notifications_always"
+    const val LOCK_NOTIFICATIONS_OVERLAP = "zeroxware_lock_notifications_overlap"
+    const val AOSP_VOLUME = "zeroxware_aosp_volume"
+    const val AOSP_POWER_MENU = "zeroxware_aosp_power_menu"
+    /** Stamp of the own About phone banner; 0 or missing keeps vivo's. */
+    const val ABOUT_BANNER = "zeroxware_about_banner"
+
+    // Workspace icons are stored as bitmaps in launcher.db; with this flag the launcher
+    // re-renders them on its next start. Must run while the launcher is stopped.
+    const val MARK_LAUNCHER_ICONS_DIRTY =
+        "sed -i 's/name=\"icon_in_db_dirty\" value=\"false\"/name=\"icon_in_db_dirty\" value=\"true\"/' " +
+            "/data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.prefs.xml 2>/dev/null;"
+}
+
+object FeatureCatalog {
+    private const val LAUNCHER = "com.bbk.launcher2"
+    private const val SYSTEM_UI = "com.android.systemui"
+    private const val PLUGIN = "com.vivo.systemuiplugin"
+
+    private fun glassIcons(values: Values) = values.on(MonetThemedIconFactory.SETTING_THEMED_GLASS)
+
+    val categories: List<Category> = listOf(
+        Category(
+            "glass", Txt("Стекло", "Glass"), Txt("Тон, оттенок и блики стекла vivo, стекло на виджетах и в уведомлениях", "Tone, tint and highlights of vivo glass, glass on widgets and notifications"),
+            Icons.Rounded.BlurOn, listOf(LAUNCHER, SYSTEM_UI), listOf(
+                Group(Txt("Материал", "Material"), listOf(
+                    SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка и свечение по времени суток", "Edge light and the time-of-day glow"), default = true),
+                    SliderOption(GlassStyleHook.SETTING_TONE, Txt("Тон: − темнее, + светлее", "Tone: − darker, + lighter"), 0, -100..100),
+                    TintOption(GlassStyleHook.SETTING_TINT, Txt("Оттенок", "Tint")),
+                    SliderOption(GlassStyleHook.SETTING_TINT_STRENGTH, Txt("Сила оттенка", "Tint strength"), 40, 0..100, "%",
+                        visible = { it.int(GlassStyleHook.SETTING_TINT, 0) != 0 })
+                ), Txt("Меняется сразу, без перезапуска: значки, папки, док, виджеты и панели SystemUI.", "Applies live to icons, folders, dock, widgets and SystemUI panels.")),
+                Group(Txt("Где ещё стекло", "More glass"), listOf(
+                    SwitchOption(Keys.GLASS_WIDGETS, Txt("Виджеты", "Widgets"), Txt("Кольцо заряда, подчёркивание даты и стрелки часов становятся стеклянными вместо цветных", "Battery ring, date underline and clock hands turn to glass instead of colour"), restart = Restart.LAUNCHER)
+                )),
+                Group(Txt("Уведомления", "Notifications"), listOf(
+                    SwitchOption(Keys.GLASS_NOTIFICATIONS, Txt("Значки приложений", "App icons"), Txt("В строке состояния, шторке и на экране блокировки — на стеклянной подложке", "In the status bar, shade and lock screen, on a glass plate"), restart = Restart.SYSTEMUI),
+                    SwitchOption(Keys.GLASS_NOTIF_SYSTEM, Txt("Значки системы", "System icons"), Txt("Собственные значки системных приложений: зарядка, USB, загрузки", "System apps' own icons: charging, USB, downloads"), restart = Restart.SYSTEMUI),
+                    SwitchOption(Keys.GLASS_NOTIF_AVATARS, Txt("Аватарки", "Avatars"), Txt("Фото собеседников становятся монохромными и прозрачными", "Contact pictures turn monochrome and see-through"), restart = Restart.SYSTEMUI),
+                    SwitchOption(Keys.GLASS_NOTIF_MEDIA, Txt("Медиапревью", "Media previews"), Txt("Картинки и превью в уведомлениях становятся монохромными и прозрачными", "Pictures and previews in notifications turn monochrome and see-through"), restart = Restart.SYSTEMUI)
+                ))
+            )
+        ),
+        Category(
+            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, физика", "Themed and glass icons, icon packs, physics"),
+            Icons.Rounded.GridView, listOf(LAUNCHER), listOf(
+                Group(Txt("Значки", "Icons"), listOf(
+                    SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("Цвета Material You для значков рабочего стола", "Material You colours for launcher icons"), restart = Restart.LAUNCHER, extra = { on ->
+                        val v = if (on) 1 else 0
+                        "settings delete global ${LauncherIconPack.SETTING_PACK}; settings delete global zeroxware_force_monet_icons; settings put system themed_icon_enabled $v; settings put secure themed_icon_enabled $v; settings put system key_icon_color_follow_system $v; settings put system key_system_color_change \$(date +%s);"
+                    }),
+                    SwitchOption(MonetThemedIconFactory.SETTING_THEMED_GLASS, Txt("Стеклянные значки", "Glass icons"), Txt("Прозрачные стеклянные подложки, как у виджетов", "Clear glass plates like the widgets"), restart = Restart.LAUNCHER),
+                    SwitchOption(Keys.GLASS_KEEP_ICONS, Txt("Не менять значки", "Keep icons"), Txt("Стекло маской поверх исходных значков приложений, без тематической перекраски", "Glass as a mask over the original app icons, without themed recolouring"), restart = Restart.LAUNCHER, visible = ::glassIcons),
+                    SwitchOption(Keys.GLASS_DOCK_DIM, Txt("Затемнить значки в доке", "Darker dock icons"), Txt("Стекло значков в доке темнее, как было в первых версиях", "Darker glass on dock icons, as in the first versions"), restart = Restart.LAUNCHER, visible = ::glassIcons),
+                    SwitchOption(MonetThemedIconFactory.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("Живое стекло и под маленькими значками папок", "Live glass under the small icons of folders too"), restart = Restart.LAUNCHER, visible = ::glassIcons),
+                    SwitchOption(MonetThemedIconFactory.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Части цветного логотипа сохраняют свою прозрачность, как прозрачные значки iOS", "Parts of a coloured logo keep their own opacity, like iOS clear icons"), restart = Restart.LAUNCHER,
+                        visible = { glassIcons(it) && !it.on(Keys.GLASS_KEEP_ICONS) }),
+                    SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, 65..118, "%", Restart.LAUNCHER,
+                        visible = { it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) })
+                )),
+                Group(Txt("Наборы значков", "Icon packs"), listOf(BlockOption("icon_packs"))),
+                Group(Txt("Физика", "Physics"), listOf(
+                    SwitchOption(ShakePhysicsHook.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
+                ))
+            )
+        ),
+        Category(
+            "control_center", Txt("Пункт управления", "Control center"), Txt("Падающие плитки", "Falling tiles"),
+            Icons.Rounded.ToggleOn, listOf(PLUGIN, SYSTEM_UI), listOf(
+                Group(null, listOf(
+                    SwitchOption(ShakePhysicsHook.SETTING_CONTROL_CENTER, Txt("Встряхнуть плитки", "Shake to drop tiles"), Txt("Плитки падают внутри пункта управления. Пока они лежат, свайпы не закрывают панель: верните плитки встряхиванием или двойным касанием, либо закройте жестом домой от самого края", "Tiles fall inside the panel. While they lie there swipes keep it open: shake or double tap to put them back, or close with a home gesture from the very edge"))
+                ))
+            )
+        ),
+        Category(
+            "island", Txt("Origin Island", "Origin Island"), Txt("Live Updates, прогресс, фонарик и плеер", "Live Updates, progress, flashlight and the player"),
+            Icons.Rounded.SmartButton, listOf(PLUGIN), listOf(
+                Group(Txt("Островок", "Island"), listOf(
+                    SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ENABLED, Txt("Live Updates", "Live Updates"), Txt("Живые уведомления Android 16 через родной конвейер островка", "Android 16 live notifications through the island's own pipeline"), restart = Restart.SYSTEMUI),
+                    SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS, Txt("Любой прогресс", "Any progress"), Txt("Уведомления с прогрессом становятся карточками SuperX", "Progress notifications become SuperX cards"), restart = Restart.SYSTEMUI),
+                    SwitchOption(OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость фонарика в раскрытом островке", "Flashlight brightness in the expanded island"), restart = Restart.SYSTEMUI)
+                )),
+                Group(Txt("Плеер", "Player"), listOf(
+                    SwitchOption(Keys.ISLAND_PLAYBACK_MODE, Txt("Режим воспроизведения", "Playback mode"), Txt("Spotify: в островке и плеере пункта управления вместо значка приложения — текущий режим (по порядку, повтор, повтор трека, перемешивание, умное перемешивание); нажатие переключает дальше", "Spotify: the island and the control center player show the current mode instead of the app icon (in order, repeat, repeat one, shuffle, smart shuffle); tap for the next one")),
+                    SwitchOption(Keys.ISLAND_LIKE, Txt("Лайки Spotify", "Spotify likes"), Txt("Сердце в плеере Origin (островок, экран блокировки, пункт управления) сохраняет трек в «Любимые треки» Spotify", "The heart in the Origin player (island, lock screen, control center) saves the track to Spotify's Liked Songs"))
+                ))
+            )
+        ),
+        Category(
+            "lockscreen", Txt("Экран блокировки", "Lock screen"), Txt("Аниме-часы и уведомления, которые не пропадают", "Anime clock and notifications that stay"),
+            Icons.Rounded.LockClock, listOf(SYSTEM_UI, PLUGIN), listOf(
+                Group(null, listOf(
+                    BlockOption("clock_preview"),
+                    SwitchOption(Keys.LOCK_CLOCK_ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Пиксельные девочки держат цифры вместо системных часов", "Pixel-art girls hold the digits instead of the system clock")),
+                    SwitchOption(Keys.LOCK_CLOCK_DATE, Txt("Дата над часами", "Date above the clock"), Txt("День недели и число над девочками, как в AniTime", "Weekday and date above the girls, as in AniTime"), visible = { it.on(Keys.LOCK_CLOCK_ANIME) }),
+                    SliderOption(Keys.LOCK_CLOCK_SCALE, Txt("Размер", "Size"), 100, 50..160, "%", visible = { it.on(Keys.LOCK_CLOCK_ANIME) }),
+                    SliderOption(Keys.LOCK_CLOCK_OFFSET, Txt("Сдвиг по высоте", "Vertical shift"), 0, -120..120, " dp", visible = { it.on(Keys.LOCK_CLOCK_ANIME) })
+                ), Txt("Часы встают туда, где стоят часы выбранного стиля OriginOS: по середине высоких часов, выше вместе с ними при уведомлениях и скрываются в полноэкранном плеере. Применяется сразу.",
+                    "The clock takes the place of the chosen OriginOS clock style: centred on tall clocks, moving up with them for notifications and hidden in the full screen player. Applies live.")),
+                Group(Txt("Уведомления", "Notifications"), listOf(
+                    SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Всегда показывать уведомления", "Always show notifications"), Txt("Уведомления остаются на экране блокировки, пока они есть, а не только до первой разблокировки", "Notifications stay on the lock screen while they exist, not only until the first unlock")),
+                    SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список при прокрутке не обрезается под часами, а уходит поверх них до края экрана", "A long list is not cut under the clock while scrolling, it goes over it up to the screen edge"))
+                ), Txt("Остальные правила vivo сохраняются: переключатель экрана блокировки у приложения, тихие уведомления, фокус-режим и скрытие деталей. Применяется сразу.",
+                    "vivo's other rules stay: the app's lock screen switch, silent notifications, focus mode and hidden details. Applies live."))
+            )
+        ),
+        Category(
+            "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест назад, выдвижные кнопки и ассистент", "Back gesture, Pop Out buttons and the assistant"),
+            Icons.Rounded.TouchApp, listOf(SYSTEM_UI, "android"), listOf(
+                Group(Txt("Жесты", "Gestures"), listOf(BlockOption("predictive_back"))),
+                Group(Txt("Выдвижные кнопки", "Pop Out buttons"), listOf(
+                    SwitchOption(PopOutButtonsHook.SETTING_ENABLED, Txt("Выдвижные кнопки", "Pop Out buttons"), Txt("Край экрана вдавливается у нажатой кнопки питания или громкости", "The screen edge dents next to a pressed power or volume key")),
+                    SwitchOption(PopOutButtonsHook.SETTING_POWER_ASSISTANT, Txt("Ассистент на кнопке питания", "Assistant on power hold"), Txt("Удержание 0,5 с открывает Gemini вместо меню питания. Питание + громкость вверх по-прежнему открывают меню", "Hold for 0.5 s to open Gemini instead of the power menu. Power + volume up still opens the menu")),
+                    SliderOption(PopOutButtonsHook.SETTING_DEPTH, Txt("Глубина", "Depth"), PopOutButtonsHook.DEFAULT_DEPTH.toInt(), 2..30, " dp", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
+                    SliderOption(PopOutButtonsHook.SETTING_VOLUME_UP_Y, Txt("Громкость вверх", "Volume up"), PopOutButtonsHook.DEFAULT_VOLUME_UP_Y.toInt(), 0..100, "%", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
+                    SliderOption(PopOutButtonsHook.SETTING_VOLUME_DOWN_Y, Txt("Громкость вниз", "Volume down"), PopOutButtonsHook.DEFAULT_VOLUME_DOWN_Y.toInt(), 0..100, "%", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
+                    SliderOption(PopOutButtonsHook.SETTING_POWER_Y, Txt("Питание", "Power"), PopOutButtonsHook.DEFAULT_POWER_Y.toInt(), 0..100, "%", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
+                    SwitchOption(PopOutButtonsHook.SETTING_LEFT_SIDE, Txt("Кнопки слева", "Buttons on the left"), Txt("Зеркально к левому краю", "Mirror to the left edge"), visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
+                    BlockOption("pop_out_editor", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) })
+                ), Txt("Положение — процент высоты экрана сверху.", "Position is a percentage of the screen height from the top."))
+            )
+        ),
+        Category(
+            "settings", Txt("Настройки", "Settings"), Txt("Своя картинка или GIF вместо баннера OriginOS и свои характеристики в «О телефоне»", "Your own picture or GIF instead of the OriginOS banner and your own specs in About phone"),
+            Icons.Rounded.PhoneAndroid, listOf(HookRouter.SETTINGS), listOf(
+                Group(Txt("О телефоне", "About phone"), listOf(BlockOption("about_banner")),
+                    Txt("Картинка обрезается по центру под размер баннера, скругление и свечение под ним рисует система. GIF и анимированный WebP играют по кругу, свечение берётся из первого кадра. Настройки перезапускаются сами; при первом включении подтвердите доступ к «Настройкам» в Vector.",
+                        "The picture is centre-cropped to the banner, the system rounds it and draws the glow below. GIFs and animated WebP loop, the glow comes from the first frame. Settings restarts by itself; on first use, allow Settings in Vector.")),
+                Group(Txt("Характеристики", "Specs"), listOf(BlockOption("about_specs")),
+                    Txt("Пустое поле — значение системы. Меняется только текст на экране «О телефоне», настоящие характеристики и то, что видят другие приложения, остаются прежними. «Применить» перезапускает Настройки.",
+                        "An empty field keeps the system value. Only the text on the About phone screen changes: the real specs and what other apps see stay the same. Apply restarts Settings."))
+            )
+        ),
+        Category(
+            "aosp", Txt("Элементы AOSP", "AOSP elements"), Txt("Чистые панели Android вместо панелей vivo, по отдельности", "Stock Android panels instead of vivo's, one by one"),
+            Icons.Rounded.Android, listOf(SYSTEM_UI), listOf(
+                Group(null, listOf(
+                    SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель громкости Android", "Android's own volume panel"), restart = Restart.SYSTEMUI),
+                    SwitchOption(Keys.AOSP_POWER_MENU, Txt("Меню питания", "Power menu"), Txt("Штатное меню питания Android", "Android's own power menu"), restart = Restart.SYSTEMUI)
+                ), Txt("Шторку AOSP в этой прошивке не вернуть: вместо панели vivo SystemUI подставляет пустой фрагмент. Если SystemUI дважды подряд упадёт с панелью AOSP, модуль сам вернёт панель vivo.",
+                    "The AOSP shade cannot come back on this firmware: without vivo's panel SystemUI uses an empty fragment. If SystemUI crashes twice in a row with an AOSP panel, the module restores vivo's."))
+            )
+        )
+    )
+
+    val keys: List<String> = categories.flatMap { c -> c.options.filter { it !is BlockOption }.map { it.key } } + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key }
+
+    fun category(id: String) = categories.firstOrNull { it.id == id }
+}

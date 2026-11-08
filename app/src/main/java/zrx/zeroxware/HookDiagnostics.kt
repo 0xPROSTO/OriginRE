@@ -1,0 +1,298 @@
+package zrx.zeroxware
+
+import android.app.Application
+import android.os.Process
+import android.provider.Settings
+import android.util.Log
+import de.robv.android.xposed.XC_MethodHook
+import de.robv.android.xposed.XposedBridge
+import java.lang.reflect.Member
+import java.util.concurrent.ConcurrentHashMap
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Bounded diagnostics: no notification content, app names or arguments are logged.
+ * Nothing here polls: records are flushed once, shortly after they arrive, and kill switches
+ * are read once per process. A hooked process must be able to sleep.
+ */
+object HookDiagnostics {
+    private const val TAG = "ZeroXWare"
+    @Volatile var processName = ""
+    private val seen = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var disabled: Set<String>? = null
+    private data class Record(val line: String, val error: Throwable?, val important: Boolean)
+    private val pending = LinkedBlockingQueue<Record>(8192)
+    private val flushScheduled = AtomicBoolean(false)
+    private val writer = Executors.newSingleThreadScheduledExecutor { task ->
+        Thread(task, "ZeroXWare-diagnostics").apply { isDaemon = true }
+    }
+
+    private fun scheduleFlush(delayMs: Long = 800) {
+        if (flushScheduled.compareAndSet(false, true)) {
+            writer.schedule({ flushScheduled.set(false); flush() }, delayMs, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    fun currentApplication(): Application? = runCatching {
+        Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Application
+    }.getOrNull()
+
+    private fun flush() {
+        if (pending.isEmpty()) return
+        val app = currentApplication()
+        if (app == null) {
+            if (processName == "system_server") {
+                // system_server never creates an Application. Drain at most 20 records per pass
+                // to logcat instead of losing all startup/registration diagnostics.
+                val records = ArrayList<Record>()
+                pending.drainTo(records, 20)
+                records.forEach { record ->
+                    if (record.error == null) Log.i(TAG, record.line) else Log.e(TAG, record.line, record.error)
+                }
+                if (pending.isNotEmpty()) scheduleFlush(500)
+            } else {
+                // Other processes keep startup records until Application exists.
+                scheduleFlush(2000)
+            }
+            return
+        }
+        val batch = ArrayList<Record>()
+        pending.drainTo(batch)
+        runCatching {
+            val dir = File(app.filesDir, "zeroxware-diagnostics").apply { mkdirs() }
+            val file = File(dir, "hooks-${Process.myPid()}.log")
+            // Bound disk use to this and the previous process, max 2 MiB per file.
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(1)?.forEach { old ->
+                if (old != file) old.delete()
+            }
+            if (file.length() > 2 * 1024 * 1024) file.writeText("[rotated]\n")
+            file.appendText(batch.joinToString("\n", postfix = "\n") { record ->
+                record.line + (record.error?.let { "\n" + Log.getStackTraceString(it) } ?: "")
+            })
+        }.onFailure { Log.e(TAG, "Cannot persist hook diagnostics", it) }
+        // OEM logd has a 250 lines/second process limit. Full detail stays in the file.
+        var ordinary = 0
+        batch.forEach { record ->
+            if (record.important || ordinary++ < 10) {
+                if (record.error == null) Log.i(TAG, record.line) else Log.e(TAG, record.line, record.error)
+            }
+        }
+    }
+
+    fun event(feature: String, stage: String, detail: String, error: Throwable? = null) {
+        val key = "$feature|$stage|$detail"
+        if (!seen.add(key)) return
+        val line = "time=${System.currentTimeMillis()} pid=${Process.myPid()} feature=$feature stage=$stage $detail"
+        val important = error != null || stage in IMPORTANT
+        if (!pending.offer(Record(line, error, important))) Log.e(TAG, "Diagnostics queue full: $line", error)
+        else scheduleFlush()
+    }
+
+    private val IMPORTANT = setOf("APPLIED", "NOT_APPLIED", "MODULE_LOADED", "PACKAGE_READY", "UNSUPPORTED_SIGNATURE")
+
+    fun feature(): String = Throwable().stackTrace.firstOrNull {
+        it.className.startsWith("zrx.zeroxware.") &&
+            it.className.substringAfterLast('.').substringBefore('$') !in
+            setOf("HookDiagnostics", "HookDiagnosticsKt", "HookBridge", "HookHelpers", "DiagnosticHook", "ClassWatcher")
+    }?.className?.substringAfterLast('.')?.substringBefore('$') ?: "entry"
+
+    fun applied(feature: String, detail: String) = event(feature, "APPLIED", detail)
+
+    /**
+     * `settings put global zeroxware_disable_<Feature> 1` switches a feature's callbacks off.
+     * Read once, as soon as the process has an Application; takes effect after a restart.
+     */
+    fun enabled(feature: String): Boolean {
+        val blocked = disabled ?: loadKillSwitches() ?: return true
+        return blocked.isEmpty() || feature !in blocked
+    }
+
+    private fun loadKillSwitches(): Set<String>? {
+        val app = currentApplication() ?: return null
+        val blocked = mutableSetOf<String>()
+        runCatching {
+            app.contentResolver.query(Settings.Global.CONTENT_URI, arrayOf("name", "value"),
+                "name LIKE ?", arrayOf("zeroxware_disable_%"), null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == "1") blocked.add(cursor.getString(0).removePrefix("zeroxware_disable_"))
+                }
+            }
+        }.onFailure { event("controls", "ERROR", "read kill switches", it) }
+        disabled = blocked
+        return blocked
+    }
+
+    fun findClass(name: String): Class<*> = findClass(name, true, HookDiagnostics::class.java.classLoader)
+    fun findClass(name: String, initialize: Boolean, loader: ClassLoader?): Class<*> {
+        val feature = feature()
+        return try {
+            Class.forName(name, initialize, loader).also { event(feature, "CLASS_FOUND", name) }
+        } catch (e: Throwable) {
+            event(feature, "CLASS_MISSING", name, e)
+            throw e
+        }
+    }
+}
+
+fun Class<*>.diagnosticMethod(name: String, vararg types: Class<*>?): java.lang.reflect.Method {
+    val feature = HookDiagnostics.feature()
+    return try {
+        getDeclaredMethod(name, *types).also { HookDiagnostics.event(feature, "METHOD_FOUND", it.toString()) }
+    } catch (error: Throwable) {
+        HookDiagnostics.event(feature, "METHOD_MISSING", "${this.name}#$name(${types.joinToString { it?.name.orEmpty() }})", error)
+        throw error
+    }
+}
+
+/**
+ * Every module callback is isolated; repeated failures disable that callback in this process.
+ * The per-call path is allocation-light: keys are built once per hooked member, CALLBACK and
+ * VALUE_CHANGED are recorded once, and nothing is read from Settings here.
+ */
+abstract class DiagnosticHook(priority: Int = 50) : XC_MethodHook(priority) {
+    companion object {
+        private val active = ThreadLocal.withInitial { HashSet<DiagnosticHook>(4) }
+        private val earlyField by lazy {
+            runCatching { MethodHookParam::class.java.getDeclaredField("returnEarly").apply { isAccessible = true } }.getOrNull()
+        }
+    }
+    internal val feature = HookDiagnostics.feature()
+    private class State(val key: String) {
+        @Volatile var failures = 0
+        @Volatile var called = false
+        @Volatile var changed = false
+    }
+    private val states = ConcurrentHashMap<Member, Array<State>>()
+    protected open fun beforeSafe(param: MethodHookParam) {}
+    protected open fun afterSafe(param: MethodHookParam) {}
+
+    final override fun beforeHookedMethod(param: MethodHookParam) = invokeSafe(param, true)
+    final override fun afterHookedMethod(param: MethodHookParam) = invokeSafe(param, false)
+    fun invokeAfter(param: MethodHookParam) = invokeSafe(param, false)
+
+    private fun invokeSafe(param: MethodHookParam, before: Boolean) {
+        val running = active.get()!!
+        if (!running.add(this)) return
+        try { invokeGuarded(param, before) } finally { running.remove(this) }
+    }
+
+    private fun stateOf(member: Member, before: Boolean): State {
+        val pair = states[member] ?: run {
+            val name = member.toString()
+            arrayOf(State("$name:true"), State("$name:false")).also { states.putIfAbsent(member, it) }
+        }
+        return if (before) pair[0] else pair[1]
+    }
+
+    private fun invokeGuarded(param: MethodHookParam, before: Boolean) {
+        val state = stateOf(param.method, before)
+        if (state.failures >= 3 || !HookDiagnostics.enabled(feature)) return
+        if (!state.called) {
+            state.called = true
+            HookDiagnostics.event(feature, "CALLBACK", state.key)
+        }
+        val args = param.args
+        val saved = if (args.isNullOrEmpty()) args else args.copyOf()
+        val result = param.result
+        val error = param.throwable
+        val early = if (before) earlyField else null
+        val returnEarly = early?.let { runCatching { it.getBoolean(param) }.getOrNull() }
+        try {
+            if (before) beforeSafe(param) else afterSafe(param)
+            if (!state.changed && (param.result !== result || (saved != null && !param.args.contentEquals(saved)))) {
+                state.changed = true
+                HookDiagnostics.event(feature, "VALUE_CHANGED", state.key)
+            }
+        } catch (e: Throwable) {
+            state.failures++
+            saved?.copyInto(param.args)
+            if (error != null) param.throwable = error else param.result = result
+            if (returnEarly != null) runCatching { early.setBoolean(param, returnEarly) }
+            HookDiagnostics.event(feature, "CALLBACK_ERROR", "${state.key} attempt=${state.failures}", e)
+        }
+    }
+}
+
+/** Same signatures as legacy helpers; actual hooks still belong to Vector. */
+object HookBridge {
+    fun log(text: String) = XposedBridge.log(text)
+    fun log(error: Throwable) { XposedBridge.log(error); Log.e("ZeroXWare", "hook error", error) }
+    fun hookMethod(member: Member, callback: XC_MethodHook): XC_MethodHook.Unhook {
+        val feature = (callback as? DiagnosticHook)?.feature ?: HookDiagnostics.feature()
+        HookDiagnostics.event(feature, "METHOD_FOUND", member.toString())
+        return XposedBridge.hookMethod(member, callback).also {
+            HookDiagnostics.event(feature, "REGISTERED", member.toString())
+        }
+    }
+    fun hookAllMethods(type: Class<*>, name: String, callback: XC_MethodHook): Set<XC_MethodHook.Unhook> {
+        val feature = (callback as? DiagnosticHook)?.feature ?: HookDiagnostics.feature()
+        val methods = type.declaredMethods.filter { it.name == name }
+        if (methods.isEmpty()) HookDiagnostics.event(feature, "METHOD_MISSING", "${type.name}#$name")
+        return methods.mapNotNull { method ->
+            runCatching { hookMethod(method, callback) }.onFailure { HookDiagnostics.event(feature, "REGISTER_ERROR", method.toString(), it) }.getOrNull()
+        }.toSet()
+    }
+    fun hookAllConstructors(type: Class<*>, callback: XC_MethodHook): Set<XC_MethodHook.Unhook> =
+        type.declaredConstructors.mapNotNull { constructor ->
+            runCatching { hookMethod(constructor, callback) }.onFailure { log(it) }.getOrNull()
+        }.toSet()
+}
+
+object HookHelpers {
+    fun findAndHookMethod(type: Class<*>, name: String, vararg parameters: Any?): XC_MethodHook.Unhook {
+        val callback = parameters.last() as XC_MethodHook
+        val types = parameters.dropLast(1).map { it as Class<*> }.toTypedArray()
+        val member = try { type.getDeclaredMethod(name, *types) } catch (e: NoSuchMethodException) {
+            HookDiagnostics.event(HookDiagnostics.feature(), "METHOD_MISSING", "${type.name}#$name(${types.joinToString { it.name }})", e)
+            throw e
+        }
+        member.isAccessible = true
+        return HookBridge.hookMethod(member, callback)
+    }
+    fun findAndHookConstructor(type: Class<*>, vararg parameters: Any?): XC_MethodHook.Unhook {
+        val callback = parameters.last() as XC_MethodHook
+        val types = parameters.dropLast(1).map { it as Class<*> }.toTypedArray()
+        val constructor = type.getDeclaredConstructor(*types).apply { isAccessible = true }
+        return HookBridge.hookMethod(constructor, callback)
+    }
+}
+
+/**
+ * One shared `ClassLoader.loadClass` hook per process instead of one per feature. The callback is
+ * a plain hook with a single map lookup by class name, so it costs next to nothing per load.
+ * Each watcher sees each loaded class once, also when several loaders load the same name.
+ */
+object ClassWatcher {
+    private class Watcher(val onLoaded: (Class<*>) -> Unit) {
+        val seen: MutableSet<Class<*>> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+        fun deliver(type: Class<*>) {
+            if (!synchronized(seen) { seen.add(type) }) return
+            runCatching { onLoaded(type) }.onFailure { HookDiagnostics.event("ClassWatcher", "CALLBACK_ERROR", type.name, it) }
+        }
+    }
+    private val watchers = ConcurrentHashMap<String, MutableList<Watcher>>()
+    private val installed = AtomicBoolean(false)
+
+    /** Calls [onLoaded] for every loader that loads [name], including one already loaded by [loader]. */
+    fun watch(name: String, loader: ClassLoader?, onLoaded: (Class<*>) -> Unit) {
+        val watcher = Watcher(onLoaded)
+        watchers.getOrPut(name) { java.util.concurrent.CopyOnWriteArrayList() }.add(watcher)
+        install()
+        loader?.let { runCatching { Class.forName(name, false, it) }.getOrNull() }?.let(watcher::deliver)
+    }
+
+    private fun install() {
+        if (!installed.compareAndSet(false, true)) return
+        HookBridge.hookAllMethods(ClassLoader::class.java, "loadClass", object : XC_MethodHook(Int.MIN_VALUE) {
+            override fun afterHookedMethod(param: MethodHookParam) {
+                val type = param.result as? Class<*> ?: return
+                val list = watchers[type.name] ?: return
+                list.forEach { it.deliver(type) }
+            }
+        })
+    }
+}
