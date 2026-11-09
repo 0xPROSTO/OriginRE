@@ -144,11 +144,19 @@ object NotificationGlassHook {
         if ((drawable as? BitmapDrawable)?.bitmap?.let(ours::contains) == true) return
         val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: view.width.takeIf { it > 0 } ?: return
         val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: width
-        val original = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val bounds = drawable.copyBounds()
-        drawable.setBounds(0, 0, width, height)
-        drawable.draw(Canvas(original))
-        drawable.bounds = bounds
+        // A hardware bitmap cannot be drawn on a software canvas: copy it out first.
+        val hardware = (drawable as? BitmapDrawable)?.bitmap?.takeIf { it.config == Bitmap.Config.HARDWARE }
+        val original = if (hardware != null) {
+            val copy = hardware.copy(Bitmap.Config.ARGB_8888, false) ?: return
+            if (copy.width == width && copy.height == height) copy else Bitmap.createScaledBitmap(copy, width, height, true)
+        } else {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val bounds = drawable.copyBounds()
+                drawable.setBounds(0, 0, width, height)
+                drawable.draw(Canvas(bitmap))
+                drawable.bounds = bounds
+            }
+        }
         val glass = MonetThemedIconFactory.renderGlassKeep(view.context, original)
         if (glass == null) {
             view.imageAlpha = SEE_THROUGH
