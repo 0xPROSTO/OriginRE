@@ -1,0 +1,190 @@
+package zrx.zeroxware
+
+import android.content.Context
+import java.io.File
+
+data class RootResult(val success: Boolean, val message: String)
+
+/** Everything the app does as root: settings writes, icon themes, restarts, Settings' own files. */
+class RootActions(private val context: Context) {
+    fun check(): RootResult = su("id")
+
+    /**
+     * Puts the PNGs of [result] into vivo's theme folder as the launcher's icons. [pixelSearchTint]
+     * is kept for the search bar of AOSP themed icons. The theme that is applied on the phone stays
+     * as it is; only its icon folder is replaced.
+     */
+    fun apply(result: StagedIcons, pixelSearchTint: Int?): RootResult = runCatching {
+        val dir = File(context.getExternalFilesDir(null), "root").apply { mkdirs() }
+        val script = File(dir, "icons.sh").apply {
+            writeText(ICON_SCRIPT)
+            setReadable(true, false)
+        }
+        su("sh '${script.absolutePath}' '${result.stage.absolutePath}' '${pixelSearchTint ?: "none"}'").let {
+            if (NO_THEME in it.message) RootResult(false, t(
+                "Сначала примените любую тему в приложении «Темы», затем повторите",
+                "Apply any theme in vivo's Themes app first, then try again")) else it
+        }
+    }.getOrElse { RootResult(false, it.message ?: "Unable to stage the icons") }
+
+    fun applyIconPack(packageName: String, autoRecolor: Boolean, replaceBackground: Boolean): RootResult {
+        if (!IconPackFilter.isPackageName(packageName)) return RootResult(false, "Invalid icon pack package")
+        if (runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.isFailure) return RootResult(false, "Icon pack is not installed")
+        return su(listOf(
+            "settings put global ${LiveIconPack.SETTING_PACK} '$packageName'",
+            packOptions(autoRecolor, replaceBackground),
+            "settings put global zeroxware_themed_launcher_icons 0",
+            "settings put system themed_icon_enabled 0",
+            "settings put secure themed_icon_enabled 0",
+            "settings put system key_system_color_change \$(date +%s)",
+            RELAUNCH_FRESH,
+        ).joinToString("; "))
+    }
+
+    fun setLiveIconPackOptions(autoRecolor: Boolean, replaceBackground: Boolean): RootResult =
+        su(packOptions(autoRecolor, replaceBackground) + "; " + RELAUNCH_FRESH)
+
+    private fun packOptions(autoRecolor: Boolean, replaceBackground: Boolean) =
+        "settings put global ${LiveIconPack.SETTING_AUTO_RECOLOR} ${if (autoRecolor) 1 else 0}; " +
+            "settings put global ${LiveIconPack.SETTING_REPLACE_BACKGROUND} ${if (replaceBackground) 1 else 0}"
+
+    fun resetIcons(): RootResult = su(
+        listOf(LiveIconPack.SETTING_PACK, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND, "zeroxware_pixel_search_aosp_tint")
+            .joinToString("; ") { "settings delete global $it" } +
+            "; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; $RELAUNCH_FRESH"
+    )
+
+    /** Writes a catalog setting; [extra] runs right after, before any restart the setting needs. */
+    fun put(key: String, value: String, extra: String = ""): RootResult {
+        if (!KEY.matches(key) || !Regex("-?[0-9A-Za-z_.]*").matches(value)) return RootResult(false, "Invalid setting")
+        return su("settings put global $key '$value'; $extra")
+    }
+
+    /** Writes a comma-separated list (package names, Bluetooth addresses); an empty one is deleted. */
+    fun putList(key: String, value: String): RootResult {
+        if (!KEY.matches(key) || !Regex("[0-9A-Za-z_.,:]*").matches(value)) return RootResult(false, "Invalid setting")
+        return su(if (value.isEmpty()) "settings delete global $key" else "settings put global $key '$value'")
+    }
+
+    fun restart(target: Restart): RootResult = su(target.command)
+
+    /** The hooked processes' diagnostics, see [HookStatus.COMMAND]; other packages' data needs init's namespace. */
+    fun hookLogs(): RootResult = su(HookStatus.COMMAND, initNamespace = true)
+
+    fun globalSettings(): RootResult = su("settings list global")
+
+    /** Lines from [SettingsBackup.importCommand]. */
+    fun importGlobal(command: String): RootResult = su(command)
+
+    /** Copies the prepared About phone banner into Settings' own data and restarts Settings. */
+    fun installAboutBanner(file: File, stamp: Long): RootResult {
+        val target = AboutBannerHook.FILE
+        val folder = File(target).parent
+        val label = "u:object_r:system_app_data_file:s0"
+        // Settings may never have made its files folder: create it as Settings' own.
+        val makeFolder = "[ -d '$folder' ] || { mkdir -p '$folder' && chown 1000:1000 '$folder' && chmod 0771 '$folder' && chcon $label '$folder'; }"
+        val copy = "cp '${file.absolutePath}' '$target' && chown 1000:1000 '$target' && chmod 0644 '$target' && chcon $label '$target'"
+        return su("{ $makeFolder; } && $copy && settings put global ${Keys.ABOUT_BANNER} $stamp && am force-stop ${HookRouter.SETTINGS}", initNamespace = true)
+    }
+
+    /**
+     * Writes hex-encoded About phone spec texts ([AboutSpecs]) and restarts Settings; an empty one is deleted.
+     * Goes through init's namespace like the banner: plain `su -c` left the keys unwritten on an X300 Pro.
+     * Each row runs on its own: a failed delete of an empty row must not stop the writes after it,
+     * and a failed write is echoed into the result message.
+     */
+    fun setAboutSpecs(values: Map<String, String>): RootResult {
+        if (values.any { (key, value) -> !KEY.matches(key) || !Regex("[0-9a-f]*").matches(value) }) return RootResult(false, "Invalid setting")
+        val rows = values.map { (key, value) ->
+            if (value.isEmpty()) "settings delete global $key >/dev/null 2>&1"
+            else "settings put global $key $value || echo \"put $key failed: \$?\""
+        }
+        return su((rows + "am force-stop ${HookRouter.SETTINGS}").joinToString("\n"), initNamespace = true)
+    }
+
+    fun resetAboutBanner(): RootResult =
+        su("rm -f '${AboutBannerHook.FILE}' && settings put global ${Keys.ABOUT_BANNER} 0 && am force-stop ${HookRouter.SETTINGS}", initNamespace = true)
+
+    /**
+     * Runs [command] through su. With [initNamespace] it runs in init's mount namespace: su started
+     * from this app stays in the app's own, where data isolation hides other packages' folders
+     * under /data/user_de. The command then goes in on stdin rather than as an argument.
+     */
+    private fun su(command: String, initNamespace: Boolean = false): RootResult = runCatching {
+        val argv = if (initNamespace) listOf("su", "-c", "nsenter -t 1 -m sh") else listOf("su", "-c", command)
+        val process = ProcessBuilder(argv).redirectErrorStream(true).start()
+        process.outputStream.bufferedWriter().use { if (initNamespace) { it.write(command); it.newLine() } }
+        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        val code = process.waitFor()
+        RootResult(code == 0, output.ifBlank { if (code == 0) "Done" else "Error code $code" })
+    }.getOrElse { RootResult(false, it.message ?: "Unable to start su") }
+
+    private companion object {
+        val KEY = Regex("[a-z0-9_]+")
+        /** What the icon script prints when no vivo theme is applied. */
+        const val NO_THEME = "no applied theme"
+        const val HOME = "am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"
+        /** Restarts the launcher with its icon cache marked stale. */
+        const val RELAUNCH_FRESH = "am force-stop com.bbk.launcher2; ${Keys.MARK_LAUNCHER_ICONS_DIRTY} $HOME"
+
+        /**
+         * $1 staged PNG folder, $2 search bar tint or "none". New icons are copied next to the
+         * theme first, the old folder goes, the launcher is cycled through vivo's icon styles so
+         * it forgets the theme's cached icons, then the new folder is put in place.
+         */
+        val ICON_SCRIPT = """
+            set -eu
+            staged="${'$'}1"
+            tint="${'$'}2"
+            theme=/data/bbkcore/theme
+            target="${'$'}theme/icons"
+            pending="${'$'}theme/.icons_zeroxware_new"
+            relaunch() {
+              am force-stop com.bbk.launcher2
+              $HOME
+              sleep 2
+            }
+            if [ ! -d "${'$'}staged" ]; then
+              echo "staged icons missing"
+              exit 1
+            fi
+            # The icon folder only counts inside an applied theme; the stock look has none.
+            if [ ! -f "${'$'}theme/description.xml" ]; then
+              echo "$NO_THEME"
+              exit 2
+            fi
+            if [ "${'$'}tint" = none ]; then
+              settings delete global zeroxware_pixel_search_aosp_tint
+            else
+              settings put global zeroxware_pixel_search_aosp_tint "${'$'}tint"
+            fi
+            # Per-app theme overrides would win over the icon folder.
+            rm -f "${'$'}theme/com.bbk.launcher2"
+            [ "${'$'}(settings get global zeroxware_aosp_statusbar 2>/dev/null || true)" = 1 ] || rm -f "${'$'}theme/com.android.systemui"
+            rm -rf "${'$'}pending"
+            mkdir -p "${'$'}pending"
+            find "${'$'}staged" -maxdepth 1 -name '*.png' -type f -exec cp {} "${'$'}pending/" \;
+            if [ -z "${'$'}(ls -A "${'$'}pending")" ]; then
+              echo "no icons were staged"
+              exit 1
+            fi
+            rm -rf "${'$'}target"
+            restorecon -RF "${'$'}theme" 2>/dev/null || true
+            settings put global zeroxware_themed_launcher_icons 0
+            for key in zeroxware_live_icon_pack zeroxware_live_pack_recolor zeroxware_live_pack_background zeroxware_force_monet_icons; do
+              settings delete global "${'$'}key"
+            done
+            for style in 1 2 1; do
+              settings put global theme_icons_style_explore "${'$'}style"
+              relaunch
+            done
+            mv "${'$'}pending" "${'$'}target"
+            chown -R root:root "${'$'}target"
+            chmod 777 "${'$'}target"
+            chmod 777 "${'$'}target"/*.png
+            restorecon -RF "${'$'}target" 2>/dev/null || true
+            relaunch
+            echo applied
+        """.trimIndent()
+    }
+}

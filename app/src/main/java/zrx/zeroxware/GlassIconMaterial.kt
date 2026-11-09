@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
  * in with it, on the thread vivo shows the picture from: the material stays on the view, so it is
  * back in the same frame and keeps the backdrop colour it adapted to. Icons in folder previews get
  * the glass too when
- * [MonetThemedIconFactory.SETTING_THEMED_GLASS_FOLDERS] is on.
+ * [ThemedIcons.SETTING_THEMED_GLASS_FOLDERS] is on.
  */
 internal object GlassIconMaterial {
     private const val TAG = "GlassIconMaterial"
@@ -131,7 +131,7 @@ internal object GlassIconMaterial {
     private fun isFolderPreview(view: View) = view.javaClass.name.endsWith("OriginFolderClickIcon")
 
     private fun folderGlass(view: View) =
-        Settings.Global.getInt(view.context.contentResolver, MonetThemedIconFactory.SETTING_THEMED_GLASS_FOLDERS, 0) == 1
+        Settings.Global.getInt(view.context.contentResolver, ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, 0) == 1
 
     private fun unbind(view: View) {
         if (!isMain()) {
@@ -353,7 +353,7 @@ internal object GlassIconMaterial {
         )
         val glass = IntArray(w * h)
         out.getPixels(glass, 0, w, 0, 0, w, h)
-        val tint = MonetThemedIconFactory.glassTintAlpha(isDark(view.context))
+        val tint = ThemedIcons.glassTintAlpha(isDark(view.context))
         for (i in pixels.indices) {
             val a = pixels[i] ushr 24
             val coverage = if (a <= FROST_EDGE_ALPHA) 0f else ((a - FROST_EDGE_ALPHA) / (tint - FROST_EDGE_ALPHA).toFloat()).coerceAtMost(1f)
@@ -384,7 +384,7 @@ internal object GlassIconMaterial {
             readable.getPixels(pixels, 0, w, 0, 0, w, h)
         }.getOrElse { return null }
         val dark = isDark(context)
-        val tint = MonetThemedIconFactory.glassTintAlpha(dark)
+        val tint = ThemedIcons.glassTintAlpha(dark)
         val style = GlassStyleHook.style(context)
         val frost = style.color(if (dark) FROST_DARK else FROST_LIGHT)
         // With the layer blurring behind it, the plate only has to tint like the glass at rest.

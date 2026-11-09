@@ -157,7 +157,7 @@ object NotificationGlassHook {
                 drawable.bounds = bounds
             }
         }
-        val glass = MonetThemedIconFactory.renderGlassKeep(view.context, original)
+        val glass = ThemedIcons.renderGlassKeep(view.context, original)
         if (glass == null) {
             view.imageAlpha = SEE_THROUGH
             return
@@ -235,9 +235,9 @@ object NotificationGlassHook {
             drawable.setBounds(0, 0, original.width, original.height)
             drawable.draw(Canvas(original))
             val glyph = if (parts(context).system) {
-                MonetThemedIconFactory.renderAospThemedLive(context, drawable, SUMMARY_GLYPH, original.width, true, 1f, null, null, original.height)
+                ThemedIcons.renderAospThemedLive(context, drawable, SUMMARY_GLYPH, original.width, true, 1f, null, null, original.height)
             } else null
-            (glyph ?: MonetThemedIconFactory.renderGlassKeep(context, original))?.also { cache.put(key, it); ours += it }
+            (glyph ?: ThemedIcons.renderGlassKeep(context, original))?.also { cache.put(key, it); ours += it }
         } ?: return false
         iconField.set(statusBarIcon, android.graphics.drawable.Icon.createWithBitmap(glass).also { ourIcons += it })
         return true
@@ -250,7 +250,7 @@ object NotificationGlassHook {
         mode = when {
             Settings.Global.getInt(resolver, Keys.GLASS_NOTIFICATIONS, 0) != 1 -> 0
             Settings.Global.getInt(resolver, Keys.THEMED_ICONS, 0) == 1 &&
-                Settings.Global.getInt(resolver, MonetThemedIconFactory.SETTING_THEMED_GLASS, 0) == 1 &&
+                Settings.Global.getInt(resolver, ThemedIcons.SETTING_THEMED_GLASS, 0) == 1 &&
                 Settings.Global.getInt(resolver, Keys.GLASS_KEEP_ICONS, 0) != 1 -> 2
             else -> 1
         }
@@ -263,13 +263,13 @@ object NotificationGlassHook {
      */
     private fun render(context: Context, pkg: String, original: Bitmap, glass: Int): Bitmap? {
         val component = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull()
-        val appIcon = if (component == null) MonetThemedIconFactory.rawApplicationIcon(context, pkg) else null
+        val appIcon = if (component == null) ThemedIcons.rawApplicationIcon(context, pkg) else null
         if (glass == 2) {
             val scale = (Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100).coerceIn(65, 118) / 100f
-            MonetThemedIconFactory.renderAospThemedLive(
+            ThemedIcons.renderAospThemedLive(
                 context, appIcon ?: BitmapDrawable(context.resources, original), pkg, original.width, true, scale, original, component, original.height
             )?.let { return it }
         }
-        return MonetThemedIconFactory.renderGlassKeep(context, original, component, appIcon)
+        return ThemedIcons.renderGlassKeep(context, original, component, appIcon)
     }
 }

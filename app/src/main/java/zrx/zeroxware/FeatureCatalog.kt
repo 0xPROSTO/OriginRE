@@ -124,7 +124,7 @@ object FeatureCatalog {
     private const val SYSTEM_UI = "com.android.systemui"
     private const val PLUGIN = "com.vivo.systemuiplugin"
 
-    private fun glassIcons(values: Values) = values.on(MonetThemedIconFactory.SETTING_THEMED_GLASS)
+    private fun glassIcons(values: Values) = values.on(ThemedIcons.SETTING_THEMED_GLASS)
 
     val categories: List<Category> = listOf(
         Category(
@@ -196,20 +196,20 @@ object FeatureCatalog {
                 Group(Txt("Значки", "Icons"), listOf(
                     SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("Цвета Material You для значков рабочего стола", "Material You colours for launcher icons"), restart = Restart.LAUNCHER, extra = { on ->
                         val v = if (on) 1 else 0
-                        "settings delete global ${LauncherIconPack.SETTING_PACK}; settings delete global zeroxware_force_monet_icons; settings put system themed_icon_enabled $v; settings put secure themed_icon_enabled $v; settings put system key_icon_color_follow_system $v; settings put system key_system_color_change \$(date +%s);"
+                        "settings delete global ${LiveIconPack.SETTING_PACK}; settings delete global zeroxware_force_monet_icons; settings put system themed_icon_enabled $v; settings put secure themed_icon_enabled $v; settings put system key_icon_color_follow_system $v; settings put system key_system_color_change \$(date +%s);"
                     }),
-                    SwitchOption(MonetThemedIconFactory.SETTING_THEMED_GLASS, Txt("Стеклянные значки", "Glass icons"), Txt("Прозрачные стеклянные подложки, как у виджетов", "Clear glass plates like the widgets"), restart = Restart.LAUNCHER),
+                    SwitchOption(ThemedIcons.SETTING_THEMED_GLASS, Txt("Стеклянные значки", "Glass icons"), Txt("Прозрачные стеклянные подложки, как у виджетов", "Clear glass plates like the widgets"), restart = Restart.LAUNCHER),
                     SwitchOption(Keys.GLASS_KEEP_ICONS, Txt("Не менять значки", "Keep icons"), Txt("Стекло маской поверх исходных значков приложений, без тематической перекраски", "Glass as a mask over the original app icons, without themed recolouring"), restart = Restart.LAUNCHER, visible = ::glassIcons),
                     SwitchOption(Keys.GLASS_DOCK_DIM, Txt("Затемнить значки в доке", "Darker dock icons"), Txt("Стекло значков в доке темнее, как было в первых версиях", "Darker glass on dock icons, as in the first versions"), restart = Restart.LAUNCHER, visible = ::glassIcons),
-                    SwitchOption(MonetThemedIconFactory.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("Живое стекло и под маленькими значками папок", "Live glass under the small icons of folders too"), restart = Restart.LAUNCHER, visible = ::glassIcons),
-                    SwitchOption(MonetThemedIconFactory.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Части цветного логотипа сохраняют свою прозрачность, как прозрачные значки iOS", "Parts of a coloured logo keep their own opacity, like iOS clear icons"), restart = Restart.LAUNCHER,
+                    SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("Живое стекло и под маленькими значками папок", "Live glass under the small icons of folders too"), restart = Restart.LAUNCHER, visible = ::glassIcons),
+                    SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Части цветного логотипа сохраняют свою прозрачность, как прозрачные значки iOS", "Parts of a coloured logo keep their own opacity, like iOS clear icons"), restart = Restart.LAUNCHER,
                         visible = { glassIcons(it) && !it.on(Keys.GLASS_KEEP_ICONS) }),
                     SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, 65..118, "%", Restart.LAUNCHER,
                         visible = { it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) })
                 )),
                 Group(Txt("Наборы значков", "Icon packs"), listOf(BlockOption("icon_packs"))),
                 Group(Txt("Физика", "Physics"), listOf(
-                    SwitchOption(ShakePhysicsHook.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
+                    SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
                 ))
             )
         ),
@@ -217,7 +217,7 @@ object FeatureCatalog {
             "control_center", Txt("Пункт управления", "Control center"), Txt("Падающие плитки", "Falling tiles"),
             Icons.Rounded.ToggleOn, listOf(PLUGIN, SYSTEM_UI), listOf(
                 Group(null, listOf(
-                    SwitchOption(ShakePhysicsHook.SETTING_CONTROL_CENTER, Txt("Встряхнуть плитки", "Shake to drop tiles"), Txt("Плитки падают внутри пункта управления. Пока они лежат, свайпы не закрывают панель: верните плитки встряхиванием или двойным касанием, либо закройте жестом домой от самого края", "Tiles fall inside the panel. While they lie there swipes keep it open: shake or double tap to put them back, or close with a home gesture from the very edge"))
+                    SwitchOption(ShakeToFall.SETTING_CONTROL_CENTER, Txt("Встряхнуть плитки", "Shake to drop tiles"), Txt("Плитки падают внутри пункта управления. Пока они лежат, свайпы не закрывают панель: верните плитки встряхиванием или двойным касанием, либо закройте жестом домой от самого края", "Tiles fall inside the panel. While they lie there swipes keep it open: shake or double tap to put them back, or close with a home gesture from the very edge"))
                 ))
             )
         ),
@@ -225,10 +225,10 @@ object FeatureCatalog {
             "island", Txt("Origin Island", "Origin Island"), Txt("Live Updates, прогресс, фонарик, экран блокировки, Bluetooth и плеер", "Live Updates, progress, flashlight, lock screen, Bluetooth and the player"),
             Icons.Rounded.SmartButton, listOf(PLUGIN), listOf(
                 Group(Txt("Островок", "Island"), listOf(
-                    SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ENABLED, Txt("Live Updates", "Live Updates"), Txt("Живые уведомления Android 16 через родной конвейер островка", "Android 16 live notifications through the island's own pipeline"), restart = Restart.SYSTEMUI),
-                    SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS, Txt("Любой прогресс", "Any progress"), Txt("Уведомления с прогрессом становятся карточками SuperX", "Progress notifications become SuperX cards"), restart = Restart.SYSTEMUI),
-                    BlockOption("progress_exclusions", visible = { it.on(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS) }),
-                    SwitchOption(OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость фонарика в раскрытом островке", "Flashlight brightness in the expanded island"), restart = Restart.SYSTEMUI)
+                    SwitchOption(Island.SETTING_LIVE_UPDATES, Txt("Live Updates", "Live Updates"), Txt("Живые уведомления Android 16 через родной конвейер островка", "Android 16 live notifications through the island's own pipeline"), restart = Restart.SYSTEMUI),
+                    SwitchOption(Island.SETTING_ANY_PROGRESS, Txt("Любой прогресс", "Any progress"), Txt("Уведомления с прогрессом становятся карточками SuperX", "Progress notifications become SuperX cards"), restart = Restart.SYSTEMUI),
+                    BlockOption("progress_exclusions", visible = { it.on(Island.SETTING_ANY_PROGRESS) }),
+                    SwitchOption(Island.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость фонарика в раскрытом островке", "Flashlight brightness in the expanded island"), restart = Restart.SYSTEMUI)
                 )),
                 Group(Txt("Экран блокировки", "Lock screen"), listOf(
                     SwitchOption(LockIslandHook.SETTING, Txt("Замок в островке", "Lock in the island"), Txt("Как на iPhone: пока телефон заблокирован, островок вокруг камеры показывает замок, а при сканировании лица — кольцо Face ID (при неудаче замок покачивается); при разблокировке замок открывается и островок уходит в камеру. Значок лица vivo и его подсказки над часами скрываются", "Like the iPhone: while the phone is locked, the island around the camera shows a lock, and a Face ID ring while the face is scanned (the lock shakes when it fails); on unlock the lock opens and the island shrinks into the camera. vivo's face icon and its tips above the clock are hidden"))
@@ -274,14 +274,14 @@ object FeatureCatalog {
             Icons.Rounded.TouchApp, listOf(SYSTEM_UI, "android"), listOf(
                 Group(Txt("Жесты", "Gestures"), listOf(BlockOption("predictive_back"))),
                 Group(Txt("Выдвижные кнопки", "Pop Out buttons"), listOf(
-                    SwitchOption(PopOutButtonsHook.SETTING_ENABLED, Txt("Выдвижные кнопки", "Pop Out buttons"), Txt("Край экрана вдавливается у нажатой кнопки питания или громкости", "The screen edge dents next to a pressed power or volume key")),
-                    SwitchOption(PopOutButtonsHook.SETTING_POWER_ASSISTANT, Txt("Ассистент на кнопке питания", "Assistant on power hold"), Txt("Удержание 0,5 с открывает Gemini вместо меню питания. Питание + громкость вверх по-прежнему открывают меню", "Hold for 0.5 s to open Gemini instead of the power menu. Power + volume up still opens the menu")),
-                    SliderOption(PopOutButtonsHook.SETTING_DEPTH, Txt("Глубина", "Depth"), PopOutButtonsHook.DEFAULT_DEPTH.toInt(), 2..30, " dp", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
-                    SliderOption(PopOutButtonsHook.SETTING_VOLUME_UP_Y, Txt("Громкость вверх", "Volume up"), PopOutButtonsHook.DEFAULT_VOLUME_UP_Y.toInt(), 0..100, "%", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
-                    SliderOption(PopOutButtonsHook.SETTING_VOLUME_DOWN_Y, Txt("Громкость вниз", "Volume down"), PopOutButtonsHook.DEFAULT_VOLUME_DOWN_Y.toInt(), 0..100, "%", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
-                    SliderOption(PopOutButtonsHook.SETTING_POWER_Y, Txt("Питание", "Power"), PopOutButtonsHook.DEFAULT_POWER_Y.toInt(), 0..100, "%", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
-                    SwitchOption(PopOutButtonsHook.SETTING_LEFT_SIDE, Txt("Кнопки слева", "Buttons on the left"), Txt("Зеркально к левому краю", "Mirror to the left edge"), visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) }),
-                    BlockOption("pop_out_editor", visible = { it.on(PopOutButtonsHook.SETTING_ENABLED) })
+                    SwitchOption(EdgeKeys.SETTING_ENABLED, Txt("Выдвижные кнопки", "Pop Out buttons"), Txt("Край экрана вдавливается у нажатой кнопки питания или громкости", "The screen edge dents next to a pressed power or volume key")),
+                    SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Ассистент на кнопке питания", "Assistant on power hold"), Txt("Удержание 0,5 с открывает Gemini вместо меню питания. Питание + громкость вверх по-прежнему открывают меню", "Hold for 0.5 s to open Gemini instead of the power menu. Power + volume up still opens the menu")),
+                    SliderOption(EdgeKeys.SETTING_DEPTH, Txt("Глубина", "Depth"), EdgeKeys.DEFAULT_DEPTH.toInt(), 2..30, " dp", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SETTING_VOLUME_UP_Y, Txt("Громкость вверх", "Volume up"), EdgeKeys.DEFAULT_VOLUME_UP_Y.toInt(), 0..100, "%", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SETTING_VOLUME_DOWN_Y, Txt("Громкость вниз", "Volume down"), EdgeKeys.DEFAULT_VOLUME_DOWN_Y.toInt(), 0..100, "%", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SETTING_POWER_Y, Txt("Питание", "Power"), EdgeKeys.DEFAULT_POWER_Y.toInt(), 0..100, "%", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SwitchOption(EdgeKeys.SETTING_LEFT_SIDE, Txt("Кнопки слева", "Buttons on the left"), Txt("Зеркально к левому краю", "Mirror to the left edge"), visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    BlockOption("pop_out_editor", visible = { it.on(EdgeKeys.SETTING_ENABLED) })
                 ), Txt("Положение — процент высоты экрана сверху.", "Position is a percentage of the screen height from the top."))
             )
         ),

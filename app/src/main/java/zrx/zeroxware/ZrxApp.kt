@@ -747,7 +747,7 @@ private fun PopOutEditorItem(index: Int, count: Int, model: MainViewModel) {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { model.refreshValues() }
     ActionItem(t("Настроить на экране", "Edit on screen"), t("Перетащите выступы к физическим кнопкам", "Drag the bulges to the physical keys"), Icons.Rounded.Tune, index, count) {
-        launcher.launch(Intent(context, PopOutEditorActivity::class.java))
+        launcher.launch(Intent(context, KeyCalibrationActivity::class.java))
     }
 }
 
@@ -959,7 +959,7 @@ private fun AppScreen(state: UiState, model: MainViewModel) {
         item { BackupItems(model) }
         item { SectionLabel(t("О приложении", "About")) }
         item { AboutCard(::openUrl) }
-        item { Footer(t("Использует libxposed и открытый код, лицензии которого лежат в исходниках.", "Uses libxposed and open-source code whose licenses ship with the sources.")) }
+        item { LicensesFooter() }
     }
 }
 

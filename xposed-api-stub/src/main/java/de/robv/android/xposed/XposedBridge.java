@@ -1,32 +1,24 @@
 package de.robv.android.xposed;
 
 import java.lang.reflect.Member;
-import java.util.Collections;
 import java.util.Set;
 
-/**
- * Compile-only stub of the LSPosed/Xposed API.
- * Never packaged into the APK; real implementation comes from LSPosed at runtime.
- */
+/** Registration and logging entry points used by ZeroXWare; provided by the framework at runtime. */
 public final class XposedBridge {
-    private XposedBridge() {
+    private XposedBridge() { }
+
+    public static void log(String message) { throw new UnsupportedOperationException(); }
+    public static void log(Throwable error) { throw new UnsupportedOperationException(); }
+
+    public static XC_MethodHook.Unhook hookMethod(Member target, XC_MethodHook callback) {
+        throw new UnsupportedOperationException();
     }
 
-    public static void log(String text) {
+    public static Set<XC_MethodHook.Unhook> hookAllMethods(Class<?> type, String name, XC_MethodHook callback) {
+        throw new UnsupportedOperationException();
     }
 
-    public static void log(Throwable throwable) {
-    }
-
-    public static Set<XC_MethodHook.Unhook> hookAllMethods(Class<?> hookClass, String methodName, XC_MethodHook callback) {
-        return Collections.emptySet();
-    }
-
-    public static Set<XC_MethodHook.Unhook> hookAllConstructors(Class<?> hookClass, XC_MethodHook callback) {
-        return Collections.emptySet();
-    }
-
-    public static XC_MethodHook.Unhook hookMethod(Member hookMethod, XC_MethodHook callback) {
-        return new XC_MethodHook.Unhook();
+    public static Set<XC_MethodHook.Unhook> hookAllConstructors(Class<?> type, XC_MethodHook callback) {
+        throw new UnsupportedOperationException();
     }
 }

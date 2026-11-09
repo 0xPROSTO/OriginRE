@@ -21,7 +21,7 @@ object OriginOs7IconHook {
     private val cache = object : android.util.LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
-    private var pack: LauncherIconPack? = null
+    private var pack: LiveIconPack? = null
 
     fun component(model: Any): ComponentName? {
         val methods = model.javaClass.methods.filter {
@@ -175,9 +175,9 @@ object OriginOs7IconHook {
 
     private fun transform(view: View, target: ComponentName?, args: Array<Any?>, label: String) {
         val options = IconOptions.of(view.context)
-        val selectedPack = options[LauncherIconPack.SETTING_PACK].orEmpty()
+        val selectedPack = options[LiveIconPack.SETTING_PACK].orEmpty()
         val themed = options[Keys.THEMED_ICONS] == "1"
-        val glass = options[MonetThemedIconFactory.SETTING_THEMED_GLASS] == "1"
+        val glass = options[ThemedIcons.SETTING_THEMED_GLASS] == "1"
         // Glass without themed icons, or with "keep icons", lays the glass over the app's own picture.
         val keep = selectedPack.isBlank() && glass && (!themed || options[Keys.GLASS_KEEP_ICONS] == "1")
         if (selectedPack.isBlank() && !themed && !keep) return
@@ -193,20 +193,20 @@ object OriginOs7IconHook {
         val dim = options[Keys.GLASS_DOCK_DIM] == "1" && inDock(view)
         val key = "${System.identityHashCode(original)}:${original.generationId}:${target.flattenToString()}:$night:$keep:$dim:${options.hashCode()}"
         val result = cache.get(key) ?: run {
-            MonetThemedIconFactory.dockDim.set(dim)
+            ThemedIcons.dockDim.set(dim)
             try {
                 val bitmap = when {
-                    selectedPack.isNotBlank() -> (pack ?: LauncherIconPack(view.context.applicationContext).also { pack = it })
-                        .bitmap(target, target.packageName, original, source)
+                    selectedPack.isNotBlank() -> (pack ?: LiveIconPack(view.context.applicationContext).also { pack = it })
+                        .iconFor(target, original, source)
                     // "Keep icons" makes the glass from the picture vivo shows, not from the app's
                     // adaptive layers: icon -> glass instead of icon -> adaptive icon -> glass.
-                    keep -> MonetThemedIconFactory.renderAospThemedLive(view.context, source, null, original.width, true, 1f, original, null, original.height)
-                        ?: MonetThemedIconFactory.renderGlassKeep(view.context, original, target)
+                    keep -> ThemedIcons.renderAospThemedLive(view.context, source, null, original.width, true, 1f, original, null, original.height)
+                        ?: ThemedIcons.renderGlassKeep(view.context, original, target)
                     else -> {
                         val scale = (options[Keys.MONET_SCALE]?.toIntOrNull() ?: 100).coerceIn(65, 118) / 100f
-                        val glyphKey = if (target.className == MonetThemedIconFactory.VIVO_DIALER_CLASS) target.className else target.packageName
-                        MonetThemedIconFactory.renderAospThemedLive(view.context, source, glyphKey, original.width, true, scale, original, target, original.height)
-                            ?.let { MonetThemedIconFactory.applyMoodTintIfNeeded(view.context, it, MonetThemedIconFactory.moodCubeIconStyle(view.context)) }
+                        val glyphKey = SystemGlyphs.keyOf(target.packageName, target.className)
+                        ThemedIcons.renderAospThemedLive(view.context, source, glyphKey, original.width, true, scale, original, target, original.height)
+                            ?.let { ThemedIconColors.withVivoTint(view.context, it) }
                     }
                 } ?: return
                 bitmap.density = original.density
@@ -214,7 +214,7 @@ object OriginOs7IconHook {
                 cache.put(key, bitmap)
                 bitmap
             } finally {
-                MonetThemedIconFactory.dockDim.remove()
+                ThemedIcons.dockDim.remove()
             }
         }
         args[0] = if (incoming is Bitmap) result else sameKind(incoming as Drawable, view, result)
@@ -252,13 +252,13 @@ object OriginOs7IconHook {
                     val context = HookDiagnostics.currentApplication() ?: return
                     val options = IconOptions.of(context)
                     val themed = options[Keys.THEMED_ICONS] == "1"
-                    val glass = options[MonetThemedIconFactory.SETTING_THEMED_GLASS] == "1"
-                    if ((!themed && !glass) || options[LauncherIconPack.SETTING_PACK].orEmpty().isNotBlank()) return
+                    val glass = options[ThemedIcons.SETTING_THEMED_GLASS] == "1"
+                    if ((!themed && !glass) || options[LiveIconPack.SETTING_PACK].orEmpty().isNotBlank()) return
                     val size = badge.intrinsicWidth.takeIf { it > 0 } ?: 144
                     val key = "badge:${owner.flattenToString()}:$size:${options.hashCode()}"
                     val bitmap = cache.get(key)
-                        ?: MonetThemedIconFactory.renderBadge(context, badge, owner, size)
-                            ?.let { if (glass) MonetThemedIconFactory.graphite(it) else it }
+                        ?: ThemedIcons.renderBadge(context, badge, owner, size)
+                            ?.let { if (glass) ThemedIcons.graphite(it) else it }
                             ?.also { cache.put(key, it) }
                         ?: return
                     param.args[1] = BitmapDrawable(context.resources, bitmap)
@@ -286,8 +286,8 @@ object OriginOs7IconHook {
                     val dot = param.result as? Bitmap ?: return
                     if (dot.isRecycled) return
                     val context = HookDiagnostics.currentApplication() ?: return
-                    if (IconOptions.of(context)[MonetThemedIconFactory.SETTING_THEMED_GLASS] != "1") return
-                    param.result = MonetThemedIconFactory.graphite(dot)
+                    if (IconOptions.of(context)[ThemedIcons.SETTING_THEMED_GLASS] != "1") return
+                    param.result = ThemedIcons.graphite(dot)
                     HookDiagnostics.applied("OriginOs7IconHook", "notification dot graphite")
                 }
             })
@@ -299,10 +299,10 @@ object OriginOs7IconHook {
      * on every launcher start and each used to query ~13 settings.
      */
     internal object IconOptions {
-        private val keys = listOf(LauncherIconPack.SETTING_PACK, Keys.THEMED_ICONS, Keys.MONET_SCALE, Keys.GLASS_KEEP_ICONS, Keys.GLASS_DOCK_DIM, Keys.GLASS_WIDGETS,
-            MonetThemedIconFactory.SETTING_THEMED_COLOR, MonetThemedIconFactory.SETTING_THEMED_INVERT, MonetThemedIconFactory.SETTING_THEMED_GLASS,
-            MonetThemedIconFactory.SETTING_THEMED_GLASS_TONES, LauncherIconPack.SETTING_SCALE, LauncherIconPack.SETTING_MONOCHROME,
-            LauncherIconPack.SETTING_TINT, LauncherIconPack.SETTING_INVERT, LauncherIconPack.SETTING_AUTO_RECOLOR, LauncherIconPack.SETTING_REPLACE_BACKGROUND)
+        private val keys = listOf(LiveIconPack.SETTING_PACK, Keys.THEMED_ICONS, Keys.MONET_SCALE, Keys.GLASS_KEEP_ICONS, Keys.GLASS_DOCK_DIM, Keys.GLASS_WIDGETS,
+            ThemedIconColors.SETTING_COLOR, ThemedIconColors.SETTING_INVERT, ThemedIcons.SETTING_THEMED_GLASS,
+            ThemedIcons.SETTING_THEMED_GLASS_TONES, LiveIconPack.SETTING_SCALE, LiveIconPack.SETTING_MONOCHROME,
+            LiveIconPack.SETTING_TINT, LiveIconPack.SETTING_INVERT, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND)
         @Volatile private var values: Map<String, String?>? = null
         private var observing = false
 
@@ -356,7 +356,7 @@ object OriginOs7IconHook {
         private fun maybe(context: Context) {
             if (done || android.os.SystemClock.elapsedRealtime() < SETTLED_MS) return
             done = true
-            if (Settings.Global.getInt(context.contentResolver, MonetThemedIconFactory.SETTING_THEMED_GLASS, 0) != 1) return
+            if (Settings.Global.getInt(context.contentResolver, ThemedIcons.SETTING_THEMED_GLASS, 0) != 1) return
             val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1).toString()
             val storage = context.createDeviceProtectedStorageContext()
             val marker = java.io.File(storage.filesDir, MARKER)

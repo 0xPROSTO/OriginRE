@@ -16,15 +16,15 @@ import android.util.Log
  * never the touchscreen.
  */
 object PopOutKeyDaemon {
-    private const val TAG = "OriginPopOutDaemon"
+    private const val TAG = "ZeroXWare"
     private const val PID_FILE = "/data/local/tmp/zeroxware_popout.pid"
     const val ACTION_ENSURE = "zrx.zeroxware.POP_OUT_ENSURE_DAEMON"
 
     fun ensure(context: Context) {
         val r = context.contentResolver
-        val needed = listOf(PopOutButtonsHook.SETTING_ENABLED, PopOutButtonsHook.SETTING_POWER_ASSISTANT)
+        val needed = listOf(EdgeKeys.SETTING_ENABLED, EdgeKeys.SETTING_POWER_ASSISTANT)
             .any { Settings.Global.getInt(r, it, 0) == 1 }
-        val assistant = Settings.Global.getInt(r, PopOutButtonsHook.SETTING_POWER_ASSISTANT, 0) == 1
+        val assistant = Settings.Global.getInt(r, EdgeKeys.SETTING_POWER_ASSISTANT, 0) == 1
         root((if (assistant) HOLD_ON else HOLD_OFF) + if (needed) STOP + START else STOP)
     }
 
@@ -70,7 +70,7 @@ object PopOutKeyDaemon {
     """
 
     // One getevent per device (it opens a single path; without one it would read the touchscreen).
-    // Key codes: 0x72 VOLUMEDOWN, 0x73 VOLUMEUP, 0x74 POWER -> PopOutButtonsHook keys 1, 0, 2.
+    // Key codes: 0x72 VOLUMEDOWN, 0x73 VOLUMEUP, 0x74 POWER -> EdgeKeys keys 1, 0, 2.
     // 0x50000000 = FLAG_RECEIVER_FOREGROUND | FLAG_RECEIVER_REGISTERED_ONLY.
     private val START = """
         devs=""
@@ -83,7 +83,7 @@ object PopOutKeyDaemon {
                     [ "${'$'}t" = 0001 ] || continue
                     case "${'$'}c" in 0073) k=0;; 0072) k=1;; 0074) k=2;; *) continue;; esac
                     case "${'$'}v" in 00000001) d=true;; 00000000) d=false;; *) continue;; esac
-                    cmd activity broadcast -a ${PopOutButtonsHook.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key ${'$'}k --ez down ${'$'}d >/dev/null 2>&1 &
+                    cmd activity broadcast -a ${EdgeKeys.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key ${'$'}k --ez down ${'$'}d >/dev/null 2>&1 &
                 done &
             done
             wait

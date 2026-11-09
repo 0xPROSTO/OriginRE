@@ -111,17 +111,23 @@ object HookDiagnostics {
         return blocked.isEmpty() || feature !in blocked
     }
 
+    private const val KILL_SWITCH = "zeroxware_disable_"
+
     private fun loadKillSwitches(): Set<String>? {
         val app = currentApplication() ?: return null
         val blocked = mutableSetOf<String>()
         runCatching {
-            app.contentResolver.query(Settings.Global.CONTENT_URI, arrayOf("name", "value"),
-                "name LIKE ?", arrayOf("zeroxware_disable_%"), null)?.use { cursor ->
+            // The settings provider takes no LIKE: it answers a whole-table query or one exact name.
+            app.contentResolver.query(Settings.Global.CONTENT_URI, arrayOf("name", "value"), null, null, null)?.use { cursor ->
+                val nameColumn = cursor.getColumnIndexOrThrow("name")
+                val valueColumn = cursor.getColumnIndexOrThrow("value")
                 while (cursor.moveToNext()) {
-                    if (cursor.getString(1) == "1") blocked.add(cursor.getString(0).removePrefix("zeroxware_disable_"))
+                    val name = cursor.getString(nameColumn) ?: continue
+                    if (name.startsWith(KILL_SWITCH) && cursor.getString(valueColumn) == "1") blocked.add(name.removePrefix(KILL_SWITCH))
                 }
             }
         }.onFailure { event("controls", "ERROR", "read kill switches", it) }
+        if (blocked.isNotEmpty()) applied("controls", "kill switches on: ${blocked.sorted().joinToString()}")
         disabled = blocked
         return blocked
     }

@@ -1,44 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Settings.Global keys the hooks read; granted once through root. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Icon packs and app pickers list every app. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- ADW and Nova style icon packs. -->
     <queries>
         <intent>
-            <action android:name="org.adw.launcher.THEMES" />
+            <action android:name="com.novalauncher.THEME" />
         </intent>
         <intent>
-            <action android:name="com.novalauncher.THEME" />
+            <action android:name="org.adw.launcher.THEMES" />
         </intent>
     </queries>
 
     <application
         android:name=".ZeroXWareApp"
-        android:allowBackup="false"
+        android:label="ZeroXWare"
         android:icon="@mipmap/app_icon"
         android:roundIcon="@mipmap/app_icon"
-        android:label="ZeroXWare"
-        android:supportsRtl="true"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        android:allowBackup="false"
+        android:supportsRtl="true">
+
+        <!-- Legacy Xposed module metadata, read by LSPosed / Vector. -->
         <meta-data
             android:name="xposedmodule"
             android:value="true" />
         <meta-data
-            android:name="xposeddescription"
-            android:value="ZeroXWare by ZeroX (zeroxware.cc, t.me/ProjectEVA02): system tweaks for vivo X300 on OriginOS 7" />
-        <meta-data
             android:name="xposedminversion"
             android:value="93" />
-        <activity
-            android:name=".PopOutEditorActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="ZeroXWare by ZeroX (zeroxware.cc, t.me/ProjectEVA02): system tweaks for vivo X300 on OriginOS 7" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -47,20 +49,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Pop Out keys: where the side keys sit on the frame. -->
+        <activity
+            android:name=".KeyCalibrationActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- Settings upkeep after an update or a reboot. -->
         <receiver
             android:name=".ModuleUpdateReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.PACKAGE_ADDED" />
-                <action android:name="android.intent.action.PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.PACKAGE_CHANGED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
                 <data android:scheme="package" />
             </intent-filter>
         </receiver>
+
         <receiver
             android:name=".PopOutDaemonReceiver"
             android:exported="true">

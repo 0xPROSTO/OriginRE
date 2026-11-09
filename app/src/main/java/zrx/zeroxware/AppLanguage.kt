@@ -4,25 +4,28 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import java.util.Locale
 
-/** In-app language; UI strings carry both languages ([Txt], [t]) and pick by [current]. */
+/** The app's own language, Russian or English. Texts carry both ([Txt], [t]) and show [current]. */
 object AppLanguage {
     const val ENGLISH = "en"
     const val RUSSIAN = "ru"
-    private const val PREFERENCES = "settings"
-    private const val KEY = "app_language"
 
     var current by mutableStateOf(RUSSIAN)
         private set
 
+    private fun saved(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /** The saved choice; without one, English on an English phone and Russian everywhere else. */
     fun init(context: Context) {
-        val stored = context.getSharedPreferences(PREFERENCES, 0).getString(KEY, null)
-        current = stored ?: if (Locale.getDefault().language == ENGLISH) ENGLISH else RUSSIAN
+        current = saved(context).getString("app_language", null)
+            ?: Locale.getDefault().language.takeIf { it == ENGLISH }
+            ?: RUSSIAN
     }
 
     fun set(context: Context, language: String) {
         current = language
-        context.getSharedPreferences(PREFERENCES, 0).edit().putString(KEY, language).apply()
+        saved(context).edit { putString("app_language", language) }
     }
 }

@@ -1,12 +1,13 @@
 pluginManagement {
     repositories {
+        gradlePluginPortal()
         google()
         mavenCentral()
-        gradlePluginPortal()
     }
 }
 
 dependencyResolutionManagement {
+    // Every module takes its libraries from here.
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
@@ -14,10 +15,16 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OriginIconPacks"
+rootProject.name = "ZeroXWare"
+
+// The app and module in one APK.
 include(":app")
+
+// Compile-time stand-ins for the legacy Xposed API the framework provides.
 include(":xposed-api-stub")
-include(":libxposed-api", ":libxposed-service", ":libxposed-interface")
-project(":libxposed-api").projectDir = file("vendor/libxposed-api")
-project(":libxposed-service").projectDir = file("vendor/libxposed-service")
-project(":libxposed-interface").projectDir = file("vendor/libxposed-interface")
+
+// libxposed (Apache 2.0), kept as sources under vendor/.
+["api", "service", "interface"].each { name ->
+    include(":libxposed-$name")
+    project(":libxposed-$name").projectDir = file("vendor/libxposed-$name")
+}

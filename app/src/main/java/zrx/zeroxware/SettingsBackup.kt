@@ -12,13 +12,13 @@ import org.json.JSONObject
 object SettingsBackup {
     private const val FORMAT = "zeroxware-settings"
     private const val VERSION = 1
-    private val PREFIXES = listOf("zeroxware_", "zeroxware_")
+    private const val PREFIX = "zeroxware_"
     private val KEY = Regex("[a-z0-9_]+")
 
     /** `settings list global` lines of the module's keys, as one map. */
     fun parseGlobal(listing: String): Map<String, String> = listing.lineSequence()
         .mapNotNull { line -> line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it) to line.substring(it + 1) } }
-        .filter { (key, _) -> PREFIXES.any(key::startsWith) && key.matches(KEY) }
+        .filter { (key, _) -> key.startsWith(PREFIX) && key.matches(KEY) }
         .toMap(sortedMapOf())
 
     fun export(global: Map<String, String>, preferences: SharedPreferences): String {
@@ -51,7 +51,7 @@ object SettingsBackup {
         val global = json.optJSONObject("global") ?: JSONObject()
         val values = LinkedHashMap<String, String>()
         global.keys().forEach { key ->
-            if (PREFIXES.any(key::startsWith) && key.matches(KEY)) values[key] = global.get(key).toString()
+            if (key.startsWith(PREFIX) && key.matches(KEY)) values[key] = global.get(key).toString()
         }
         return Parsed(values, json.optJSONObject("app_prefs"))
     }

@@ -22,13 +22,13 @@ object HookRouter {
         if (target.packageName in GlassStyleHook.PACKAGES) guarded("GlassStyleHook") { GlassStyleHook.install() }
         when (target.packageName) {
             SYSTEM -> {
-                guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemServer(loader) }
+                guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
                 guarded("PredictiveBack") { PredictiveBack.restoreFromSystemServer(loader) }
             }
             SYSTEMUI -> {
-                guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemUi(loader) }
-                guarded("OriginIslandLiveUpdatesHook") { OriginIslandLiveUpdatesHook().install(loader) }
-                guarded("ShakeControlCenter") { ShakePhysicsHook().installControlCenter() }
+                guarded("EdgeKeys") { EdgeKeys.installSystemUi(loader) }
+                guarded("Island") { Island.install(loader) }
+                guarded("ShakeControlCenter") { ShakeToFall.installControlCenter() }
                 guarded("AospElementsHook") { AospElementsHook.install(loader) }
                 guarded("NotificationGlassHook") { NotificationGlassHook.install(loader) }
                 guarded("LockscreenClockHook") { LockscreenClockHook.install() }
@@ -40,7 +40,7 @@ object HookRouter {
                 guarded("SystemNotices") { SystemNotices.installClipboardListener(loader) }
             }
             PLUGIN -> {
-                guarded("OriginIslandLiveUpdatesHook") { OriginIslandLiveUpdatesHook().install(loader) }
+                guarded("Island") { Island.install(loader) }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installIsland(loader) }
             }
             MUSIC_CARD -> guarded("IslandPlayerHook") { IslandPlayerHook.installMusicCard(loader) }
@@ -50,7 +50,7 @@ object HookRouter {
             }
             SMARTSHOT -> guarded("SystemNotices") { SystemNotices.installSmartShot() }
             LAUNCHER -> {
-                guarded("ShakePhysicsHook") { ShakePhysicsHook().install(loader) }
+                guarded("ShakeToFall") { ShakeToFall.install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
                 if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }

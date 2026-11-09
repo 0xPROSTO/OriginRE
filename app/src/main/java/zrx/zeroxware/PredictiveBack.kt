@@ -16,7 +16,7 @@ object PredictiveBack {
     /** Remembers [enabled] for [restore]. */
     fun remember(context: Context, enabled: Boolean) {
         runCatching { Settings.Global.putInt(context.contentResolver, SETTING, if (enabled) 1 else 0) }
-            .onFailure { Log.e("OriginPredictiveBack", "remember failed", it) }
+            .onFailure { Log.e("ZeroXWare", "remember failed", it) }
     }
 
     /**
@@ -51,14 +51,14 @@ object PredictiveBack {
             remember(context, current)
             return
         }
-        if (wanted == "1" && !current) Log.i("OriginPredictiveBack", "restored after boot: ${set(true).success}")
+        if (wanted == "1" && !current) Log.i("ZeroXWare", "restored after boot: ${set(true).success}")
     }
 
     fun read(): Boolean? = runCatching {
         val process = ProcessBuilder("getprop", PROPERTY).redirectErrorStream(true).start()
         if (!process.waitFor(3, TimeUnit.SECONDS)) { process.destroyForcibly(); return null }
         when (process.inputStream.bufferedReader().readText().trim()) { "1" -> true; "0", "" -> false; else -> null }
-    }.onFailure { Log.e("OriginPredictiveBack", "read failed", it) }.getOrNull()
+    }.onFailure { Log.e("ZeroXWare", "read failed", it) }.getOrNull()
     fun set(enabled: Boolean): RootResult = runCatching {
         val value = if (enabled) "1" else "0"
         val process = ProcessBuilder("su", "-c", "setprop $PROPERTY $value && [ \"\$(getprop $PROPERTY)\" = $value ]")
@@ -69,7 +69,7 @@ object PredictiveBack {
         }
         val output = process.inputStream.bufferedReader().readText().take(2048)
         val success = process.exitValue() == 0 && read() == enabled
-        Log.i("OriginPredictiveBack", "requested=$value verified=$success")
+        Log.i("ZeroXWare", "requested=$value verified=$success")
         RootResult(success, if (success) "Predictive back: $value (проверено getprop)" else "Не удалось изменить свойство: $output")
-    }.getOrElse { Log.e("OriginPredictiveBack", "write failed", it); RootResult(false, it.message ?: "Ошибка root") }
+    }.getOrElse { Log.e("ZeroXWare", "write failed", it); RootResult(false, it.message ?: "Ошибка root") }
 }

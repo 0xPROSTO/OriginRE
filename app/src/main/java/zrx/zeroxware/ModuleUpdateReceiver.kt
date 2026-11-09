@@ -4,16 +4,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
+/** After an update of the app or a reboot: the same upkeep as at app start, plus what vivo resets on boot. */
 class ModuleUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED || intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            SettingsMigration.run(context)
-            LsposedScopeSync.start(context)
-            // vivo clears the predictive back property on boot; root calls stay off the main thread.
-            val pending = goAsync()
-            Thread {
-                try { PredictiveBack.restore(context.applicationContext) } finally { pending.finish() }
-            }.start()
-        }
+        if (intent.action !in HANDLED) return
+        SettingsMigration.run(context)
+        LsposedScopeSync.start(context)
+        // vivo clears the predictive back property on boot. Restoring it needs root, which must
+        // not run on the main thread, so the broadcast stays open until it is done.
+        val result = goAsync()
+        val app = context.applicationContext
+        Thread({
+            try {
+                PredictiveBack.restore(app)
+            } finally {
+                result.finish()
+            }
+        }, "ZeroXWareBoot").start()
+    }
+
+    private companion object {
+        val HANDLED = setOf(Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_BOOT_COMPLETED)
     }
 }
