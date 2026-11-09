@@ -92,7 +92,13 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
                 val types = args.map { if (it is Float) f else i }.toTypedArray()
                 View::class.java.getMethod(name, *types).invoke(plate, *args)
             }
-            call("setMaterial", 0, 2)
+            // Content type 1 samples this window's own drawing (the backdrop above); the launcher's 2
+            // samples the wallpaper behind its window, which an app window covers.
+            val applied = View::class.java.getMethod("setMaterial", i, i).invoke(plate, 0, 1) as? Boolean
+            if (applied == false) HookDiagnostics.event("GlassPreviewView", "NOT_APPLIED", "setMaterial(0, 1)")
+            View::class.java.getMethod("setMaterialDrawOnHwUnderlay", Boolean::class.javaPrimitiveType).invoke(plate, true)
+            View::class.java.getMethod("setMaterialRegion", android.graphics.RectF::class.java, f)
+                .invoke(plate, android.graphics.RectF(0f, 0f, plate.width.toFloat(), plate.height.toFloat()), radius)
             call("setGlassEffectCustomized", LENS_INTENSITY * style.refraction, LENS_RANGE * style.liquid)
             if (style.highlights) call("setGlassEffectInnerStrokeLight", -1, 0.45f, 0f, 1f, 1f, 4, 0.4f)
             else call("setGlassEffectInnerStrokeLight", 0, 0f, 0f, 0f, 0f, 0, 0f)
