@@ -51,7 +51,9 @@ data class UiState(
     val monetColors: Boolean = false,
     val uiScale: Float = 100f,
     val language: String = AppLanguage.current,
-    val showIntro: Boolean = true
+    val showIntro: Boolean = true,
+    val hookStatus: HookStatus? = null,
+    val hookStatusLoading: Boolean = false
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -122,6 +124,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pending[key] = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { installer.putList(key, value) }
             if (!result.success) mutableState.update { it.copy(message = result.message, success = false, values = it.values + (key to readValues()[key])) }
+        }
+    }
+
+    fun loadHookStatus() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(hookStatusLoading = true) }
+            val result = withContext(Dispatchers.IO) { installer.hookLogs() }
+            val status = if (result.success || result.message.contains("@@ ")) HookStatus.parse(result.message)
+            else HookStatus(emptyList(), result.message)
+            mutableState.update { it.copy(hookStatus = status, hookStatusLoading = false) }
+        }
+    }
+
+    fun exportSettings(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val listing = installer.globalSettings()
+                    check(listing.success) { listing.message }
+                    val text = SettingsBackup.export(SettingsBackup.parseGlobal(listing.message), preferences)
+                    app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                    SettingsBackup.parseGlobal(listing.message).size
+                }
+            }
+            mutableState.update {
+                result.fold(
+                    { count -> it.copy(message = t("Сохранено настроек: $count", "Saved $count settings"), success = true) },
+                    { error -> it.copy(message = error.message ?: "Export failed", success = false) }
+                )
+            }
+        }
+    }
+
+    fun importSettings(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val text = app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                    val parsed = SettingsBackup.parse(text)
+                    val written = installer.importGlobal(SettingsBackup.importCommand(parsed.global))
+                    check(written.success) { written.message }
+                    parsed.prefs?.let { SettingsBackup.restorePreferences(it, preferences) }
+                    parsed.global.size
+                }
+            }
+            mutableState.update {
+                result.fold(
+                    { count -> it.copy(values = readValues(), pendingRestart = it.pendingRestart + Restart.LAUNCHER + Restart.SYSTEMUI,
+                        message = t("Загружено настроек: $count", "Loaded $count settings"), success = true) },
+                    { error -> it.copy(message = error.message ?: "Import failed", success = false) }
+                )
+            }
         }
     }
 

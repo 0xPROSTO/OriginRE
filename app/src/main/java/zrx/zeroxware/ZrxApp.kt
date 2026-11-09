@@ -854,11 +854,26 @@ private fun AppScreen(state: UiState, model: MainViewModel) {
             }
         }
         item { SectionLabel(t("Модуль", "Module")) }
-        item { ActionItem(t("Запросить scope заново", "Request scope again"), state.scopeStatus.ifEmpty { null }, Icons.Rounded.Extension, 0, 2) { model.requestVectorScope() } }
+        item { ActionItem(t("Запросить scope заново", "Request scope again"), state.scopeStatus.ifEmpty { null }, Icons.Rounded.Extension, 0, 3) { model.requestVectorScope() } }
         item {
             ActionItem(t("Проверить root", "Check root"), when (state.root) { true -> t("Доступ есть", "Granted"); false -> t("Нет доступа", "Denied"); null -> null },
-                Icons.Rounded.Security, 1, 2) { model.checkRoot() }
+                Icons.Rounded.Security, 1, 3) { model.checkRoot() }
         }
+        item {
+            val status = state.hookStatus
+            ActionItem(t("Состояние хуков", "Hook status"),
+                when {
+                    state.hookStatusLoading -> t("Читаю журналы процессов…", "Reading process logs…")
+                    status == null -> t("Что зарегистрировалось и что сломалось после обновления прошивки", "What registered and what broke after a firmware update")
+                    status.error != null -> status.error
+                    status.problemCount == 0 -> t("Проблем нет · процессов: ${status.processes.size}", "No problems · ${status.processes.size} processes")
+                    else -> t("Функций с проблемами: ${status.problemCount}", "Features with problems: ${status.problemCount}")
+                },
+                Icons.Rounded.WarningAmber, 2, 3) { model.loadHookStatus() }
+        }
+        state.hookStatus?.takeIf { it.processes.isNotEmpty() }?.let { status -> item { HookStatusBlock(status) } }
+        item { SectionLabel(t("Настройки", "Settings")) }
+        item { BackupItems(model) }
         item { SectionLabel(t("О приложении", "About")) }
         item { AboutCard(::openUrl) }
         item { Footer(t("Использует libxposed и открытый код, лицензии которого лежат в исходниках.", "Uses libxposed and open-source code whose licenses ship with the sources.")) }

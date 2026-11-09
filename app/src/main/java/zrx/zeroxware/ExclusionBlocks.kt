@@ -3,6 +3,7 @@ package zrx.zeroxware
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -208,4 +211,57 @@ fun GlassPreview(values: Values) {
         update = { it.setStyle(style) },
         modifier = Modifier.fillMaxWidth().height(150.dp)
     )
+}
+
+/** Hooked processes and their features; problems first, each with its last messages. */
+@Composable
+fun HookStatusBlock(status: HookStatus) {
+    val c = MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(shape = MaterialTheme.shapes.large, color = c.surfaceContainer, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            status.processes.forEach { process ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(process.packageName, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (process.alive) "pid ${process.pid}" else t("перезапущен", "restarted"), style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                }
+                process.features.forEach { feature ->
+                    Column(Modifier.padding(start = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (feature.ok) c.tertiary else c.error))
+                            Spacer(Modifier.width(8.dp))
+                            Text(feature.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text(t("хуков ${feature.registered} · сработало ${feature.applied}", "${feature.registered} hooks · ${feature.applied} applied"),
+                                style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
+                        }
+                        feature.problems.forEach { problem ->
+                            Text(problem, Modifier.padding(start = 16.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        feature.notes.forEach { note ->
+                            Text(note, Modifier.padding(start = 16.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Save every setting to a JSON file, or load one back. */
+@Composable
+fun BackupItems(model: MainViewModel) {
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(model::exportSettings)
+    }
+    val load = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(model::importSettings)
+    }
+    val stamp = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(java.util.Date()) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ save.launch("zeroxware-$stamp.json") }, Modifier.weight(1f).heightIn(min = 56.dp)) {
+            Icon(androidx.compose.material.icons.Icons.Rounded.Upload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Экспорт", "Export"))
+        }
+        FilledTonalButton({ load.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.weight(1f).heightIn(min = 56.dp)) {
+            Icon(androidx.compose.material.icons.Icons.Rounded.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Импорт", "Import"))
+        }
+    }
 }

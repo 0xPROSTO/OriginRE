@@ -71,6 +71,14 @@ class RootThemeInstaller(private val context: Context) {
 
     fun restart(target: Restart): RootResult = execute(target.command)
 
+    /** The hooked processes' diagnostics, see [HookStatus.COMMAND]; other packages' data needs init's namespace. */
+    fun hookLogs(): RootResult = executeGlobal(HookStatus.COMMAND)
+
+    fun globalSettings(): RootResult = execute("settings list global")
+
+    /** Lines from [SettingsBackup.importCommand]. */
+    fun importGlobal(command: String): RootResult = execute(command)
+
     /** Copies the prepared About phone banner into Settings' own data and restarts Settings. */
     fun installAboutBanner(file: File, stamp: Long): RootResult {
         val target = AboutBannerHook.FILE
