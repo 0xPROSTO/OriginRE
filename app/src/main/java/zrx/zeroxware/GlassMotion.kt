@@ -118,7 +118,7 @@ internal object GlassMotion {
     }
 
     /**
-     * Every shown glass view with an edge light: its own rotation plus [degrees]. vivo's rotation
+     * Every glass view with an edge light that may be drawn: its own rotation plus [degrees]. vivo's rotation
      * is in turns (its own gyroscope stroke passes degrees / 360), clockwise; at 0 the two edge
      * lights sit on the top and bottom edges.
      */
@@ -126,16 +126,36 @@ internal object GlassMotion {
         val setter = rotationSetter ?: return
         val turns = degrees / 360f
         GlassStyleHook.strokeRotations().forEach { (view, base) ->
-            if (!view.isShown) return@forEach
+            if (!drawn(view)) return@forEach
             runCatching { setter.invoke(view, base + turns) }
+            if (!view.isShown) redrawHost(view)
         }
         // The hook adds the current turn to these when replayed; only on a real turn, since a
         // replay also resets whatever vivo animates on that light.
         if (high) GlassStyleHook.highStrokes().forEach { (view, method, args) ->
-            if (!view.isShown) return@forEach
+            if (!drawn(view)) return@forEach
             runCatching { method.invoke(view, *args) }
         }
     }
+
+    /** A hidden view drawn by an ancestor (a stacked card): that ancestor draws it again. */
+    private fun redrawHost(view: View) {
+        var parent = view.parent
+        while (parent is View) {
+            if (parent.isShown) {
+                parent.invalidate()
+                return
+            }
+            parent = parent.parent
+        }
+    }
+
+    /**
+     * Whether [view] may be on screen. Not [View.isShown]: the cards stacked under a collapsed
+     * group (and at the bottom of the shade) are the backgrounds of hidden child rows, which vivo
+     * draws into the group's card while the rows themselves are invisible.
+     */
+    private fun drawn(view: View) = view.isAttachedToWindow && view.width > 0 && view.height > 0
 
     /** m/s² of gravity in the screen's plane: below FLAT the phone lies flat, above UPRIGHT it is held up. */
     private const val FLAT = 1.5f

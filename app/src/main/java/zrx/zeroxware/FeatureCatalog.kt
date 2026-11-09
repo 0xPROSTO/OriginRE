@@ -173,7 +173,9 @@ object FeatureCatalog {
                         ends = Txt("У самого края", "Rim only") to Txt("Капля", "Drop")),
                     SliderOption(GlassStyleHook.SETTING_SHADE_BLUR, Txt("Размытие шторки", "Shade blur"), 100, 0..200, "%",
                         summary = Txt("Фон шторки и пункта управления, поверх общего размытия", "The shade and control center backdrop, on top of the global blur"),
-                        ends = Txt("Виден экран", "Screen shows") to Txt("Сильно размыто", "Very blurred"))
+                        ends = Txt("Виден экран", "Screen shows") to Txt("Сильно размыто", "Very blurred")),
+                    SwitchOption(GlassStyleHook.SETTING_SHADE_NO_ZOOM, Txt("Убрать зум в шторке", "No shade zoom"),
+                        Txt("Экран за шторкой не отдаляется, когда она открывается", "The screen behind the shade does not zoom out as it opens"))
                 ), Txt("100 % — как у vivo.", "100 % is vivo's.")),
                 Group(Txt("Папки", "Folders"), listOf(
                     SwitchOption(FolderGlassHook.SETTING_PANEL, Txt("Стеклянная панель", "Glass panel"), Txt("Значки открытой папки лежат на стеклянной панели, как в iOS", "An open folder's apps sit on a glass panel, as in iOS")),

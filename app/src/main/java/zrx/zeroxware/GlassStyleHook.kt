@@ -54,15 +54,18 @@ internal object GlassStyleHook {
     const val SETTING_STROKE_WIDTH = "zeroxware_glass_stroke_width"
     /** Percent of vivo's backdrop saturation: how colourful the things behind the glass look. */
     const val SETTING_SATURATION = "zeroxware_glass_saturation"
+    /** 1 = the screen behind the shade keeps its size (vivo zooms it out to 92 % as the shade opens). */
+    const val SETTING_SHADE_NO_ZOOM = "zeroxware_shade_no_zoom"
 
     val KEYS = listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE,
         SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST,
-        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION)
+        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM)
 
     class Style(
         val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float,
         val blur: Float = 1f, val shadeBlur: Float = 1f, val refraction: Float = 1f, val liquid: Float = 1f, val frost: Float = 1f,
-        val strokeAlpha: Float = 1f, val strokeWidth: Float = 1f, val saturation: Float = 1f
+        val strokeAlpha: Float = 1f, val strokeWidth: Float = 1f, val saturation: Float = 1f,
+        val shadeZoom: Boolean = true
     ) {
         /** vivo's edge light [alpha] at the chosen brightness. */
         fun strokeAlpha(alpha: Float) = (alpha * strokeAlpha).coerceIn(0f, 1f)
@@ -147,7 +150,8 @@ internal object GlassStyleHook {
             percent(resolver, SETTING_FROST, 0, 300),
             percent(resolver, SETTING_STROKE_ALPHA, 0, 300),
             percent(resolver, SETTING_STROKE_WIDTH, 50, 400),
-            percent(resolver, SETTING_SATURATION, 0, 200)
+            percent(resolver, SETTING_SATURATION, 0, 200),
+            Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1
         ).also {
             cached = it
             cachedAt = now
@@ -215,6 +219,8 @@ internal object GlassStyleHook {
                             val shade = if (android.app.Application.getProcessName() == SYSTEM_UI) style.shadeBlur else 1f
                             args[0] = it * style.blur * shade
                         }
+                        // The shade's blurred backdrop (VivoDynamicBlurBg) shrinks to 92 % as it opens.
+                        "setMaterialScale" -> if (!style.shadeZoom && systemUi() && args.firstOrNull() is Float) args[0] = 1f
                         // (refractionIntensity, refractionRange): the lens of the launcher's glass.
                         "setGlassEffectCustomized" -> if (args.size == 2 && args[0] is Float && args[1] is Float) {
                             args[0] = (args[0] as Float) * style.refraction
@@ -402,6 +408,6 @@ internal object GlassStyleHook {
         "setGlassEffectInnerStrokeLight", "setGlassEffectHighInnerStrokeLight",
         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed",
         "setMaterialCustomized", "setMaterial", "setMaterialMaskFusion",
-        "setMaterialBlurRadius", "setGlassEffectCustomized"
+        "setMaterialBlurRadius", "setGlassEffectCustomized", "setMaterialScale"
     )
 }
