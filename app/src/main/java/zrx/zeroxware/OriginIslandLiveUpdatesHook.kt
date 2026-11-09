@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -59,9 +60,11 @@ class OriginIslandLiveUpdatesHook {
         }
         runCatching { hookFlashlightContent(classLoader) }.onFailure(XposedBridge::log)
         registerFlashlightIsland(classLoader)
+        runCatching { registerBluetoothIsland(classLoader) }.onFailure(XposedBridge::log)
         if (currentApplication() == null) {
             Handler(Looper.getMainLooper()).postDelayed({
                 runCatching { registerFlashlightIsland(classLoader) }.onFailure(XposedBridge::log)
+                runCatching { registerBluetoothIsland(classLoader) }.onFailure(XposedBridge::log)
             }, 1500)
         }
     }
@@ -73,8 +76,9 @@ class OriginIslandLiveUpdatesHook {
             override fun beforeSafe(param: MethodHookParam) {
                 val sbn = param.args.firstOrNull() as? StatusBarNotification ?: return
                 val ownFlashlight = flashlightEnabled() && sbn.tag == "zeroxware_flashlight"
-                if (ownFlashlight || (enabled() && isLiveUpdate(sbn.notification)) ||
-                    (allProgressEnabled() && isProgressNotification(sbn.notification) && !isFinishedProgress(sbn.notification) &&
+                val ownBluetooth = bluetoothEnabled() && sbn.tag == BLUETOOTH_TAG
+                if (ownFlashlight || ownBluetooth || (enabled() && isLiveUpdate(sbn.notification)) ||
+                    (progressAllowed(sbn) && isProgressNotification(sbn.notification) && !isFinishedProgress(sbn.notification) &&
                         sbn.notification.extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("\$ProgressStyle") == true)) {
                     param.result = true
                 }
@@ -112,6 +116,7 @@ class OriginIslandLiveUpdatesHook {
         val supported = template.isEmpty() || template.endsWith("\$ProgressStyle") || template.endsWith("\$MetricStyle")
         if (!supported) return false
         return (flashlightEnabled() && sbn.tag == "zeroxware_flashlight") ||
+            (bluetoothEnabled() && sbn.tag == BLUETOOTH_TAG) ||
             (allProgressEnabled() && notification.extras.getBoolean(CONVERTED_PROGRESS, false)) ||
             (enabled() && isLiveUpdate(notification))
     }
@@ -129,7 +134,7 @@ class OriginIslandLiveUpdatesHook {
             override fun beforeSafe(param: MethodHookParam) {
                 val source = param.args[0] as? StatusBarNotification ?: return
                 val notification = source.notification
-                if (!allProgressEnabled() || !isProgressNotification(notification) || isFinishedProgress(notification) ||
+                if (!progressAllowed(source) || !isProgressNotification(notification) || isFinishedProgress(notification) ||
                     notification.extras.getBoolean(CONVERTED_PROGRESS, false) || (enabled() && isLiveUpdate(notification))) return
                 // Convert once inside this policy's listener. Other notification
                 // listeners retain the original payload; no after-hook replay.
@@ -307,7 +312,7 @@ class OriginIslandLiveUpdatesHook {
                 }
                 when {
                     enabled() && isLiveUpdate(notification) -> runCatching { sendToNativeIsland(classLoader, sbn, false) }.onFailure(XposedBridge::log)
-                    allProgressEnabled() && isProgressNotification(notification) && !isFinishedProgress(notification) -> runCatching {
+                    progressAllowed(sbn) && isProgressNotification(notification) && !isFinishedProgress(notification) -> runCatching {
                         sendToNativeIsland(classLoader, sbn, true)
                     }.onFailure(XposedBridge::log)
                 }
@@ -410,6 +415,127 @@ class OriginIslandLiveUpdatesHook {
         }
         synchronized(flashlightCallbacks) { flashlightCallbacks[classLoader] = callback }
         runCatching { manager.registerTorchCallback(callback, handler) }.onFailure(XposedBridge::log)
+    }
+
+    /**
+     * A card like the iPhone's AirPods pop-up: when any Bluetooth device connects, the island
+     * shows its name and battery for a few seconds. Battery levels arriving while the card is up
+     * (headsets report theirs a moment after connecting) update it; a disconnect takes it down.
+     */
+    private fun registerBluetoothIsland(classLoader: ClassLoader) {
+        // The policy lives in SystemUI; the island's own process must not post a second card.
+        if (Application.getProcessName() != "com.android.systemui") return
+        runCatching { HookDiagnostics.findClass(LIVE_POLICY_CLASS, false, classLoader) }.getOrNull() ?: return
+        bluetoothLoader = classLoader
+        val application = currentApplication() ?: return
+        if (!bluetoothReceiverRegistered.compareAndSet(false, true)) return
+        val handler = Handler(Looper.getMainLooper())
+        val connectedAt = HashMap<String, Long>()
+        var shown: String? = null
+        val hide = Runnable {
+            val address = shown ?: return@Runnable
+            shown = null
+            runCatching {
+                val key = bluetoothNotification(address, -1).key
+                removeFromNativeIsland(bluetoothLoader ?: return@runCatching, key)
+                convertedProgressKeys.remove(key)
+            }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "bluetooth hide", it) }
+        }
+        fun show(device: BluetoothDevice, level: Int) {
+            val loader = bluetoothLoader ?: return
+            if (!bluetoothEnabled()) return
+            val address = device.address ?: return
+            val name = runCatching { device.alias ?: device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: address
+            runCatching { BluetoothIsland.remember(application.contentResolver, BluetoothIsland.Device(address, name)) }
+            if (address in BluetoothIsland.excluded(application.contentResolver)) return
+            runCatching {
+                if (shown != null && shown != address) hide.run()
+                shown = address
+                sendToNativeIsland(loader, bluetoothNotification(name, level), true)
+                handler.removeCallbacks(hide)
+                handler.postDelayed(hide, BLUETOOTH_CARD_MS)
+                HookDiagnostics.applied("OriginIslandLiveUpdatesHook", "bluetooth card level=$level")
+            }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "bluetooth show", it) }
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
+                val address = device.address ?: return
+                HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK", "bluetooth ${intent.action?.substringAfterLast('.')}")
+                when (intent.action) {
+                    BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                        // A device that drops and comes back right after its card is not news.
+                        val last = connectedAt[address]
+                        if (last != null && android.os.SystemClock.uptimeMillis() - last < BLUETOOTH_REPEAT_MS) return
+                        // The name and the first battery report settle shortly after the link.
+                        handler.postDelayed({
+                            connectedAt[address] = android.os.SystemClock.uptimeMillis()
+                            show(device, batteryLevel(device))
+                        }, BLUETOOTH_SETTLE_MS)
+                    }
+                    ACTION_BATTERY_LEVEL_CHANGED -> {
+                        val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+                        if (shown == address && level >= 0) show(device, level)
+                    }
+                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> if (shown == address) {
+                        handler.removeCallbacks(hide)
+                        hide.run()
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter(BluetoothDevice.ACTION_ACL_CONNECTED).apply {
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(ACTION_BATTERY_LEVEL_CHANGED)
+        }
+        runCatching { application.registerReceiver(receiver, filter, null, handler, Context.RECEIVER_EXPORTED) }
+            .onSuccess { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "REGISTERED", "bluetooth island receiver") }
+            .onFailure {
+                bluetoothReceiverRegistered.set(false)
+                HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "bluetooth receiver", it)
+            }
+    }
+
+    /** BluetoothDevice.getBatteryLevel(): hidden, -1 while unknown. */
+    private fun batteryLevel(device: BluetoothDevice): Int = runCatching {
+        device.javaClass.getMethod("getBatteryLevel").invoke(device) as Int
+    }.getOrDefault(-1)
+
+    private fun bluetoothNotification(name: String, level: Int): StatusBarNotification {
+        val application = currentApplication() ?: error("Application is unavailable")
+        val packageName = "com.android.systemui"
+        val packageInfo = application.packageManager.getApplicationInfo(packageName, 0)
+        val icon = Icon.createWithResource(BuildConfig.APPLICATION_ID, R.drawable.ic_bluetooth_island)
+        val known = level in 0..100
+        val text = if (known) "Подключено · $level %" else "Подключено"
+        // Tapping the island opens Bluetooth settings; a content intent also lets the card expand.
+        val open = PendingIntent.getActivity(application, BLUETOOTH_NOTIFICATION_ID,
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val style = Notification.ProgressStyle()
+            .addProgressSegment(Notification.ProgressStyle.Segment(100))
+            .setProgress(if (known) level else 100)
+            .setStyledByProgress(true)
+        val notification = Notification.Builder(application, BLUETOOTH_TAG)
+            .setSmallIcon(icon)
+            .setContentIntent(open)
+            .setContentTitle(name)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setStyle(style)
+            .build()
+        notification.extras.putString(Notification.EXTRA_TEMPLATE, "android.app.Notification\$ProgressStyle")
+        notification.extras.putInt("progress_style_business_type", 1)
+        notification.extras.putString("island.superx.landingInfo", packageName)
+        notification.extras.putParcelable("island.superx.leftInfo.icon", icon)
+        notification.extras.putCharSequence("island.superx.leftInfo.content", name)
+        notification.extras.putCharSequence("island.superx.rightInfo.capsuleContent", if (known) "$level %" else "BT")
+        notification.extras.putInt("island.superx.rightInfo.capsuleBgColor", 0x33ffffff)
+        return StatusBarNotification(
+            packageName, packageName, BLUETOOTH_NOTIFICATION_ID, BLUETOOTH_TAG, packageInfo.uid, 0, 0, notification,
+            android.os.UserHandle.getUserHandleForUid(packageInfo.uid), System.currentTimeMillis()
+        )
     }
 
     private fun registerLockScreenIsland(classLoader: ClassLoader) {
@@ -877,9 +1003,21 @@ class OriginIslandLiveUpdatesHook {
         return Settings.Global.getInt(application.contentResolver, SETTING_ALL_PROGRESS, 0) == 1
     }
 
+    /** "Any progress" is on and the notification's app is not on its exclusion list. */
+    private fun progressAllowed(sbn: StatusBarNotification): Boolean {
+        if (!allProgressEnabled()) return false
+        val application = currentApplication() ?: return false
+        return sbn.packageName !in ProgressExclusions.read(application.contentResolver)
+    }
+
     private fun flashlightEnabled(): Boolean {
         val application = currentApplication() ?: return false
         return Settings.Global.getInt(application.contentResolver, SETTING_FLASHLIGHT, 0) == 1
+    }
+
+    private fun bluetoothEnabled(): Boolean {
+        val application = currentApplication() ?: return false
+        return Settings.Global.getInt(application.contentResolver, BluetoothIsland.SETTING_ENABLED, 0) == 1
     }
 
     private fun lockScreenStateEnabled(): Boolean {
@@ -887,7 +1025,7 @@ class OriginIslandLiveUpdatesHook {
         return Settings.Global.getInt(application.contentResolver, SETTING_LOCK_SCREEN_STATE, 0) == 1
     }
 
-    private fun islandFeaturesEnabled(): Boolean = enabled() || allProgressEnabled() || flashlightEnabled()
+    private fun islandFeaturesEnabled(): Boolean = enabled() || allProgressEnabled() || flashlightEnabled() || bluetoothEnabled()
 
     private fun currentApplication(): Application? {
         return runCatching {
@@ -911,6 +1049,15 @@ class OriginIslandLiveUpdatesHook {
         private const val ACTION_FLASHLIGHT_OFF = "com.android.systemui.action.ZEROXWARE_FLASHLIGHT_OFF"
         private const val ACTION_FLASHLIGHT_SHOW = "com.android.systemui.action.ZEROXWARE_FLASHLIGHT_SHOW"
         private const val LOCK_NOTIFICATION_ID = 0x4f4c
+        private const val BLUETOOTH_NOTIFICATION_ID = 0x4f42
+        private const val BLUETOOTH_TAG = "zeroxware_bluetooth"
+        private const val BLUETOOTH_CARD_MS = 5_000L
+        private const val BLUETOOTH_SETTLE_MS = 1_200L
+        private const val BLUETOOTH_REPEAT_MS = 15_000L
+        private const val ACTION_BATTERY_LEVEL_CHANGED = "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
+        private const val EXTRA_BATTERY_LEVEL = "android.bluetooth.device.extra.BATTERY_LEVEL"
+        @Volatile private var bluetoothLoader: ClassLoader? = null
+        private val bluetoothReceiverRegistered = AtomicBoolean(false)
         private const val LOCK_POLL_INTERVAL = 150L
         private const val LOCK_HOME_DELAY = 1000L
         private val overseasHooked = AtomicBoolean(false)

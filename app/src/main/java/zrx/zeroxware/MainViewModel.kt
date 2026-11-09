@@ -115,6 +115,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Writes a list setting edited by a block (exclusions); it has no catalog option of its own. */
+    fun setRaw(key: String, value: String) {
+        mutableState.update { it.copy(values = it.values + (key to value)) }
+        pending[key]?.cancel()
+        pending[key] = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { installer.putList(key, value) }
+            if (!result.success) mutableState.update { it.copy(message = result.message, success = false, values = it.values + (key to readValues()[key])) }
+        }
+    }
+
     fun restart(target: Restart) {
         viewModelScope.launch {
             mutableState.update { it.copy(restarting = target) }

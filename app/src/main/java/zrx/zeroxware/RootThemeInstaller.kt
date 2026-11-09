@@ -63,6 +63,12 @@ class RootThemeInstaller(private val context: Context) {
         return execute("settings put global $key '$value'; $extra")
     }
 
+    /** Writes a comma-separated list (package names, Bluetooth addresses); an empty one is deleted. */
+    fun putList(key: String, value: String): RootResult {
+        if (!key.matches(Regex("[a-z0-9_]+")) || !value.matches(Regex("[0-9A-Za-z_.,:]*"))) return RootResult(false, "Invalid setting")
+        return execute(if (value.isEmpty()) "settings delete global $key" else "settings put global $key '$value'")
+    }
+
     fun restart(target: Restart): RootResult = execute(target.command)
 
     /** Copies the prepared About phone banner into Settings' own data and restarts Settings. */

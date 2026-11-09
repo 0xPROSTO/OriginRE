@@ -177,12 +177,17 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "island", Txt("Origin Island", "Origin Island"), Txt("Live Updates, прогресс, фонарик и плеер", "Live Updates, progress, flashlight and the player"),
+            "island", Txt("Origin Island", "Origin Island"), Txt("Live Updates, прогресс, фонарик, Bluetooth и плеер", "Live Updates, progress, flashlight, Bluetooth and the player"),
             Icons.Rounded.SmartButton, listOf(PLUGIN), listOf(
                 Group(Txt("Островок", "Island"), listOf(
                     SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ENABLED, Txt("Live Updates", "Live Updates"), Txt("Живые уведомления Android 16 через родной конвейер островка", "Android 16 live notifications through the island's own pipeline"), restart = Restart.SYSTEMUI),
                     SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS, Txt("Любой прогресс", "Any progress"), Txt("Уведомления с прогрессом становятся карточками SuperX", "Progress notifications become SuperX cards"), restart = Restart.SYSTEMUI),
+                    BlockOption("progress_exclusions", visible = { it.on(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS) }),
                     SwitchOption(OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость фонарика в раскрытом островке", "Flashlight brightness in the expanded island"), restart = Restart.SYSTEMUI)
+                )),
+                Group(Txt("Bluetooth", "Bluetooth"), listOf(
+                    SwitchOption(BluetoothIsland.SETTING_ENABLED, Txt("Подключение устройств", "Connected devices"), Txt("Когда подключаются наушники, часы или любое другое устройство, островок на несколько секунд показывает его имя и заряд", "When headphones, a watch or any other device connects, the island shows its name and battery for a few seconds")),
+                    BlockOption("bluetooth_devices", visible = { it.on(BluetoothIsland.SETTING_ENABLED) })
                 )),
                 Group(Txt("Плеер", "Player"), listOf(
                     SwitchOption(Keys.ISLAND_PLAYBACK_MODE, Txt("Режим воспроизведения", "Playback mode"), Txt("Spotify: в островке и плеере пункта управления вместо значка приложения — текущий режим (по порядку, повтор, повтор трека, перемешивание, умное перемешивание); нажатие переключает дальше", "Spotify: the island and the control center player show the current mode instead of the app icon (in order, repeat, repeat one, shuffle, smart shuffle); tap for the next one")),
@@ -247,7 +252,8 @@ object FeatureCatalog {
         )
     )
 
-    val keys: List<String> = categories.flatMap { c -> c.options.filter { it !is BlockOption }.map { it.key } } + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key }
+    val keys: List<String> = categories.flatMap { c -> c.options.filter { it !is BlockOption }.map { it.key } } + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
+        ProgressExclusions.SETTING + BluetoothIsland.SETTING_EXCLUDED + BluetoothIsland.SETTING_SEEN
 
     fun category(id: String) = categories.firstOrNull { it.id == id }
 }
