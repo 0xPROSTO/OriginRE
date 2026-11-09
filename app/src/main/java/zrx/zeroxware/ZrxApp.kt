@@ -525,7 +525,8 @@ private fun OptionItem(option: Option, index: Int, count: Int, state: UiState, m
         is SwitchOption -> SwitchItem(option.title.toString(), option.summary?.toString(), values.on(option.key, option.default), index, count) {
             model.set(option, if (it) "1" else "0")
         }
-        is SliderOption -> SliderItem(option.title.toString(), values.int(option.key, option.default), option.range, option.unit, index, count) {
+        is SliderOption -> SliderItem(option.title.toString(), option.summary?.toString(), values.int(option.key, option.default), option.default,
+            option.range, option.unit, option.ends?.let { it.first.toString() to it.second.toString() }, index, count) {
             model.set(option, it.toString())
         }
         is ChoiceOption -> {
@@ -569,17 +570,38 @@ private fun SwitchItem(title: String, summary: String?, checked: Boolean, index:
     ) { Text(title) }
 
 @Composable
-private fun SliderItem(title: String, value: Int, range: IntRange, unit: String, index: Int, count: Int, onChange: (Int) -> Unit) {
+private fun SliderItem(
+    title: String, summary: String?, value: Int, default: Int, range: IntRange, unit: String, ends: Pair<String, String>?,
+    index: Int, count: Int, onChange: (Int) -> Unit
+) {
     var local by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    val changed = local.toInt() != default
     Segment(index, count) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (ends != null) 12.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text("${local.toInt()}$unit", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge)
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.bodyLarge)
+                    summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                Spacer(Modifier.width(12.dp))
+                // Tapping the value puts back the default (vivo's own look).
+                Surface(
+                    onClick = { local = default.toFloat(); onChange(default) },
+                    enabled = changed,
+                    shape = CircleShape,
+                    color = if (changed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text("${local.toInt()}$unit", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge,
+                        color = if (changed) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer)
                 }
             }
             Slider(local, { local = it; onChange(it.toInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
+            ends?.let { (low, high) ->
+                Row {
+                    Text(low, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(high, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -841,7 +863,7 @@ private fun AppScreen(state: UiState, model: MainViewModel) {
             }
         }
         item { SwitchItem(t("Цвета обоев", "Wallpaper colours"), t("Палитра Material You вместо фиолетовой ZeroXWare", "Material You palette instead of ZeroXWare's violet"), state.monetColors, 1, 4, model::setMonetColors) }
-        item { SliderItem(t("Масштаб интерфейса", "Interface scale"), state.uiScale.toInt(), 85..120, "%", 2, 4) { model.setUiScale(it.toFloat()) } }
+        item { SliderItem(t("Масштаб интерфейса", "Interface scale"), null, state.uiScale.toInt(), 100, 85..120, "%", null, 2, 4) { model.setUiScale(it.toFloat()) } }
         item {
             Segment(3, 4) {
                 Column(Modifier.padding(16.dp)) {

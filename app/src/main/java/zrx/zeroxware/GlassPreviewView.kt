@@ -100,10 +100,10 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
             View::class.java.getMethod("setMaterialRegion", android.graphics.RectF::class.java, f)
                 .invoke(plate, android.graphics.RectF(0f, 0f, plate.width.toFloat(), plate.height.toFloat()), radius)
             call("setGlassEffectCustomized", LENS_INTENSITY * style.refraction, LENS_RANGE * style.liquid)
-            if (style.highlights) call("setGlassEffectInnerStrokeLight", -1, 0.45f, 0f, 1f, 1f, 4, 0.4f)
+            if (style.highlights) call("setGlassEffectInnerStrokeLight", -1, style.strokeAlpha(0.45f), 0f, 1f, 1f, style.strokeWidth(4), 0.4f)
             else call("setGlassEffectInnerStrokeLight", 0, 0f, 0f, 0f, 0f, 0, 0f)
             val masks = arrayOf<Any?>(
-                0.02f * style.blur, 20f,
+                0.02f * style.blur, 20f * style.saturation,
                 0x00E1E5E2, 0.12205f, 0, 0x002F3230, 0.1f, 7, 0x00F8FBF9, 0.0245f, 0, 1f, 0
             )
             for (mask in 0 until 3) {

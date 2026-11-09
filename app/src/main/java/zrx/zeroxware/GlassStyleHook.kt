@@ -13,6 +13,7 @@ import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Look of vivo's glass material wherever it is drawn in a hooked process: the white edge strokes
@@ -47,27 +48,59 @@ internal object GlassStyleHook {
     const val SETTING_LIQUID = "zeroxware_glass_liquid"
     /** Percent of vivo's plain mask opacity: under 100 clearer, over 100 more frosted. */
     const val SETTING_FROST = "zeroxware_glass_frost"
+    /** Percent of vivo's edge light brightness. */
+    const val SETTING_STROKE_ALPHA = "zeroxware_glass_stroke_alpha"
+    /** Percent of vivo's edge light width. */
+    const val SETTING_STROKE_WIDTH = "zeroxware_glass_stroke_width"
+    /** Percent of vivo's backdrop saturation: how colourful the things behind the glass look. */
+    const val SETTING_SATURATION = "zeroxware_glass_saturation"
 
     val KEYS = listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE,
-        SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST)
+        SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST,
+        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION)
 
     class Style(
         val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float,
-        val blur: Float = 1f, val shadeBlur: Float = 1f, val refraction: Float = 1f, val liquid: Float = 1f, val frost: Float = 1f
+        val blur: Float = 1f, val shadeBlur: Float = 1f, val refraction: Float = 1f, val liquid: Float = 1f, val frost: Float = 1f,
+        val strokeAlpha: Float = 1f, val strokeWidth: Float = 1f, val saturation: Float = 1f
     ) {
+        /** vivo's edge light [alpha] at the chosen brightness. */
+        fun strokeAlpha(alpha: Float) = (alpha * strokeAlpha).coerceIn(0f, 1f)
+
+        /** vivo's edge light [width] in px at the chosen thickness, never thinner than 1 px. */
+        fun strokeWidth(width: Int) = if (width <= 0) width else (width * strokeWidth).roundToInt().coerceIn(1, MAX_STROKE_PX)
+
         val recolors get() = tint != 0 && strength > 0f || tone != 0f
         /** Masks change: a tint, a tone or another opacity. */
         val remasks get() = recolors || frost != 1f
 
-        /** [color] (RGB, alpha byte kept) moved towards the tint, then towards white / black. */
-        fun color(color: Int): Int {
+        /**
+         * [color] (RGB, alpha byte kept) moved towards the tint, then towards white / black. The
+         * tint changes only the hue: the mask keeps its own lightness, so a pastel tint over vivo's
+         * grey and white masks no longer darkens the glass (the shade and the lock screen went navy).
+         */
+        fun color(color: Int, tinted: Boolean = true): Int {
             var r = Color.red(color).toFloat()
             var g = Color.green(color).toFloat()
             var b = Color.blue(color).toFloat()
-            if (tint != 0 && strength > 0f) {
+            if (tinted && tint != 0 && strength > 0f) {
+                val before = luma(r, g, b)
                 r += (Color.red(tint) - r) * strength
                 g += (Color.green(tint) - g) * strength
                 b += (Color.blue(tint) - b) * strength
+                val after = luma(r, g, b)
+                if (after > 0.5f) {
+                    val k = before / after
+                    r *= k; g *= k; b *= k
+                    // A channel over white: spread the excess over the others, towards white.
+                    val over = maxOf(r, g, b) - 255f
+                    if (over > 0f) {
+                        val lift = (over / 255f).coerceAtMost(1f)
+                        r = (r + (255f - r) * lift).coerceAtMost(255f)
+                        g = (g + (255f - g) * lift).coerceAtMost(255f)
+                        b = (b + (255f - b) * lift).coerceAtMost(255f)
+                    }
+                }
             }
             val target = if (tone > 0f) 255f else 0f
             val amount = abs(tone)
@@ -82,11 +115,14 @@ internal object GlassStyleHook {
          * vivo's plain masks are faint (8–10%), so a tint or tone alone would barely show: they
          * gain opacity with the strength of the change. Blend-mode masks keep theirs.
          */
-        fun opacity(opacity: Float, fusion: Int): Float {
-            if (fusion != 0) return opacity
-            val gain = 0.35f * (if (tint != 0) strength else 0f) + 0.5f * abs(tone)
+        fun opacity(opacity: Float, fusion: Int, tinted: Boolean = true): Float {
+            // A mask at zero is switched off on purpose (the top of the shade fades through them).
+            if (fusion != 0 || opacity <= 0f) return opacity
+            val gain = 0.35f * (if (tinted && tint != 0) strength else 0f) + 0.5f * abs(tone)
             return ((opacity + (1f - opacity) * gain) * frost).coerceAtMost(0.85f)
         }
+
+        private fun luma(r: Float, g: Float, b: Float) = 0.2126f * r + 0.7152f * g + 0.0722f * b
     }
 
     private var installed = false
@@ -108,7 +144,10 @@ internal object GlassStyleHook {
             percent(resolver, SETTING_SHADE_BLUR, 0, 200),
             percent(resolver, SETTING_REFRACTION, 0, 250),
             percent(resolver, SETTING_LIQUID, 25, 250),
-            percent(resolver, SETTING_FROST, 0, 300)
+            percent(resolver, SETTING_FROST, 0, 300),
+            percent(resolver, SETTING_STROKE_ALPHA, 0, 300),
+            percent(resolver, SETTING_STROKE_WIDTH, 50, 400),
+            percent(resolver, SETTING_SATURATION, 0, 200)
         ).also {
             cached = it
             cachedAt = now
@@ -135,13 +174,27 @@ internal object GlassStyleHook {
                     sample(view, method, args)
                     val style = style(view.context)
                     when (method.name) {
-                        "setGlassEffectInnerStrokeLight" -> if (!style.highlights) {
-                            // (color, alpha, rotation, lengthL, lengthR, strokeWidth[, saturation]) or a Bundle.
-                            if (args[0] is Bundle) args[0] = muted(args[0] as Bundle) else args[1] = 0f
+                        // (color, alpha, rotation, lengthL, lengthR, strokeWidth[, saturation]) or a Bundle.
+                        "setGlassEffectInnerStrokeLight" -> when {
+                            args[0] is Bundle -> args[0] = stroked(args[0] as Bundle, style)
+                            !style.highlights -> args[1] = 0f
+                            args.size >= 6 -> {
+                                (args[1] as? Float)?.let { args[1] = style.strokeAlpha(it) }
+                                (args[5] as? Int)?.let { args[5] = style.strokeWidth(it) }
+                                // A card vivo sets up again (a notification rebound while the phone
+                                // is still) starts at the tilt's angle, not at vivo's.
+                                (args[2] as? Float)?.let { args[2] = it + GlassMotion.offsetTurns() }
+                            }
                         }
-                        "setGlassEffectHighInnerStrokeLight" -> if (!style.highlights) {
-                            // (alpha, rotation, length, strokeWidth) or a Bundle.
-                            if (args[0] is Bundle) args[0] = muted(args[0] as Bundle) else args[0] = 0f
+                        // (alpha, rotation, length, strokeWidth) or a Bundle.
+                        "setGlassEffectHighInnerStrokeLight" -> when {
+                            args[0] is Bundle -> args[0] = stroked(args[0] as Bundle, style)
+                            !style.highlights -> args[0] = 0f
+                            args.size >= 4 -> {
+                                (args[0] as? Float)?.let { args[0] = style.strokeAlpha(it) }
+                                (args[3] as? Int)?.let { args[3] = style.strokeWidth(it) }
+                                (args[1] as? Float)?.let { args[1] = it + GlassMotion.offsetTurns() }
+                            }
                         }
                         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed" -> if (!style.highlights) {
                             if (args[0] is Boolean) args[0] = false
@@ -149,10 +202,14 @@ internal object GlassStyleHook {
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
                             (args[0] as? Float)?.let { args[0] = it * style.blur }
-                            if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false)
+                            (args[1] as? Float)?.let { args[1] = it * style.saturation }
+                            if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
                         }
                         // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
-                        "setMaterialMaskFusion" -> if (style.recolors && args.size >= 9 && args[1] is Int) recolor(args, style, 1, if (args.size >= 12) 3 else 2, true)
+                        "setMaterialMaskFusion" -> if (args.size >= 9 && args[1] is Int) {
+                            (args[0] as? Float)?.let { args[0] = it * style.saturation }
+                            if (style.recolors) recolor(args, style, 1, if (args.size >= 12) 3 else 2, true, !systemUi())
+                        }
                         // Only the shade's background animates its blur this way in SystemUI.
                         "setMaterialBlurRadius" -> (args[0] as? Float)?.let {
                             val shade = if (android.app.Application.getProcessName() == SYSTEM_UI) style.shadeBlur else 1f
@@ -163,22 +220,22 @@ internal object GlassStyleHook {
                             args[0] = (args[0] as Float) * style.refraction
                             args[1] = (args[1] as Float) * style.liquid
                         }
-                        "setMaterial" -> if (args.size == 1 && args[0] is Bundle && !style.highlights) {
+                        "setMaterial" -> if (args.size == 1 && args[0] is Bundle) {
                             // RemoteViews (widgets) carry the stroke light as a nested bundle.
                             val bundle = Bundle(args[0] as Bundle)
-                            bundle.getBundle("setGlassEffectInnerStrokeLight")?.let { bundle.putBundle("setGlassEffectInnerStrokeLight", muted(it)) }
+                            bundle.getBundle("setGlassEffectInnerStrokeLight")?.let { bundle.putBundle("setGlassEffectInnerStrokeLight", stroked(it, style)) }
                             args[0] = bundle
                         }
                     }
                 }
 
                 override fun afterSafe(param: MethodHookParam) {
-                    // Presets (the control center's tiles) resolve their masks inside the framework:
-                    // the tint goes on top as an extra mask.
+                    // Presets (the control center's tiles, the lock screen buttons) resolve their
+                    // masks inside the framework: the tint goes on top as an extra light mask.
                     if (method.name == "setMaterial" && param.args.firstOrNull() is Int) {
                         val view = param.thisObject as? View ?: return
                         // The plugin's views carry its own context: check the process instead.
-                        if (android.app.Application.getProcessName() != SYSTEM_UI) return
+                        if (!systemUi()) return
                         presets[view] = true
                         overlay(view, style(view.context))
                     }
@@ -223,6 +280,18 @@ internal object GlassStyleHook {
         }
     }
 
+    /**
+     * Views with vivo's other edge light (setGlassEffectHighInnerStrokeLight), which has no
+     * rotation setter of its own: [GlassMotion] replays the call and the hook turns it.
+     */
+    fun highStrokes(): List<Triple<View, Method, Array<Any?>>> = synchronized(calls) {
+        calls.mapNotNull { (view, log) ->
+            val entry = log.entries.firstOrNull { it.key.name == "setGlassEffectHighInnerStrokeLight" } ?: return@mapNotNull null
+            if (entry.value.firstOrNull() !is Float) return@mapNotNull null
+            Triple(view, entry.key, copied(entry.value))
+        }
+    }
+
     private fun observe(context: Context) {
         observing = true
         val process = android.app.Application.getProcessName()
@@ -263,6 +332,15 @@ internal object GlassStyleHook {
         putInt("strokeWidth", 0)
     }
 
+    /** A stroke light bundle at the chosen brightness and thickness, or muted. */
+    private fun stroked(bundle: Bundle, style: Style): Bundle {
+        if (!style.highlights) return muted(bundle)
+        return Bundle(bundle).apply {
+            if (containsKey("alpha")) putFloat("alpha", style.strokeAlpha(getFloat("alpha")))
+            if (containsKey("strokeWidth")) putInt("strokeWidth", style.strokeWidth(getInt("strokeWidth")))
+        }
+    }
+
     /**
      * The masks of setMaterialCustomized(blurRadius, saturation, color1, opacity1, fusion1, color2,
      * opacity2, fusion2, [color3, opacity3, fusion3,] finalOpacity, finalFusion[, positionType])
@@ -270,17 +348,24 @@ internal object GlassStyleHook {
      * The shade's background is made of dense blend masks ([denseBlend]); elsewhere a dense mask is
      * a state fill (an active tile, a slider's level), not the glass itself.
      */
-    private fun recolor(args: Array<Any?>, style: Style, first: Int, masks: Int, denseBlend: Boolean) {
+    private fun recolor(args: Array<Any?>, style: Style, first: Int, masks: Int, denseBlend: Boolean, tinted: Boolean) {
         for (mask in 0 until masks) {
             val at = first + mask * 3
             val color = args[at] as? Int ?: continue
             val opacity = args[at + 1] as? Float ?: continue
             val fusion = args[at + 2] as? Int ?: continue
             if (opacity >= STATE_FILL_OPACITY && !(denseBlend && fusion != 0)) continue
-            args[at] = style.color(color)
-            args[at + 1] = style.opacity(opacity, fusion)
+            // In SystemUI the glass is mostly dark masks in blend modes, and a tint on them turns
+            // deep navy (also from an extra mask on top): only light plain masks take it there.
+            val tint = tinted || fusion == 0 && opacity > 0f && luminance(color) >= LIGHT_MASK
+            args[at] = style.color(color, tint)
+            args[at + 1] = style.opacity(opacity, fusion, tint)
         }
     }
+
+    private fun systemUi() = android.app.Application.getProcessName() == SYSTEM_UI
+
+    private fun luminance(color: Int) = (0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)) / 255f
 
     private val presets = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
     private val maskAdd: Method? by lazy {
@@ -292,19 +377,23 @@ internal object GlassStyleHook {
     }
 
     /**
-     * The tint and the tone as extra masks over a preset: the tint at up to 35%, white or black at
-     * up to 45%. Masks at zero opacity clear an earlier overlay.
+     * The tone as an extra mask over a preset: white or black at up to 45%. A mask at zero
+     * opacity clears an earlier overlay.
      */
     private fun overlay(view: View, style: Style) {
         val method = maskAdd ?: return
-        val tint = if (style.tint != 0) (style.tint or 0xFF000000.toInt()) else 0
-        val tintOpacity = if (style.tint != 0) 0.35f * style.strength else 0f
+        // No tint here: an added mask of any colour, even a light pastel, turns the tiles and the
+        // brightness slider deep navy (checked on the X300). Only the tone goes on top.
+        val tint = 0
+        val tintOpacity = 0f
         val tone = if (style.tone > 0f) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
         val toneOpacity = 0.45f * abs(style.tone)
         runCatching { method.invoke(view, tint, tintOpacity, 0, tone, toneOpacity, 0, 0, 0f, 0) }
             .onFailure { HookDiagnostics.event(TAG, "OVERLAY_FAILED", view.javaClass.name, it) }
     }
 
+    private const val LIGHT_MASK = 0.6f
+    private const val MAX_STROKE_PX = 24
     private const val SYSTEM_UI = "com.android.systemui"
     private const val LAUNCHER = "com.bbk.launcher2"
     private const val STYLE_TTL_MS = 2_000L

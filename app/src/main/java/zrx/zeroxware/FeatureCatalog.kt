@@ -53,8 +53,11 @@ class SwitchOption(
 
 class SliderOption(
     key: String, title: Txt, val default: Int, val range: IntRange, val unit: String = "",
-    restart: Restart? = null, visible: (Values) -> Boolean = { true }
-) : Option(key, title, null, restart, visible)
+    restart: Restart? = null, visible: (Values) -> Boolean = { true },
+    summary: Txt? = null,
+    /** What the two ends of the slider do, shown under it. */
+    val ends: Pair<Txt, Txt>? = null
+) : Option(key, title, summary, restart, visible)
 
 class Choice(val value: String, val title: Txt)
 
@@ -127,24 +130,51 @@ object FeatureCatalog {
         Category(
             "glass", Txt("Стекло", "Glass"), Txt("Тон, оттенок и блики стекла vivo, стекло на виджетах и в уведомлениях", "Tone, tint and highlights of vivo glass, glass on widgets and notifications"),
             Icons.Rounded.BlurOn, listOf(LAUNCHER, SYSTEM_UI), listOf(
-                Group(Txt("Материал", "Material"), listOf(
+                Group(Txt("Цвет", "Colour"), listOf(
                     BlockOption("glass_preview"),
-                    SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка и свечение по времени суток", "Edge light and the time-of-day glow"), default = true),
-                    SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Светлая кромка стекла поворачивается, когда наклоняешь телефон, как в iOS 26", "The glass's light edge turns as you tilt the phone, as in iOS 26"),
-                        visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) }),
-                    SliderOption(GlassStyleHook.SETTING_TONE, Txt("Тон: − темнее, + светлее", "Tone: − darker, + lighter"), 0, -100..100),
+                    SliderOption(GlassStyleHook.SETTING_TONE, Txt("Тон", "Tone"), 0, -100..100,
+                        summary = Txt("Делает стекло темнее или светлее", "Makes the glass darker or lighter"),
+                        ends = Txt("Темнее", "Darker") to Txt("Светлее", "Lighter")),
                     TintOption(GlassStyleHook.SETTING_TINT, Txt("Оттенок", "Tint")),
                     SliderOption(GlassStyleHook.SETTING_TINT_STRENGTH, Txt("Сила оттенка", "Tint strength"), 40, 0..100, "%",
-                        visible = { it.int(GlassStyleHook.SETTING_TINT, 0) != 0 })
-                ), Txt("Меняется сразу, без перезапуска: значки, папки, док, виджеты и панели SystemUI.", "Applies live to icons, folders, dock, widgets and SystemUI panels.")),
-                Group(Txt("Свойства стекла", "Glass properties"), listOf(
-                    SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%"),
-                    SliderOption(GlassStyleHook.SETTING_FROST, Txt("Матовость", "Frost"), 100, 0..300, "%"),
-                    SliderOption(GlassStyleHook.SETTING_REFRACTION, Txt("Преломление", "Refraction"), 100, 0..250, "%"),
-                    SliderOption(GlassStyleHook.SETTING_LIQUID, Txt("Жидкость", "Liquidity"), 100, 25..250, "%"),
-                    SliderOption(GlassStyleHook.SETTING_SHADE_BLUR, Txt("Размытие шторки", "Shade blur"), 100, 0..200, "%")
-                ), Txt("100 % — как у vivo. Матовость меняет плотность стекла, преломление — насколько сильно оно искажает фон, жидкость — как далеко от края идёт изгиб. Размытие шторки действует поверх общего.",
-                    "100 % is vivo's. Frost sets how dense the glass is, refraction how strongly it bends the backdrop, liquidity how far from the edge the bend reaches. Shade blur applies on top of the global one.")),
+                        visible = { it.int(GlassStyleHook.SETTING_TINT, 0) != 0 },
+                        summary = Txt("Оттенок меняет только цвет стекла, яркость остаётся прежней", "The tint changes only the colour; the glass keeps its brightness"),
+                        ends = Txt("Едва заметно", "Faint") to Txt("Насыщенно", "Rich")),
+                    SliderOption(GlassStyleHook.SETTING_SATURATION, Txt("Яркость цветов за стеклом", "Colours behind the glass"), 100, 0..200, "%",
+                        summary = Txt("Насколько цветными выглядят обои и приложения сквозь стекло", "How colourful the wallpaper and apps look through the glass"),
+                        ends = Txt("Серые", "Grey") to Txt("Сочные", "Vivid"))
+                ), Txt("Меняется сразу, без перезапуска: значки, папки, док, виджеты и панели SystemUI. Нажмите на значение, чтобы вернуть как у vivo.",
+                    "Applies live to icons, folders, dock, widgets and SystemUI panels. Tap a value to reset it to vivo's.")),
+                Group(Txt("Блики", "Highlights"), listOf(
+                    SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка по краю стекла и свечение по времени суток", "The light edge of the glass and the time-of-day glow"), default = true),
+                    SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Кромка поворачивается, когда наклоняешь телефон, как в iOS 26", "The light edge turns as you tilt the phone, as in iOS 26"),
+                        visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) }),
+                    SliderOption(GlassStyleHook.SETTING_STROKE_WIDTH, Txt("Толщина", "Thickness"), 100, 50..400, "%",
+                        visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) },
+                        summary = Txt("Ширина светлой кромки. Если блик плохо видно, сделайте толще", "Width of the light edge. Make it thicker if the highlight is hard to see"),
+                        ends = Txt("Тоньше", "Thinner") to Txt("Толще", "Thicker")),
+                    SliderOption(GlassStyleHook.SETTING_STROKE_ALPHA, Txt("Яркость", "Brightness"), 100, 0..300, "%",
+                        visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) },
+                        summary = Txt("Насколько ярко светится кромка", "How bright the light edge is"),
+                        ends = Txt("Тусклее", "Dimmer") to Txt("Ярче", "Brighter"))
+                )),
+                Group(Txt("Стекло", "Glass"), listOf(
+                    SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%",
+                        summary = Txt("Насколько размыто то, что за стеклом", "How blurred things behind the glass are"),
+                        ends = Txt("Чётко", "Sharp") to Txt("Сильно размыто", "Very blurred")),
+                    SliderOption(GlassStyleHook.SETTING_FROST, Txt("Матовость", "Frost"), 100, 0..300, "%",
+                        summary = Txt("Плотность стекла: прозрачное, как в iOS 26, или молочное", "Density: clear like iOS 26, or milky"),
+                        ends = Txt("Прозрачное", "Clear") to Txt("Молочное", "Milky")),
+                    SliderOption(GlassStyleHook.SETTING_REFRACTION, Txt("Преломление", "Refraction"), 100, 0..250, "%",
+                        summary = Txt("Насколько сильно стекло искажает фон у краёв, как линза", "How strongly the edges bend the backdrop, like a lens"),
+                        ends = Txt("Плоское", "Flat") to Txt("Линза", "Lens")),
+                    SliderOption(GlassStyleHook.SETTING_LIQUID, Txt("Ширина изгиба", "Bend width"), 100, 25..250, "%",
+                        summary = Txt("Как далеко от края идёт изгиб: узкая кромка или «жидкая» капля", "How far in from the edge the bend reaches: a thin rim or a liquid drop"),
+                        ends = Txt("У самого края", "Rim only") to Txt("Капля", "Drop")),
+                    SliderOption(GlassStyleHook.SETTING_SHADE_BLUR, Txt("Размытие шторки", "Shade blur"), 100, 0..200, "%",
+                        summary = Txt("Фон шторки и пункта управления, поверх общего размытия", "The shade and control center backdrop, on top of the global blur"),
+                        ends = Txt("Виден экран", "Screen shows") to Txt("Сильно размыто", "Very blurred"))
+                ), Txt("100 % — как у vivo.", "100 % is vivo's.")),
                 Group(Txt("Папки", "Folders"), listOf(
                     SwitchOption(FolderGlassHook.SETTING_PANEL, Txt("Стеклянная панель", "Glass panel"), Txt("Значки открытой папки лежат на стеклянной панели, как в iOS", "An open folder's apps sit on a glass panel, as in iOS")),
                     SliderOption(FolderGlassHook.SETTING_BLUR, Txt("Размытие фона папки", "Folder backdrop blur"), 100, 0..100, "%")

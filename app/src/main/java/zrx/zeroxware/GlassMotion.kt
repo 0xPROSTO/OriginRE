@@ -38,6 +38,10 @@ internal object GlassMotion {
     private var y = SensorManager.GRAVITY_EARTH
     private var applied = Float.NaN
     private var lastApply = 0L
+    private var lastFull = 0L
+
+    /** The tilt's turn added to vivo's edge light rotation right now; 0 while the sensor is off. */
+    fun offsetTurns(): Float = if (listening && !applied.isNaN()) applied / 360f else 0f
 
     private val rotationSetter: Method? by lazy {
         runCatching { View::class.java.getMethod("setGlassEffectInnerStrokeLightRotation", Float::class.javaPrimitiveType) }
@@ -66,10 +70,14 @@ internal object GlassMotion {
                 val angle = lightAngle(x, y)
                 val now = SystemClock.uptimeMillis()
                 if (now - lastApply < FRAME_MS) return
-                if (!applied.isNaN() && abs(angle - applied) < STEP_DEGREES) return
+                // Still phone: views that appeared or were set up again since the last turn
+                // (notifications scrolled in, rebound cards) catch up twice a second.
+                val still = !applied.isNaN() && abs(angle - applied) < STEP_DEGREES
+                if (still && now - lastFull < REFRESH_MS) return
                 lastApply = now
-                applied = angle
-                push(angle)
+                if (!still) applied = angle
+                if (now - lastFull >= REFRESH_MS) lastFull = now
+                push(applied, high = !still)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -114,12 +122,18 @@ internal object GlassMotion {
      * is in turns (its own gyroscope stroke passes degrees / 360), clockwise; at 0 the two edge
      * lights sit on the top and bottom edges.
      */
-    private fun push(degrees: Float) {
+    private fun push(degrees: Float, high: Boolean = true) {
         val setter = rotationSetter ?: return
         val turns = degrees / 360f
         GlassStyleHook.strokeRotations().forEach { (view, base) ->
             if (!view.isShown) return@forEach
             runCatching { setter.invoke(view, base + turns) }
+        }
+        // The hook adds the current turn to these when replayed; only on a real turn, since a
+        // replay also resets whatever vivo animates on that light.
+        if (high) GlassStyleHook.highStrokes().forEach { (view, method, args) ->
+            if (!view.isShown) return@forEach
+            runCatching { method.invoke(view, *args) }
         }
     }
 
@@ -129,4 +143,5 @@ internal object GlassMotion {
     private const val SMOOTHING = 0.2f
     private const val FRAME_MS = 16L
     private const val STEP_DEGREES = 0.4f
+    private const val REFRESH_MS = 500L
 }

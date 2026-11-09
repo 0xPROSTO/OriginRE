@@ -199,7 +199,10 @@ internal fun glassStyle(values: Values) = GlassStyleHook.Style(
     values.int(GlassStyleHook.SETTING_SHADE_BLUR, 100).coerceIn(0, 200) / 100f,
     values.int(GlassStyleHook.SETTING_REFRACTION, 100).coerceIn(0, 250) / 100f,
     values.int(GlassStyleHook.SETTING_LIQUID, 100).coerceIn(25, 250) / 100f,
-    values.int(GlassStyleHook.SETTING_FROST, 100).coerceIn(0, 300) / 100f
+    values.int(GlassStyleHook.SETTING_FROST, 100).coerceIn(0, 300) / 100f,
+    values.int(GlassStyleHook.SETTING_STROKE_ALPHA, 100).coerceIn(0, 300) / 100f,
+    values.int(GlassStyleHook.SETTING_STROKE_WIDTH, 100).coerceIn(50, 400) / 100f,
+    values.int(GlassStyleHook.SETTING_SATURATION, 100).coerceIn(0, 200) / 100f
 )
 
 /** vivo's real glass on three plates over a busy backdrop, following the sliders live. */
