@@ -34,6 +34,7 @@ object HookRouter {
                 guarded("LockscreenClockHook") { LockscreenClockHook.install() }
                 guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.install(loader) }
                 guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.installOverlap(loader) }
+                guarded("LockIslandHook") { LockIslandHook.install(loader) }
                 guarded("IslandPlayerHook") { IslandPlayerHook.install() }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installMixCard() }
                 guarded("SystemNotices") { SystemNotices.installClipboardListener(loader) }

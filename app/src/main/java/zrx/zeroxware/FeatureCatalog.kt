@@ -222,13 +222,16 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "island", Txt("Origin Island", "Origin Island"), Txt("Live Updates, прогресс, фонарик, Bluetooth и плеер", "Live Updates, progress, flashlight, Bluetooth and the player"),
+            "island", Txt("Origin Island", "Origin Island"), Txt("Live Updates, прогресс, фонарик, экран блокировки, Bluetooth и плеер", "Live Updates, progress, flashlight, lock screen, Bluetooth and the player"),
             Icons.Rounded.SmartButton, listOf(PLUGIN), listOf(
                 Group(Txt("Островок", "Island"), listOf(
                     SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ENABLED, Txt("Live Updates", "Live Updates"), Txt("Живые уведомления Android 16 через родной конвейер островка", "Android 16 live notifications through the island's own pipeline"), restart = Restart.SYSTEMUI),
                     SwitchOption(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS, Txt("Любой прогресс", "Any progress"), Txt("Уведомления с прогрессом становятся карточками SuperX", "Progress notifications become SuperX cards"), restart = Restart.SYSTEMUI),
                     BlockOption("progress_exclusions", visible = { it.on(OriginIslandLiveUpdatesHook.SETTING_ALL_PROGRESS) }),
                     SwitchOption(OriginIslandLiveUpdatesHook.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость фонарика в раскрытом островке", "Flashlight brightness in the expanded island"), restart = Restart.SYSTEMUI)
+                )),
+                Group(Txt("Экран блокировки", "Lock screen"), listOf(
+                    SwitchOption(LockIslandHook.SETTING, Txt("Замок в островке", "Lock in the island"), Txt("Как на iPhone: пока телефон заблокирован, островок вокруг камеры показывает замок, а при сканировании лица — кольцо Face ID (при неудаче замок покачивается); при разблокировке замок открывается и островок уходит в камеру. Значок лица vivo и его подсказки над часами скрываются", "Like the iPhone: while the phone is locked, the island around the camera shows a lock, and a Face ID ring while the face is scanned (the lock shakes when it fails); on unlock the lock opens and the island shrinks into the camera. vivo's face icon and its tips above the clock are hidden"))
                 )),
                 Group(Txt("Bluetooth", "Bluetooth"), listOf(
                     SwitchOption(BluetoothIsland.SETTING_ENABLED, Txt("Подключение устройств", "Connected devices"), Txt("Когда подключаются наушники, часы или любое другое устройство, островок на несколько секунд показывает его имя и заряд", "When headphones, a watch or any other device connects, the island shows its name and battery for a few seconds")),
