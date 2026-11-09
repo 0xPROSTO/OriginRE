@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 
 object ScopeTargets {
-    val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS)
+    val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT)
     fun required(context: Context): List<String> {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
@@ -21,6 +21,7 @@ object ScopeTargets {
         if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE)) result.add(HookRouter.MUSIC_CARD)
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
             AboutSpecs.rows.any { !Settings.Global.getString(context.contentResolver, it.key).isNullOrEmpty() }) result.add(HookRouter.SETTINGS)
+        if (Settings.Global.getInt(context.contentResolver, SystemNotices.SETTING_SCREENSHOT, 0) != 0) result.add(HookRouter.SMARTSHOT)
         return result.filter { it in allowed && (it == "android" || runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess) }
     }
 }

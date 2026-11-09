@@ -14,6 +14,8 @@ object HookRouter {
     const val SYSTEM = "android"
     /** Settings app: the About phone banner and spec rows. */
     const val SETTINGS = "com.android.settings"
+    /** vivo's screenshot service: it reports which apps saw a screenshot. */
+    const val SMARTSHOT = "com.vivo.smartshot"
 
     fun handle(target: HookPackage) {
         val loader = target.classLoader
@@ -22,7 +24,6 @@ object HookRouter {
             SYSTEM -> {
                 guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemServer(loader) }
                 guarded("PredictiveBack") { PredictiveBack.restoreFromSystemServer(loader) }
-                guarded("SystemNotices") { SystemNotices.installSystemServer(loader) }
             }
             SYSTEMUI -> {
                 guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemUi(loader) }
@@ -46,6 +47,7 @@ object HookRouter {
                 guarded("AboutBannerHook") { AboutBannerHook.install() }
                 guarded("AboutSpecsHook") { AboutSpecsHook.install() }
             }
+            SMARTSHOT -> guarded("SystemNotices") { SystemNotices.installSmartShot() }
             LAUNCHER -> {
                 guarded("ShakePhysicsHook") { ShakePhysicsHook().install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }

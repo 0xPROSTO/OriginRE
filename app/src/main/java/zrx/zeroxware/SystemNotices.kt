@@ -6,18 +6,17 @@ import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.os.Binder
-import android.os.UserHandle
 import android.provider.Settings
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 
 /**
  * "App X detected this screenshot" and "copied to the clipboard" notices.
  *
- * Screenshots: vivo's SmartShot calls WindowManagerService.notifyScreenshotListeners after every
- * capture, which wakes the Android 14 screen capture callbacks of the visible apps and returns
- * those apps. system_server hands that list to SystemUI ([ACTION_SCREENSHOT_DETECTED], guarded by
- * a signature permission), where the island hook shows it.
+ * Screenshots: after every capture vivo's SmartShot asks WindowManager to wake the Android 14
+ * screen capture callbacks of the visible apps (IWindowManager.notifyScreenshotListeners), and
+ * gets those apps back. SmartShot then hands the list to SystemUI ([ACTION_SCREENSHOT_DETECTED],
+ * guarded by STATUS_BAR_SERVICE, which SmartShot holds), where the island hook shows it. The hook
+ * sits on SmartShot's side of the binder call: on a late-loaded root system_server gets no hooks.
  *
  * Clipboard: vivo kept AOSP's ClipboardListener and its overlay in SystemUI but emptied its
  * start(), so nothing listens. SystemUI either shows its own island card or, in the AOSP mode,
@@ -37,42 +36,32 @@ internal object SystemNotices {
 
     const val ACTION_SCREENSHOT_DETECTED = "zrx.zeroxware.action.SCREENSHOT_DETECTED"
     const val EXTRA_PACKAGES = "packages"
-    /** Held by system_server; only it can send the screenshot list. */
+    /** Held by SmartShot (and system apps); other apps cannot fake the screenshot list. */
     const val SENDER_PERMISSION = "android.permission.STATUS_BAR_SERVICE"
 
     fun mode(resolver: ContentResolver, key: String) = Settings.Global.getInt(resolver, key, OFF)
 
-    // ---------------------------------------------------------------- system_server
+    // ---------------------------------------------------------------- SmartShot
 
-    fun installSystemServer(loader: ClassLoader) {
-        val wms = HookDiagnostics.findClass("com.android.server.wm.WindowManagerService", false, loader)
-        HookBridge.hookAllMethods(wms, "notifyScreenshotListeners", object : DiagnosticHook() {
+    fun installSmartShot() {
+        val proxy = HookDiagnostics.findClass("android.view.IWindowManager\$Stub\$Proxy")
+        HookBridge.hookAllMethods(proxy, "notifyScreenshotListeners", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val apps = (param.result as? List<*>)?.mapNotNull { (it as? ComponentName)?.packageName }?.distinct().orEmpty()
                 HookDiagnostics.event(TAG, "CALLBACK", "screenshot listeners: ${apps.joinToString()}")
                 if (apps.isEmpty()) return
-                val context = systemContext() ?: return
+                val context = application() ?: return
                 if (mode(context.contentResolver, SETTING_SCREENSHOT) == OFF) return
-                val intent = Intent(ACTION_SCREENSHOT_DETECTED)
+                context.sendBroadcast(Intent(ACTION_SCREENSHOT_DETECTED)
                     .setPackage("com.android.systemui")
                     .putExtra(EXTRA_PACKAGES, apps.toTypedArray())
-                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                // Called over binder from SmartShot: send as the system, not as the caller.
-                val identity = Binder.clearCallingIdentity()
-                try {
-                    val current = runCatching { UserHandle::class.java.getField("CURRENT").get(null) as UserHandle }.getOrDefault(android.os.Process.myUserHandle())
-                    context.sendBroadcastAsUser(intent, current)
-                } finally {
-                    Binder.restoreCallingIdentity(identity)
-                }
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND))
             }
         })
     }
 
-    private fun systemContext(): Context? = runCatching {
-        val type = HookDiagnostics.findClass("android.app.ActivityThread")
-        val thread = type.getMethod("currentActivityThread").invoke(null)
-        type.getMethod("getSystemContext").invoke(thread) as Context
+    private fun application(): Context? = runCatching {
+        HookDiagnostics.findClass("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as Context
     }.getOrNull()
 
     // ---------------------------------------------------------------- SystemUI
