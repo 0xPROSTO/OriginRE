@@ -255,6 +255,7 @@ internal object GlassStyleHook {
     private fun remember(view: View, method: Method, args: Array<Any?>) {
         // A preset is not replayed: it would reset the group and region set after it.
         if (method.name == "setMaterial" && args.firstOrNull() is Int) {
+            presetGlass[view] = true
             if (!observing) observe(view.context)
             return
         }
@@ -278,13 +279,23 @@ internal object GlassStyleHook {
     }
 
     /** Glass views with a plain edge light and the rotation vivo gave it; for [GlassMotion]. */
-    fun strokeRotations(): List<Pair<View, Float>> = synchronized(calls) {
-        calls.mapNotNull { (view, log) ->
-            val args = log.entries.firstOrNull { it.key.name == "setGlassEffectInnerStrokeLight" }?.value ?: return@mapNotNull null
-            val rotation = args.getOrNull(2) as? Float ?: return@mapNotNull null
-            view to rotation
+    fun strokeRotations(): List<Pair<View, Float>> {
+        val stroked = synchronized(calls) {
+            calls.mapNotNull { (view, log) ->
+                val args = log.entries.lastOrNull { it.key.name == "setGlassEffectInnerStrokeLight" && it.value.getOrNull(2) is Float }?.value
+                    ?: return@mapNotNull null
+                view to args[2] as Float
+            }
         }
+        // Glass from a preset (most notification cards: setMaterial(style, type)) gets its edge
+        // light inside the framework, at vivo's rotation 0.
+        val seen = stroked.mapTo(HashSet()) { it.first }
+        val preset = synchronized(presetGlass) { presetGlass.keys.filter { it !in seen } }
+        return stroked + preset.map { it to 0f }
     }
+
+    /** Views given glass by a preset id (setMaterial(Int, ...)): their edge light turns too. */
+    private val presetGlass = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
     /**
      * Views with vivo's other edge light (setGlassEffectHighInnerStrokeLight), which has no
