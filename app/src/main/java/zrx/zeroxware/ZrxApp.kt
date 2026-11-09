@@ -24,6 +24,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -575,7 +587,10 @@ private fun SliderItem(
     index: Int, count: Int, onChange: (Int) -> Unit
 ) {
     var local by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    var typing by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val changed = local.toInt() != default
+    if (typing) ValueDialog(title, local.toInt(), default, range, unit, { typing = false }) { local = it.toFloat(); onChange(it) }
     Segment(index, count) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (ends != null) 12.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -584,10 +599,16 @@ private fun SliderItem(
                     summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 Spacer(Modifier.width(12.dp))
-                // Tapping the value puts back the default (vivo's own look).
+                // Tap the value to type one, hold it to put back the default (vivo's own look).
                 Surface(
-                    onClick = { local = default.toFloat(); onChange(default) },
-                    enabled = changed,
+                    Modifier.clip(CircleShape).combinedClickable(
+                        onClick = { typing = true },
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            local = default.toFloat()
+                            onChange(default)
+                        }
+                    ),
                     shape = CircleShape,
                     color = if (changed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
                 ) {
@@ -604,6 +625,46 @@ private fun SliderItem(
             }
         }
     }
+}
+
+/** Typing a slider's value: any whole number in [range], clamped; empty or "-" is not accepted. */
+@Composable
+private fun ValueDialog(title: String, value: Int, default: Int, range: IntRange, unit: String, onDismiss: () -> Unit, onSet: (Int) -> Unit) {
+    // The number comes selected, so typing replaces it; the keyboard opens with the dialog.
+    var field by remember { mutableStateOf(TextFieldValue(value.toString(), TextRange(0, value.toString().length))) }
+    val text = field.text
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val parsed = text.trim().toIntOrNull()
+    fun confirm() {
+        parsed?.let { onSet(it.coerceIn(range)) }
+        onDismiss()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    field, { new -> field = new.copy(text = new.text.filter { it.isDigit() || it == '-' }.take(5)) },
+                    Modifier.fillMaxWidth().focusRequester(focus),
+                    singleLine = true,
+                    suffix = if (unit.isNotEmpty()) ({ Text(unit.trim()) }) else null,
+                    isError = parsed == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { confirm() })
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    t("От ${range.first} до ${range.last}$unit, у vivo $default$unit. Удержание значения на ползунке сбрасывает его.",
+                        "From ${range.first} to ${range.last}$unit, vivo's is $default$unit. Hold the value on the slider to reset it."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(::confirm, enabled = parsed != null) { Text(t("Готово", "Done")) } },
+        dismissButton = { TextButton(onDismiss) { Text(t("Отмена", "Cancel")) } }
+    )
 }
 
 @Composable

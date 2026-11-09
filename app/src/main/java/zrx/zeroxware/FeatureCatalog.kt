@@ -143,8 +143,8 @@ object FeatureCatalog {
                     SliderOption(GlassStyleHook.SETTING_SATURATION, Txt("Яркость цветов за стеклом", "Colours behind the glass"), 100, 0..200, "%",
                         summary = Txt("Насколько цветными выглядят обои и приложения сквозь стекло", "How colourful the wallpaper and apps look through the glass"),
                         ends = Txt("Серые", "Grey") to Txt("Сочные", "Vivid"))
-                ), Txt("Меняется сразу, без перезапуска: значки, папки, док, виджеты и панели SystemUI. Нажмите на значение, чтобы вернуть как у vivo.",
-                    "Applies live to icons, folders, dock, widgets and SystemUI panels. Tap a value to reset it to vivo's.")),
+                ), Txt("Меняется сразу, без перезапуска: значки, папки, док, виджеты и панели SystemUI. Нажмите на значение, чтобы ввести его, удерживайте — чтобы вернуть как у vivo.",
+                    "Applies live to icons, folders, dock, widgets and SystemUI panels. Tap a value to type it, hold it to reset to vivo's.")),
                 Group(Txt("Блики", "Highlights"), listOf(
                     SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка по краю стекла и свечение по времени суток", "The light edge of the glass and the time-of-day glow"), default = true),
                     SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Кромка поворачивается, когда наклоняешь телефон, как в iOS 26", "The light edge turns as you tilt the phone, as in iOS 26"),
