@@ -22,6 +22,7 @@ object HookRouter {
             SYSTEM -> {
                 guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemServer(loader) }
                 guarded("PredictiveBack") { PredictiveBack.restoreFromSystemServer(loader) }
+                guarded("SystemNotices") { SystemNotices.installSystemServer(loader) }
             }
             SYSTEMUI -> {
                 guarded("PopOutButtonsHook") { PopOutButtonsHook.installSystemUi(loader) }
@@ -34,6 +35,7 @@ object HookRouter {
                 guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.installOverlap(loader) }
                 guarded("IslandPlayerHook") { IslandPlayerHook.install() }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installMixCard() }
+                guarded("SystemNotices") { SystemNotices.installClipboardListener(loader) }
             }
             PLUGIN -> {
                 guarded("OriginIslandLiveUpdatesHook") { OriginIslandLiveUpdatesHook().install(loader) }

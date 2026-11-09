@@ -204,6 +204,14 @@ object FeatureCatalog {
                     SwitchOption(BluetoothIsland.SETTING_ENABLED, Txt("Подключение устройств", "Connected devices"), Txt("Когда подключаются наушники, часы или любое другое устройство, островок на несколько секунд показывает его имя и заряд", "When headphones, a watch or any other device connects, the island shows its name and battery for a few seconds")),
                     BlockOption("bluetooth_devices", visible = { it.on(BluetoothIsland.SETTING_ENABLED) })
                 )),
+                Group(Txt("Скриншоты и буфер обмена", "Screenshots & clipboard"), listOf(
+                    ChoiceOption(SystemNotices.SETTING_SCREENSHOT, Txt("Обнаружение скриншота", "Screenshot detection"), Txt("Когда приложение на экране узнаёт о вашем скриншоте (API Android 14)", "When an app on screen learns about your screenshot (Android 14 API)"), "0", listOf(
+                        Choice("0", Txt("Выкл", "Off")), Choice("1", Txt("Островок", "Island")), Choice("2", Txt("Уведомление", "Notification"))
+                    )),
+                    ChoiceOption(SystemNotices.SETTING_CLIPBOARD, Txt("Копирование", "Copying"), Txt("Островок с началом скопированного текста или окно копирования Android с правкой и «Поделиться»", "An island card with the start of the copied text, or Android's copy preview with edit and share"), "0", listOf(
+                        Choice("0", Txt("Выкл", "Off")), Choice("1", Txt("Островок", "Island")), Choice("2", Txt("Как в Android", "Android style"))
+                    ))
+                ), Txt("Пароли из менеджеров паролей не показываются. Применяется сразу.", "Passwords from password managers are hidden. Applies live.")),
                 Group(Txt("Плеер", "Player"), listOf(
                     SwitchOption(Keys.ISLAND_PLAYBACK_MODE, Txt("Режим воспроизведения", "Playback mode"), Txt("Spotify: в островке и плеере пункта управления вместо значка приложения — текущий режим (по порядку, повтор, повтор трека, перемешивание, умное перемешивание); нажатие переключает дальше", "Spotify: the island and the control center player show the current mode instead of the app icon (in order, repeat, repeat one, shuffle, smart shuffle); tap for the next one")),
                     SwitchOption(Keys.ISLAND_LIKE, Txt("Лайки Spotify", "Spotify likes"), Txt("Сердце в плеере Origin (островок, экран блокировки, пункт управления) сохраняет трек в «Любимые треки» Spotify", "The heart in the Origin player (island, lock screen, control center) saves the track to Spotify's Liked Songs"))

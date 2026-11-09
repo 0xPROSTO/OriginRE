@@ -61,10 +61,12 @@ class OriginIslandLiveUpdatesHook {
         runCatching { hookFlashlightContent(classLoader) }.onFailure(XposedBridge::log)
         registerFlashlightIsland(classLoader)
         runCatching { registerBluetoothIsland(classLoader) }.onFailure(XposedBridge::log)
+        runCatching { registerSystemNotices(classLoader) }.onFailure(XposedBridge::log)
         if (currentApplication() == null) {
             Handler(Looper.getMainLooper()).postDelayed({
                 runCatching { registerFlashlightIsland(classLoader) }.onFailure(XposedBridge::log)
                 runCatching { registerBluetoothIsland(classLoader) }.onFailure(XposedBridge::log)
+                runCatching { registerSystemNotices(classLoader) }.onFailure(XposedBridge::log)
             }, 1500)
         }
     }
@@ -76,7 +78,7 @@ class OriginIslandLiveUpdatesHook {
             override fun beforeSafe(param: MethodHookParam) {
                 val sbn = param.args.firstOrNull() as? StatusBarNotification ?: return
                 val ownFlashlight = flashlightEnabled() && sbn.tag == "zeroxware_flashlight"
-                val ownBluetooth = bluetoothEnabled() && sbn.tag == BLUETOOTH_TAG
+                val ownBluetooth = bluetoothEnabled() && sbn.tag == BLUETOOTH_TAG || noticeCard(sbn.tag)
                 if (ownFlashlight || ownBluetooth || (enabled() && isLiveUpdate(sbn.notification)) ||
                     (progressAllowed(sbn) && isProgressNotification(sbn.notification) && !isFinishedProgress(sbn.notification) &&
                         sbn.notification.extras.getString(Notification.EXTRA_TEMPLATE)?.endsWith("\$ProgressStyle") == true)) {
@@ -116,7 +118,7 @@ class OriginIslandLiveUpdatesHook {
         val supported = template.isEmpty() || template.endsWith("\$ProgressStyle") || template.endsWith("\$MetricStyle")
         if (!supported) return false
         return (flashlightEnabled() && sbn.tag == "zeroxware_flashlight") ||
-            (bluetoothEnabled() && sbn.tag == BLUETOOTH_TAG) ||
+            (bluetoothEnabled() && sbn.tag == BLUETOOTH_TAG) || noticeCard(sbn.tag) ||
             (allProgressEnabled() && notification.extras.getBoolean(CONVERTED_PROGRESS, false)) ||
             (enabled() && isLiveUpdate(notification))
     }
@@ -497,6 +499,118 @@ class OriginIslandLiveUpdatesHook {
     }
 
     /** BluetoothDevice.getBatteryLevel(): hidden, -1 while unknown. */
+    /**
+     * Screenshot and clipboard notices (see [SystemNotices]), in SystemUI only: the list of apps
+     * that saw a screenshot comes from system_server, the clipboard from SystemUI's own listener.
+     */
+    private fun registerSystemNotices(classLoader: ClassLoader) {
+        if (Application.getProcessName() != "com.android.systemui") return
+        runCatching { HookDiagnostics.findClass(LIVE_POLICY_CLASS, false, classLoader) }.getOrNull() ?: return
+        noticeLoader = classLoader
+        val application = currentApplication() ?: return
+        if (!noticesRegistered.compareAndSet(false, true)) return
+        val handler = Handler(Looper.getMainLooper())
+        val hides = HashMap<String, Runnable>()
+        fun card(tag: String, id: Int, icon: Int, title: String, text: String, short: String) {
+            val loader = noticeLoader ?: return
+            runCatching {
+                val sbn = noticeNotification(tag, id, icon, title, text, short)
+                hides.remove(tag)?.let(handler::removeCallbacks)
+                sendToNativeIsland(loader, sbn, true)
+                val hide = Runnable {
+                    runCatching { removeFromNativeIsland(loader, sbn.key); convertedProgressKeys.remove(sbn.key) }
+                    hides.remove(tag)
+                }
+                hides[tag] = hide
+                handler.postDelayed(hide, NOTICE_CARD_MS)
+                HookDiagnostics.applied("OriginIslandLiveUpdatesHook", "$tag card")
+            }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "$tag card", it) }
+        }
+        val screenshots = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val apps = intent.getStringArrayExtra(SystemNotices.EXTRA_PACKAGES)?.toList().orEmpty()
+                if (apps.isEmpty()) return
+                val names = apps.map { SystemNotices.appLabel(application, it) }
+                val who = names.joinToString(", ")
+                val text = if (names.size == 1) "$who обнаружило создание скриншота" else "$who обнаружили создание скриншота"
+                when (SystemNotices.mode(application.contentResolver, SystemNotices.SETTING_SCREENSHOT)) {
+                    SystemNotices.ISLAND -> card(SCREENSHOT_TAG, SCREENSHOT_NOTIFICATION_ID, R.drawable.ic_screenshot_island, "Скриншот обнаружен", text,
+                        if (names.size == 1) names[0] else "${names.size} прил.")
+                    SystemNotices.AOSP -> postPlainNotice(application, SCREENSHOT_NOTIFICATION_ID, R.drawable.ic_screenshot_island, "Скриншот обнаружен", text)
+                }
+            }
+        }
+        runCatching {
+            application.registerReceiver(screenshots, IntentFilter(SystemNotices.ACTION_SCREENSHOT_DETECTED),
+                SystemNotices.SENDER_PERMISSION, handler, Context.RECEIVER_EXPORTED)
+        }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "screenshot receiver", it) }
+        val clipboard = application.getSystemService(android.content.ClipboardManager::class.java) ?: return
+        clipboard.addPrimaryClipChangedListener {
+            val mode = SystemNotices.mode(application.contentResolver, SystemNotices.SETTING_CLIPBOARD)
+            if (mode == SystemNotices.OFF) return@addPrimaryClipChangedListener
+            if (mode == SystemNotices.AOSP) {
+                if (!SystemNotices.showAospClipboard()) HookDiagnostics.event("OriginIslandLiveUpdatesHook", "NOT_FOUND", "AOSP clipboard listener")
+                return@addPrimaryClipChangedListener
+            }
+            val clip = runCatching { clipboard.primaryClip }
+                .onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "clipboard read", it) }
+                .getOrNull()
+            val source = SystemNotices.clipSource(clipboard)
+            // A locked device keeps the clip to itself (null): the card then just says "copied".
+            val preview = clip?.let { SystemNotices.preview(application, it) } ?: "Скопировано в буфер обмена"
+            val title = source?.let { "Скопировано из «${SystemNotices.appLabel(application, it)}»" } ?: "Скопировано"
+            card(CLIPBOARD_TAG, CLIPBOARD_NOTIFICATION_ID, R.drawable.ic_clipboard_island, title, preview, "Скопировано")
+        }
+        HookDiagnostics.event("OriginIslandLiveUpdatesHook", "REGISTERED", "screenshot and clipboard notices")
+    }
+
+    /** A short-lived island card: the rune on the left, [short] on the right, [title] and [text] expanded. */
+    private fun noticeNotification(tag: String, id: Int, iconRes: Int, title: String, text: String, short: String): StatusBarNotification {
+        val application = currentApplication() ?: error("Application is unavailable")
+        val packageName = "com.android.systemui"
+        val packageInfo = application.packageManager.getApplicationInfo(packageName, 0)
+        val icon = Icon.createWithResource(BuildConfig.APPLICATION_ID, iconRes)
+        val style = Notification.ProgressStyle()
+            .addProgressSegment(Notification.ProgressStyle.Segment(100))
+            .setProgress(100)
+        val notification = Notification.Builder(application, tag)
+            .setSmallIcon(icon)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setStyle(style)
+            .setShowWhen(false)
+            .setShortCriticalText(short)
+            .build()
+        notification.extras.putString(Notification.EXTRA_TEMPLATE, "android.app.Notification\$ProgressStyle")
+        notification.extras.putInt("progress_style_business_type", 1)
+        notification.extras.putString("island.superx.landingInfo", packageName)
+        notification.extras.putParcelable("island.superx.leftInfo.icon", icon)
+        return StatusBarNotification(
+            packageName, packageName, id, tag, packageInfo.uid, 0, 0, notification,
+            android.os.UserHandle.getUserHandleForUid(packageInfo.uid), System.currentTimeMillis()
+        )
+    }
+
+    /** The Android way: an ordinary heads-up notification from SystemUI. */
+    private fun postPlainNotice(context: Context, id: Int, iconRes: Int, title: String, text: String) {
+        runCatching {
+            val manager = context.getSystemService(android.app.NotificationManager::class.java)
+            if (manager.getNotificationChannel(NOTICE_CHANNEL) == null) {
+                manager.createNotificationChannel(android.app.NotificationChannel(NOTICE_CHANNEL, "ZeroXWare", android.app.NotificationManager.IMPORTANCE_HIGH))
+            }
+            val notification = Notification.Builder(context, NOTICE_CHANNEL)
+                .setSmallIcon(Icon.createWithResource(BuildConfig.APPLICATION_ID, iconRes))
+                .setContentTitle(title)
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setTimeoutAfter(NOTICE_PLAIN_MS)
+                .build()
+            manager.notify(SCREENSHOT_TAG, id, notification)
+        }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "plain notice", it) }
+    }
+
     private fun batteryLevel(device: BluetoothDevice): Int = runCatching {
         device.javaClass.getMethod("getBatteryLevel").invoke(device) as Int
     }.getOrDefault(-1)
@@ -1028,7 +1142,19 @@ class OriginIslandLiveUpdatesHook {
         return Settings.Global.getInt(application.contentResolver, SETTING_LOCK_SCREEN_STATE, 0) == 1
     }
 
-    private fun islandFeaturesEnabled(): Boolean = enabled() || allProgressEnabled() || flashlightEnabled() || bluetoothEnabled()
+    private fun islandFeaturesEnabled(): Boolean = enabled() || allProgressEnabled() || flashlightEnabled() || bluetoothEnabled() ||
+        noticeCard(SCREENSHOT_TAG) || noticeCard(CLIPBOARD_TAG)
+
+    /** Our screenshot / clipboard cards, while their notice is set to the island. */
+    private fun noticeCard(tag: String?): Boolean {
+        val key = when (tag) {
+            SCREENSHOT_TAG -> SystemNotices.SETTING_SCREENSHOT
+            CLIPBOARD_TAG -> SystemNotices.SETTING_CLIPBOARD
+            else -> return false
+        }
+        val application = currentApplication() ?: return false
+        return SystemNotices.mode(application.contentResolver, key) == SystemNotices.ISLAND
+    }
 
     private fun currentApplication(): Application? {
         return runCatching {
@@ -1054,6 +1180,15 @@ class OriginIslandLiveUpdatesHook {
         private const val LOCK_NOTIFICATION_ID = 0x4f4c
         private const val BLUETOOTH_NOTIFICATION_ID = 0x4f42
         private const val BLUETOOTH_TAG = "zeroxware_bluetooth"
+        private const val SCREENSHOT_TAG = "zeroxware_screenshot"
+        private const val CLIPBOARD_TAG = "zeroxware_clipboard"
+        private const val SCREENSHOT_NOTIFICATION_ID = 0x4f53
+        private const val CLIPBOARD_NOTIFICATION_ID = 0x4f43
+        private const val NOTICE_CARD_MS = 4_000L
+        private const val NOTICE_PLAIN_MS = 10_000L
+        private const val NOTICE_CHANNEL = "zeroxware_notices"
+        @Volatile private var noticeLoader: ClassLoader? = null
+        private val noticesRegistered = AtomicBoolean(false)
         private const val BLUETOOTH_CARD_MS = 5_000L
         private const val BLUETOOTH_SETTLE_MS = 1_200L
         private const val BLUETOOTH_REPEAT_MS = 15_000L
