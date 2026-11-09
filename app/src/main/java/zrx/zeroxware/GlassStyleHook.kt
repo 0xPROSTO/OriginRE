@@ -37,9 +37,27 @@ internal object GlassStyleHook {
     const val SETTING_TINT_STRENGTH = "zeroxware_glass_tint_strength"
     /** -100 (dark) .. 100 (light), 0 = vivo's own tone. */
     const val SETTING_TONE = "zeroxware_glass_tone"
+    /** Percent of vivo's blur radius everywhere, 100 = vivo's. */
+    const val SETTING_BLUR = "zeroxware_glass_blur"
+    /** Percent of vivo's blur radius behind the shade and the control center, on top of [SETTING_BLUR]. */
+    const val SETTING_SHADE_BLUR = "zeroxware_glass_shade_blur"
+    /** Percent of vivo's lens refraction: how strongly the glass bends what is behind it. */
+    const val SETTING_REFRACTION = "zeroxware_glass_refraction"
+    /** Percent of vivo's refraction range: how far in from the edge the glass bends, its "liquid" look. */
+    const val SETTING_LIQUID = "zeroxware_glass_liquid"
+    /** Percent of vivo's plain mask opacity: under 100 clearer, over 100 more frosted. */
+    const val SETTING_FROST = "zeroxware_glass_frost"
 
-    class Style(val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float) {
+    val KEYS = listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE,
+        SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST)
+
+    class Style(
+        val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float,
+        val blur: Float = 1f, val shadeBlur: Float = 1f, val refraction: Float = 1f, val liquid: Float = 1f, val frost: Float = 1f
+    ) {
         val recolors get() = tint != 0 && strength > 0f || tone != 0f
+        /** Masks change: a tint, a tone or another opacity. */
+        val remasks get() = recolors || frost != 1f
 
         /** [color] (RGB, alpha byte kept) moved towards the tint, then towards white / black. */
         fun color(color: Int): Int {
@@ -67,7 +85,7 @@ internal object GlassStyleHook {
         fun opacity(opacity: Float, fusion: Int): Float {
             if (fusion != 0) return opacity
             val gain = 0.35f * (if (tint != 0) strength else 0f) + 0.5f * abs(tone)
-            return (opacity + (1f - opacity) * gain).coerceAtMost(0.85f)
+            return ((opacity + (1f - opacity) * gain) * frost).coerceAtMost(0.85f)
         }
     }
 
@@ -85,12 +103,20 @@ internal object GlassStyleHook {
             Settings.Global.getInt(resolver, SETTING_HIGHLIGHTS, 1) != 0,
             Settings.Global.getInt(resolver, SETTING_TINT, 0),
             Settings.Global.getInt(resolver, SETTING_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f,
-            Settings.Global.getInt(resolver, SETTING_TONE, 0).coerceIn(-100, 100) / 100f
+            Settings.Global.getInt(resolver, SETTING_TONE, 0).coerceIn(-100, 100) / 100f,
+            percent(resolver, SETTING_BLUR, 0, 200),
+            percent(resolver, SETTING_SHADE_BLUR, 0, 200),
+            percent(resolver, SETTING_REFRACTION, 0, 250),
+            percent(resolver, SETTING_LIQUID, 25, 250),
+            percent(resolver, SETTING_FROST, 0, 300)
         ).also {
             cached = it
             cachedAt = now
         }
     }
+
+    private fun percent(resolver: android.content.ContentResolver, key: String, min: Int, max: Int) =
+        Settings.Global.getInt(resolver, key, 100).coerceIn(min, max) / 100f
 
     fun install() {
         if (installed) return
@@ -106,6 +132,7 @@ internal object GlassStyleHook {
                     val view = param.thisObject as? View ?: return
                     val args = param.args
                     remember(view, method, args)
+                    sample(view, method, args)
                     val style = style(view.context)
                     when (method.name) {
                         "setGlassEffectInnerStrokeLight" -> if (!style.highlights) {
@@ -120,9 +147,22 @@ internal object GlassStyleHook {
                             if (args[0] is Boolean) args[0] = false
                             else if (args[0] is Bundle) args[0] = Bundle(args[0] as Bundle).apply { putBoolean("enable", false) }
                         }
-                        "setMaterialCustomized" -> if (style.recolors && args.size >= 10 && args[2] is Int) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false)
+                        "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
+                            (args[0] as? Float)?.let { args[0] = it * style.blur }
+                            if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false)
+                        }
                         // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
                         "setMaterialMaskFusion" -> if (style.recolors && args.size >= 9 && args[1] is Int) recolor(args, style, 1, if (args.size >= 12) 3 else 2, true)
+                        // Only the shade's background animates its blur this way in SystemUI.
+                        "setMaterialBlurRadius" -> (args[0] as? Float)?.let {
+                            val shade = if (android.app.Application.getProcessName() == SYSTEM_UI) style.shadeBlur else 1f
+                            args[0] = it * style.blur * shade
+                        }
+                        // (refractionIntensity, refractionRange): the lens of the launcher's glass.
+                        "setGlassEffectCustomized" -> if (args.size == 2 && args[0] is Float && args[1] is Float) {
+                            args[0] = (args[0] as Float) * style.refraction
+                            args[1] = (args[1] as Float) * style.liquid
+                        }
                         "setMaterial" -> if (args.size == 1 && args[0] is Bundle && !style.highlights) {
                             // RemoteViews (widgets) carry the stroke light as a nested bundle.
                             val bundle = Bundle(args[0] as Bundle)
@@ -164,13 +204,23 @@ internal object GlassStyleHook {
         if (!observing) observe(view.context)
     }
 
+    /** The first call of every setter with its arguments, once per process: vivo's own values. */
+    private val sampled = Collections.synchronizedSet(HashSet<String>())
+
+    private fun sample(view: View, method: Method, args: Array<Any?>) {
+        val key = "${view.javaClass.simpleName}.${method.name}/${args.size}"
+        if (!sampled.add(key)) return
+        val values = args.joinToString { (it as? Bundle)?.let { b -> b.keySet().joinToString(prefix = "{", postfix = "}") { k -> "$k=${b.get(k)}" } } ?: it.toString() }
+        HookDiagnostics.event(TAG, "SAMPLE", "$key($values)")
+    }
+
     private fun observe(context: Context) {
         observing = true
         val resolver = (context.applicationContext ?: context).contentResolver
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = restyle()
         }
-        listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE).forEach {
+        KEYS.forEach {
             resolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer)
         }
     }
@@ -248,6 +298,7 @@ internal object GlassStyleHook {
     private val HOOKED = setOf(
         "setGlassEffectInnerStrokeLight", "setGlassEffectHighInnerStrokeLight",
         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed",
-        "setMaterialCustomized", "setMaterial", "setMaterialMaskFusion"
+        "setMaterialCustomized", "setMaterial", "setMaterialMaskFusion",
+        "setMaterialBlurRadius", "setGlassEffectCustomized"
     )
 }

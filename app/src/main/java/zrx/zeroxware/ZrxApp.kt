@@ -543,6 +543,7 @@ private fun OptionItem(option: Option, index: Int, count: Int, state: UiState, m
             "clock_preview" -> Segment(index, count) { ClockPreview(values) }
             "about_banner" -> Segment(index, count) { AboutBannerBlock(values, model) }
             "about_specs" -> Segment(index, count) { AboutSpecsBlock(values, model) }
+            "glass_preview" -> Segment(index, count) { GlassPreview(values) }
             "progress_exclusions" -> Segment(index, count) { ProgressExclusionsBlock(values) { model.setRaw(ProgressExclusions.SETTING, it) } }
             "bluetooth_devices" -> Segment(index, count) { BluetoothDevicesBlock(values) { model.setRaw(BluetoothIsland.SETTING_EXCLUDED, it) } }
         }

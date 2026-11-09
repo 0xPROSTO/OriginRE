@@ -529,9 +529,10 @@ class OriginIslandLiveUpdatesHook {
         notification.extras.putInt("progress_style_business_type", 1)
         notification.extras.putString("island.superx.landingInfo", packageName)
         notification.extras.putParcelable("island.superx.leftInfo.icon", icon)
-        notification.extras.putCharSequence("island.superx.leftInfo.content", name)
-        notification.extras.putCharSequence("island.superx.rightInfo.capsuleContent", if (known) "$level %" else "BT")
-        notification.extras.putInt("island.superx.rightInfo.capsuleBgColor", 0x33ffffff)
+        // The collapsed island shows the battery right after the Bluetooth rune, like the iPhone's
+        // AirPods pop-up; a device that reports none shows its name there. The expanded card
+        // carries both.
+        notification.extras.putCharSequence("island.superx.leftInfo.content", if (known) "$level %" else name)
         return StatusBarNotification(
             packageName, packageName, BLUETOOTH_NOTIFICATION_ID, BLUETOOTH_TAG, packageInfo.uid, 0, 0, notification,
             android.os.UserHandle.getUserHandleForUid(packageInfo.uid), System.currentTimeMillis()

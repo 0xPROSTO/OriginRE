@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -183,4 +184,28 @@ fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
             }
         }
     }
+}
+
+/** The glass style the hooks would read from these values. */
+internal fun glassStyle(values: Values) = GlassStyleHook.Style(
+    values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true),
+    values.int(GlassStyleHook.SETTING_TINT, 0),
+    values.int(GlassStyleHook.SETTING_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f,
+    values.int(GlassStyleHook.SETTING_TONE, 0).coerceIn(-100, 100) / 100f,
+    values.int(GlassStyleHook.SETTING_BLUR, 100).coerceIn(0, 200) / 100f,
+    values.int(GlassStyleHook.SETTING_SHADE_BLUR, 100).coerceIn(0, 200) / 100f,
+    values.int(GlassStyleHook.SETTING_REFRACTION, 100).coerceIn(0, 250) / 100f,
+    values.int(GlassStyleHook.SETTING_LIQUID, 100).coerceIn(25, 250) / 100f,
+    values.int(GlassStyleHook.SETTING_FROST, 100).coerceIn(0, 300) / 100f
+)
+
+/** vivo's real glass on three plates over a busy backdrop, following the sliders live. */
+@Composable
+fun GlassPreview(values: Values) {
+    val style = glassStyle(values)
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { GlassPreviewView(it) },
+        update = { it.setStyle(style) },
+        modifier = Modifier.fillMaxWidth().height(150.dp)
+    )
 }

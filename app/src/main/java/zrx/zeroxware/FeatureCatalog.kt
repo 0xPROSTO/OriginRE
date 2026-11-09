@@ -128,12 +128,21 @@ object FeatureCatalog {
             "glass", Txt("Стекло", "Glass"), Txt("Тон, оттенок и блики стекла vivo, стекло на виджетах и в уведомлениях", "Tone, tint and highlights of vivo glass, glass on widgets and notifications"),
             Icons.Rounded.BlurOn, listOf(LAUNCHER, SYSTEM_UI), listOf(
                 Group(Txt("Материал", "Material"), listOf(
+                    BlockOption("glass_preview"),
                     SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка и свечение по времени суток", "Edge light and the time-of-day glow"), default = true),
                     SliderOption(GlassStyleHook.SETTING_TONE, Txt("Тон: − темнее, + светлее", "Tone: − darker, + lighter"), 0, -100..100),
                     TintOption(GlassStyleHook.SETTING_TINT, Txt("Оттенок", "Tint")),
                     SliderOption(GlassStyleHook.SETTING_TINT_STRENGTH, Txt("Сила оттенка", "Tint strength"), 40, 0..100, "%",
                         visible = { it.int(GlassStyleHook.SETTING_TINT, 0) != 0 })
                 ), Txt("Меняется сразу, без перезапуска: значки, папки, док, виджеты и панели SystemUI.", "Applies live to icons, folders, dock, widgets and SystemUI panels.")),
+                Group(Txt("Свойства стекла", "Glass properties"), listOf(
+                    SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%"),
+                    SliderOption(GlassStyleHook.SETTING_FROST, Txt("Матовость", "Frost"), 100, 0..300, "%"),
+                    SliderOption(GlassStyleHook.SETTING_REFRACTION, Txt("Преломление", "Refraction"), 100, 0..250, "%"),
+                    SliderOption(GlassStyleHook.SETTING_LIQUID, Txt("Жидкость", "Liquidity"), 100, 25..250, "%"),
+                    SliderOption(GlassStyleHook.SETTING_SHADE_BLUR, Txt("Размытие шторки", "Shade blur"), 100, 0..200, "%")
+                ), Txt("100 % — как у vivo. Матовость меняет плотность стекла, преломление — насколько сильно оно искажает фон, жидкость — как далеко от края идёт изгиб. Размытие шторки действует поверх общего.",
+                    "100 % is vivo's. Frost sets how dense the glass is, refraction how strongly it bends the backdrop, liquidity how far from the edge the bend reaches. Shade blur applies on top of the global one.")),
                 Group(Txt("Где ещё стекло", "More glass"), listOf(
                     SwitchOption(Keys.GLASS_WIDGETS, Txt("Виджеты", "Widgets"), Txt("Кольцо заряда, подчёркивание даты и стрелки часов становятся стеклянными вместо цветных", "Battery ring, date underline and clock hands turn to glass instead of colour"), restart = Restart.LAUNCHER)
                 )),
