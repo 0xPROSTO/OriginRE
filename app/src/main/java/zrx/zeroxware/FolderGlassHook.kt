@@ -60,6 +60,10 @@ internal object FolderGlassHook {
     }
 
     private val states = Collections.synchronizedMap(WeakHashMap<ViewGroup, State>())
+
+    /** A folder icon's glass as vivo set it: the plate in the icon's coordinates and its corners. */
+    private class Plate(val rect: RectF, val radius: Float)
+    private val plates = Collections.synchronizedMap(WeakHashMap<View, Plate>())
     @Volatile private var progress = 0f
 
     fun install(loader: ClassLoader) {
@@ -78,6 +82,20 @@ internal object FolderGlassHook {
                 states[root]?.let { finishClosed(it) }
             }
         })
+        // MaterialEffectManager.C(view, radius, plate): where vivo puts the folder icon's glass.
+        runCatching {
+            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c"), false, loader)
+            val method = manager.getMethod(LauncherNames.pick(loader, "C", "D"), View::class.java, Float::class.javaPrimitiveType, RectF::class.java)
+            HookBridge.hookMethod(method, object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    val view = param.args[0] as? View ?: return
+                    if (!view.javaClass.simpleName.contains("FolderIcon")) return
+                    val radius = param.args[1] as? Float ?: return
+                    val plate = param.args[2] as? RectF ?: return
+                    plates[view] = Plate(RectF(plate), radius)
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "MaterialEffectManager.C", it) }
         val blur = HookDiagnostics.findClass(BLUR_VIEW, false, loader)
         HookBridge.hookAllMethods(blur, "setVivoBlurRadius", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
@@ -171,17 +189,28 @@ internal object FolderGlassHook {
 
     /** The icon's glass plate in [root]'s coordinates (its label left out), or null when off screen. */
     private fun iconRect(root: ViewGroup, icon: View): RectF? {
+        val base = IntArray(2)
+        root.getLocationOnScreen(base)
+        val at = IntArray(2)
+        val scale = icon.scaleX.takeIf { it > 0f } ?: 1f
+        plates[icon]?.let { plate ->
+            if (icon.width <= 0) return null
+            icon.getLocationOnScreen(at)
+            val x = (at[0] - base[0]).toFloat()
+            val y = (at[1] - base[1]).toFloat()
+            return RectF(x + plate.rect.left * scale, y + plate.rect.top * scale, x + plate.rect.right * scale, y + plate.rect.bottom * scale)
+        }
         val plate = findPlate(icon) ?: icon
         if (plate.width <= 0) return null
-        val at = IntArray(2)
-        val base = IntArray(2)
         plate.getLocationOnScreen(at)
-        root.getLocationOnScreen(base)
         val x = (at[0] - base[0]).toFloat()
         val y = (at[1] - base[1]).toFloat()
-        val scale = icon.scaleX.takeIf { it > 0f } ?: 1f
-        return RectF(x, y, x + plate.width * scale, y + plate.height * scale)
+        return RectF(x, y, x + plate.width * scale, y + plate.width * scale)
     }
+
+    /** The corners of the icon's plate, vivo's own when known. */
+    private fun iconRadius(icon: View?, plate: RectF): Float =
+        icon?.let { plates[it] }?.radius?.let { it * (icon.scaleX.takeIf { s -> s > 0f } ?: 1f) } ?: plate.width() * ICON_CORNER
 
     private fun findPlate(view: View): View? {
         if (view.javaClass.simpleName.contains("BlurView") && view.width > 0) return view
@@ -214,11 +243,11 @@ internal object FolderGlassHook {
         val panel = state.panel
         if (!open && trackClose(root, state)) return
         if (open) {
-            // The swap: the panel's glass appears exactly over the icon's plate, which hides.
+            // The panel's glass starts exactly over the icon's plate and takes over from it.
             state.icon = folderIcon(root)
             morph(root, state)
+            crossfade(state, 0f)
             panel.visibility = View.VISIBLE
-            state.icon?.alpha = 0f
         }
         state.animator = ValueAnimator.ofFloat(state.t, if (open) 1f else 0f).apply {
             duration = if (open) OPEN_MS else CLOSE_MS
@@ -226,15 +255,18 @@ internal object FolderGlassHook {
             addUpdateListener {
                 state.t = it.animatedValue as Float
                 morph(root, state)
-                // vivo shows the icon again at the end of its own open animation.
-                if (state.opening) state.icon?.alpha = 0f
+                crossfade(state, state.t)
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
                     if (cancelled) return
-                    if (open) state.icon?.alpha = 0f else finishClosed(state)
+                    if (!open) return finishClosed(state)
+                    // vivo puts the icon's glass back once its own open animation is over.
+                    HIDE_AGAIN_MS.forEach { delay ->
+                        state.panel.postDelayed({ if (state.opening) crossfade(state, 1f) }, delay)
+                    }
                 }
             })
             start()
@@ -276,7 +308,8 @@ internal object FolderGlassHook {
             state.last?.let { if (rect.width() > it.width()) rect = it }
             state.last = rect
             state.t = f
-            region(state.panel, rect, lerp(plate.width() * ICON_CORNER, RADIUS_DP * root.resources.displayMetrics.density, f), f)
+            crossfade(state, f)
+            region(state.panel, rect, lerp(iconRadius(state.icon, plate), RADIUS_DP * root.resources.displayMetrics.density, f), f)
             true
         }
         state.tracker = listener
@@ -341,9 +374,30 @@ internal object FolderGlassHook {
         state.animator?.cancel()
         state.animator = null
         state.t = 0f
-        state.icon?.alpha = 1f
+        crossfade(state, 0f)
         state.icon = null
         state.panel.visibility = View.INVISIBLE
+    }
+
+    /**
+     * The panel's glass and the icon's plate trade places near the icon ([t] up to [CROSSFADE]):
+     * their tints and shapes differ, so one fades into the other. Material alpha, not view alpha:
+     * vivo's glass ignores the view's, and a view at alpha 0 loses its material, which then takes
+     * half a second to come back.
+     */
+    private fun crossfade(state: State, t: Float) {
+        val c = (t / CROSSFADE).coerceIn(0f, 1f)
+        setMaterialAlpha(state.panel, c)
+        state.icon?.let { setMaterialAlpha(it, 1f - c) }
+    }
+
+    private val materialAlpha by lazy {
+        runCatching { View::class.java.getMethod("setMaterialAlpha", Float::class.javaPrimitiveType) }
+            .onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "View.setMaterialAlpha", it) }.getOrNull()
+    }
+
+    private fun setMaterialAlpha(view: View, alpha: Float) {
+        runCatching { materialAlpha?.invoke(view, alpha) }
     }
 
     /**
@@ -357,12 +411,11 @@ internal object FolderGlassHook {
         val t = state.t
         val density = panel.resources.displayMetrics.density
         val source = (state.icon ?: folderIcon(root))?.let { iconRect(root, it) }
-        // Past 1 when the curve overshoots: the glass swells a little beyond the grid and settles.
         val rect = if (source == null) RectF(target) else RectF(
             lerp(source.left, target.left, t), lerp(source.top, target.top, t),
             lerp(source.right, target.right, t), lerp(source.bottom, target.bottom, t)
         )
-        val iconRadius = (source?.width() ?: 0f) * ICON_CORNER
+        val iconRadius = source?.let { iconRadius(state.icon ?: folderIcon(root), it) } ?: 0f
         val k = t.coerceIn(0f, 1f)
         val radius = if (source == null) RADIUS_DP * density else lerp(iconRadius, RADIUS_DP * density, k)
         region(panel, rect, radius, k)
@@ -428,13 +481,16 @@ internal object FolderGlassHook {
     /** The lens of vivo's icons, setGlassEffectCustomized(140, 60). */
     private const val ICON_LENS_INTENSITY = 140f
     private const val ICON_LENS_RANGE = 60f
-    private const val OPEN_MS = 420L
+    private const val OPEN_MS = 400L
+    /** How far from the icon the panel's glass has fully taken over from the plate's. */
+    private const val CROSSFADE = 0.3f
+    private val HIDE_AGAIN_MS = longArrayOf(16L, 120L, 350L, 700L)
     private const val CLOSE_MS = 480L
     /** Closing that vivo never finished (no D6): the glass goes back to the icon anyway. */
     private const val CLOSE_TIMEOUT_MS = 1200L
     /** Before the first close: how much of the icon's plate its little grid of apps takes. */
     private const val LANDED_GUESS = 0.7f
-    /** iOS-like: quick out of the icon, a long soft landing with a touch of overshoot. */
-    private val OPEN_CURVE = PathInterpolator(0.28f, 0.84f, 0.32f, 1.06f)
+    /** Quick out of the icon, a long soft landing, no overshoot. */
+    private val OPEN_CURVE = PathInterpolator(0.32f, 0.72f, 0f, 1f)
     private val CLOSE_CURVE = PathInterpolator(0.4f, 0f, 0.2f, 1f)
 }
