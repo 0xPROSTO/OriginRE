@@ -130,6 +130,8 @@ object FeatureCatalog {
                 Group(Txt("Материал", "Material"), listOf(
                     BlockOption("glass_preview"),
                     SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка и свечение по времени суток", "Edge light and the time-of-day glow"), default = true),
+                    SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Светлая кромка стекла поворачивается, когда наклоняешь телефон, как в iOS 26", "The glass's light edge turns as you tilt the phone, as in iOS 26"),
+                        visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) }),
                     SliderOption(GlassStyleHook.SETTING_TONE, Txt("Тон: − темнее, + светлее", "Tone: − darker, + lighter"), 0, -100..100),
                     TintOption(GlassStyleHook.SETTING_TINT, Txt("Оттенок", "Tint")),
                     SliderOption(GlassStyleHook.SETTING_TINT_STRENGTH, Txt("Сила оттенка", "Tint strength"), 40, 0..100, "%",

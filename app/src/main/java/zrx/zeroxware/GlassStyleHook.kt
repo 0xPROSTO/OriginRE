@@ -214,8 +214,21 @@ internal object GlassStyleHook {
         HookDiagnostics.event(TAG, "SAMPLE", "$key($values)")
     }
 
+    /** Glass views with a plain edge light and the rotation vivo gave it; for [GlassMotion]. */
+    fun strokeRotations(): List<Pair<View, Float>> = synchronized(calls) {
+        calls.mapNotNull { (view, log) ->
+            val args = log.entries.firstOrNull { it.key.name == "setGlassEffectInnerStrokeLight" }?.value ?: return@mapNotNull null
+            val rotation = args.getOrNull(2) as? Float ?: return@mapNotNull null
+            view to rotation
+        }
+    }
+
     private fun observe(context: Context) {
         observing = true
+        val process = android.app.Application.getProcessName()
+        if (process == SYSTEM_UI || process == LAUNCHER) {
+            Handler(Looper.getMainLooper()).post { runCatching { GlassMotion.start(context) }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "glass motion", it) } }
+        }
         val resolver = (context.applicationContext ?: context).contentResolver
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) = restyle()
@@ -293,6 +306,7 @@ internal object GlassStyleHook {
     }
 
     private const val SYSTEM_UI = "com.android.systemui"
+    private const val LAUNCHER = "com.bbk.launcher2"
     private const val STYLE_TTL_MS = 2_000L
     private const val STATE_FILL_OPACITY = 0.6f
     private val HOOKED = setOf(
