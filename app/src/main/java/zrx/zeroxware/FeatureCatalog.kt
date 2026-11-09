@@ -145,6 +145,10 @@ object FeatureCatalog {
                     SliderOption(GlassStyleHook.SETTING_SHADE_BLUR, Txt("Размытие шторки", "Shade blur"), 100, 0..200, "%")
                 ), Txt("100 % — как у vivo. Матовость меняет плотность стекла, преломление — насколько сильно оно искажает фон, жидкость — как далеко от края идёт изгиб. Размытие шторки действует поверх общего.",
                     "100 % is vivo's. Frost sets how dense the glass is, refraction how strongly it bends the backdrop, liquidity how far from the edge the bend reaches. Shade blur applies on top of the global one.")),
+                Group(Txt("Папки", "Folders"), listOf(
+                    SwitchOption(FolderGlassHook.SETTING_PANEL, Txt("Стеклянная панель", "Glass panel"), Txt("Значки открытой папки лежат на стеклянной панели, как в iOS", "An open folder's apps sit on a glass panel, as in iOS")),
+                    SliderOption(FolderGlassHook.SETTING_BLUR, Txt("Размытие фона папки", "Folder backdrop blur"), 100, 0..100, "%")
+                ), Txt("Меньше размытия — рабочий стол виден за открытой папкой, как в iOS. Меняется сразу.", "Less blur lets the home screen show behind an open folder, as in iOS. Applies live.")),
                 Group(Txt("Где ещё стекло", "More glass"), listOf(
                     SwitchOption(Keys.GLASS_WIDGETS, Txt("Виджеты", "Widgets"), Txt("Кольцо заряда, подчёркивание даты и стрелки часов становятся стеклянными вместо цветных", "Battery ring, date underline and clock hands turn to glass instead of colour"), restart = Restart.LAUNCHER)
                 )),
