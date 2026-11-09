@@ -18,13 +18,15 @@ import android.view.View
 import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 
 /**
- * Highlights that follow the phone, like iOS 26's glass: the light edge of vivo's glass turns as
- * the phone tilts. vivo draws the edge light at a rotation (setGlassEffectInnerStrokeLight's third
- * argument, 0 on the X300); this keeps every visible glass view's rotation at its own plus the
- * phone's sideways tilt, read from the gravity sensor. The sensor runs only while the screen is
- * on and the setting is set, and views are touched only when the angle moved noticeably.
+ * Highlights that follow the phone, like iOS 26's glass: the light edge of vivo's glass stays lit
+ * from above as the phone turns. vivo draws the edge light at a rotation in turns
+ * (setGlassEffectInnerStrokeLight's third argument, 0 on the X300); this keeps every visible glass
+ * view's rotation at its own plus the angle of world-up on the screen, read from the gravity
+ * sensor. The sensor runs only while the screen is on and the setting is set, and views are
+ * touched only when the angle moved noticeably.
  */
 internal object GlassMotion {
     private const val TAG = "GlassMotion"
@@ -32,7 +34,8 @@ internal object GlassMotion {
 
     private var started = false
     private var listening = false
-    private var smoothed = 0f
+    private var x = 0f
+    private var y = SensorManager.GRAVITY_EARTH
     private var applied = Float.NaN
     private var lastApply = 0L
 
@@ -56,15 +59,17 @@ internal object GlassMotion {
         val power = app.getSystemService(PowerManager::class.java)
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                // Sideways tilt: 0 upright, ± towards the right / left edge.
-                val tilt = Math.toDegrees(atan2(event.values[0].toDouble(), event.values[1].toDouble())).toFloat()
-                smoothed += (tilt.coerceIn(-MAX_TILT, MAX_TILT) - smoothed) * SMOOTHING
+                // Gravity in the screen's plane, smoothed as a vector so the angle never jumps
+                // across ±180°. It points to the screen's top edge when the phone is upright.
+                x += (event.values[0] - x) * SMOOTHING
+                y += (event.values[1] - y) * SMOOTHING
+                val angle = lightAngle(x, y)
                 val now = SystemClock.uptimeMillis()
                 if (now - lastApply < FRAME_MS) return
-                if (!applied.isNaN() && abs(smoothed - applied) < STEP_DEGREES) return
+                if (!applied.isNaN() && abs(angle - applied) < STEP_DEGREES) return
                 lastApply = now
-                applied = smoothed
-                push(smoothed * GAIN)
+                applied = angle
+                push(angle)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -92,19 +97,36 @@ internal object GlassMotion {
         update()
     }
 
-    /** Every shown glass view with an edge light: its own rotation plus [offset] degrees. */
-    private fun push(offset: Float) {
+    /**
+     * Where the light comes from, in degrees from the screen's top, clockwise: straight up in the
+     * world, so turning the phone turns the light the other way across the glass. Lying flat the
+     * screen has no "up"; the light eases back to vivo's angle as the phone levels out.
+     */
+    private fun lightAngle(x: Float, y: Float): Float {
+        val inPlane = hypot(x, y)
+        val angle = Math.toDegrees(atan2(x.toDouble(), y.toDouble())).toFloat()
+        val weight = ((inPlane - FLAT) / (UPRIGHT - FLAT)).coerceIn(0f, 1f)
+        return angle * weight
+    }
+
+    /**
+     * Every shown glass view with an edge light: its own rotation plus [degrees]. vivo's rotation
+     * is in turns (its own gyroscope stroke passes degrees / 360), clockwise; at 0 the two edge
+     * lights sit on the top and bottom edges.
+     */
+    private fun push(degrees: Float) {
         val setter = rotationSetter ?: return
+        val turns = degrees / 360f
         GlassStyleHook.strokeRotations().forEach { (view, base) ->
             if (!view.isShown) return@forEach
-            runCatching { setter.invoke(view, base + offset) }
+            runCatching { setter.invoke(view, base + turns) }
         }
     }
 
-    private const val MAX_TILT = 45f
-    /** Degrees of edge light per degree of tilt. */
-    private const val GAIN = 2f
-    private const val SMOOTHING = 0.25f
-    private const val FRAME_MS = 33L
-    private const val STEP_DEGREES = 0.6f
+    /** m/s² of gravity in the screen's plane: below FLAT the phone lies flat, above UPRIGHT it is held up. */
+    private const val FLAT = 1.5f
+    private const val UPRIGHT = 4f
+    private const val SMOOTHING = 0.2f
+    private const val FRAME_MS = 16L
+    private const val STEP_DEGREES = 0.4f
 }

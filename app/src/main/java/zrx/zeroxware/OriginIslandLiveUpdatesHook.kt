@@ -524,14 +524,16 @@ class OriginIslandLiveUpdatesHook {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setStyle(style)
+            .setShowWhen(false)
+            .apply { if (known) setShortCriticalText("$level %") }
             .build()
         notification.extras.putString(Notification.EXTRA_TEMPLATE, "android.app.Notification\$ProgressStyle")
         notification.extras.putInt("progress_style_business_type", 1)
         notification.extras.putString("island.superx.landingInfo", packageName)
         notification.extras.putParcelable("island.superx.leftInfo.icon", icon)
-        // The collapsed island shows the battery right after the Bluetooth rune, like the iPhone's
-        // AirPods pop-up; a device that reports none shows its name there. The expanded card
-        // carries both.
+        // The collapsed island's right side is the short critical text, else the title (vivo's
+        // ProgressStyleHandler; leftInfo.content is read on overseas firmware only): the battery,
+        // like the iPhone's AirPods pop-up, or the name of a device that reports none.
         notification.extras.putCharSequence("island.superx.leftInfo.content", if (known) "$level %" else name)
         return StatusBarNotification(
             packageName, packageName, BLUETOOTH_NOTIFICATION_ID, BLUETOOTH_TAG, packageInfo.uid, 0, 0, notification,

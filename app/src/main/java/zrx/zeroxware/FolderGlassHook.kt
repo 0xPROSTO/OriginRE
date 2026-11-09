@@ -165,9 +165,11 @@ internal object FolderGlassHook {
             View::class.java.getMethod("setMaterialDrawOnHwUnderlay", Boolean::class.javaPrimitiveType).invoke(panel, true)
             View::class.java.getMethod("setMaterialRegion", RectF::class.java, f)
                 .invoke(panel, RectF(0f, 0f, panel.width.toFloat(), panel.height.toFloat()), radius)
-            call("setGlassEffectCustomized", 140f, 60f)
+            // A wider, stronger lens than the icons' (140, 60): on a panel this size the bent rim
+            // is what reads as liquid glass.
+            call("setGlassEffectCustomized", LENS_INTENSITY, LENS_RANGE)
             call("setGlassEffectInnerStrokeLight", -1, 0.45f, 0f, 1f, 1f, 4, 0.4f)
-            call("setMaterialCustomized", PANEL_BLUR, 20f, 0x00E1E5E2, 0.16f, 0, 0x002F3230, 0.1f, 7, 0x00F8FBF9, 0.0245f, 0, 1f, 0)
+            call("setMaterialCustomized", PANEL_BLUR, 20f, 0x00E1E5E2, 0.02f, 0, 0x002F3230, 0.04f, 7, 0x00F8FBF9, 0.0245f, 0, 1f, 0)
             call("setMaterialCornerRadius", radius)
         }.onFailure {
             HookDiagnostics.event(TAG, "ERROR", "material", it)
@@ -181,6 +183,8 @@ internal object FolderGlassHook {
 
     private const val MARGIN_DP = 14f
     private const val RADIUS_DP = 36f
-    /** A frosted panel: more blur than the icons' 0.02. */
-    private const val PANEL_BLUR = 0.2f
+    /** Clear liquid glass, as iOS 26's folders: the icons' light blur and faint masks. */
+    private const val PANEL_BLUR = 0.004f
+    private const val LENS_INTENSITY = 260f
+    private const val LENS_RANGE = 150f
 }
