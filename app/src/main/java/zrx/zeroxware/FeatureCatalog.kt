@@ -177,10 +177,8 @@ object FeatureCatalog {
                     SwitchOption(GlassStyleHook.SETTING_SHADE_NO_ZOOM, Txt("Убрать зум в шторке", "No shade zoom"),
                         Txt("Экран за шторкой не отдаляется, когда она открывается", "The screen behind the shade does not zoom out as it opens"))
                 ), Txt("100 % — как у vivo.", "100 % is vivo's.")),
-                Group(Txt("Папки", "Folders"), listOf(
-                    SwitchOption(FolderGlassHook.SETTING_PANEL, Txt("Стеклянная панель", "Glass panel"), Txt("Значки открытой папки лежат на стеклянной панели, как в iOS", "An open folder's apps sit on a glass panel, as in iOS")),
-                    SliderOption(FolderGlassHook.SETTING_BLUR, Txt("Размытие фона папки", "Folder backdrop blur"), 100, 0..100, "%")
-                ), Txt("Меньше размытия — рабочий стол виден за открытой папкой, как в iOS. Меняется сразу.", "Less blur lets the home screen show behind an open folder, as in iOS. Applies live.")),
+                // iOS-style folders (FolderGlassHook) are parked: hidden and not installed, see
+                // FolderGlassHook.ENABLED.
                 Group(Txt("Где ещё стекло", "More glass"), listOf(
                     SwitchOption(Keys.GLASS_WIDGETS, Txt("Виджеты", "Widgets"), Txt("Кольцо заряда, подчёркивание даты и стрелки часов становятся стеклянными вместо цветных", "Battery ring, date underline and clock hands turn to glass instead of colour"), restart = Restart.LAUNCHER)
                 )),

@@ -37,6 +37,12 @@ internal object FolderGlassHook {
     private const val FOLDER = "com.bbk.launcher2.folder.OriginFolderMain"
     private const val BLUR_VIEW = "com.bbk.launcher2.ui.blur.NewVivoDynamicBlurView"
 
+    /**
+     * Parked: the panel's animation never came out right, so the hook is not installed and its
+     * settings are hidden. The code stays for another try.
+     */
+    const val ENABLED = false
+
     /** 1 = the grid of an open folder sits on a glass panel. */
     const val SETTING_PANEL = "zeroxware_folder_glass"
     /** Percent of vivo's backdrop blur behind an open folder, 100 = vivo's. */

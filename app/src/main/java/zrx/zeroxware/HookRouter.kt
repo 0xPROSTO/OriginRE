@@ -51,7 +51,7 @@ object HookRouter {
             LAUNCHER -> {
                 guarded("ShakePhysicsHook") { ShakePhysicsHook().install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
-                guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
+                if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }
         }
     }
