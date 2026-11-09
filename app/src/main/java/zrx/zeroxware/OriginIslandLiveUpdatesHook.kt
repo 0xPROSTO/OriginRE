@@ -59,6 +59,7 @@ class OriginIslandLiveUpdatesHook {
             runCatching { hookLiveUpdateDispatch(classLoader) }.onFailure(XposedBridge::log)
         }
         runCatching { hookFlashlightContent(classLoader) }.onFailure(XposedBridge::log)
+        runCatching { hookLeftText(classLoader) }.onFailure(XposedBridge::log)
         registerFlashlightIsland(classLoader)
         runCatching { registerBluetoothIsland(classLoader) }.onFailure(XposedBridge::log)
         runCatching { registerSystemNotices(classLoader) }.onFailure(XposedBridge::log)
@@ -329,6 +330,39 @@ class OriginIslandLiveUpdatesHook {
         })
     }
 
+    /**
+     * Text on the left of the collapsed island for the module's own cards. On CN firmware vivo's
+     * ProgressStyleHandler draws only the small icon there (template 101); the icon-and-text
+     * template 1 is reserved for overseas builds. Cards that carry [LEFT_TEXT] get that text after
+     * the icon (template 1), or alone with [LEFT_NO_ICON] (template 2). [LEFT_ICON] replaces the
+     * monochrome small icon there with a colour one, such as an app's icon.
+     */
+    private fun hookLeftText(classLoader: ClassLoader) {
+        val handler = runCatching { HookDiagnostics.findClass(PROGRESS_HANDLER_CLASS, false, classLoader) }.getOrNull() ?: return
+        synchronized(hookedLeftTextClasses) {
+            if (hookedLeftTextClasses.containsKey(handler)) return
+            hookedLeftTextClasses[handler] = true
+        }
+        XposedBridge.hookAllMethods(handler, "buildLeftIsland", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val sbn = param.args.firstOrNull() as? StatusBarNotification ?: return
+                val extras = sbn.notification.extras
+                val text = extras.getCharSequence(LEFT_TEXT)
+                val ownIcon = extras.getParcelable(LEFT_ICON, Icon::class.java)
+                if (text == null && ownIcon == null) return
+                val bean = param.result ?: return
+                val type = bean.javaClass
+                // 1: icon and text; 2: text only (a null icon in 1 falls back to the app icon);
+                // without text the icon-only 101 stays.
+                val textOnly = extras.getBoolean(LEFT_NO_ICON)
+                if (text != null) type.getMethod("setLeftTemplate", Int::class.javaPrimitiveType).invoke(bean, if (textOnly) 2 else 1)
+                if (!textOnly) type.getMethod("setLeftIcon", Icon::class.java).invoke(bean, ownIcon ?: sbn.notification.smallIcon)
+                if (text != null) type.getMethod("setLeftContent", CharSequence::class.java).invoke(bean, text)
+                HookDiagnostics.applied("OriginIslandLiveUpdatesHook", "left text ${sbn.tag}")
+            }
+        })
+    }
+
     private fun hookFlashlightContent(classLoader: ClassLoader) {
         val contentType = HookDiagnostics.findClass(CAPSULE_CONTENT_CLASS, false, classLoader)
         synchronized(hookedFlashlightContentClasses) {
@@ -511,10 +545,12 @@ class OriginIslandLiveUpdatesHook {
         if (!noticesRegistered.compareAndSet(false, true)) return
         val handler = Handler(Looper.getMainLooper())
         val hides = HashMap<String, Runnable>()
-        fun card(tag: String, id: Int, icon: Int, title: String, text: String, short: String) {
+        val stages = HashMap<String, Runnable>()
+        fun card(tag: String, id: Int, icon: Int, title: String, text: String, short: String, left: String? = null,
+                 leftIcon: Icon? = null, hideMs: Long = NOTICE_CARD_MS) {
             val loader = noticeLoader ?: return
             runCatching {
-                val sbn = noticeNotification(tag, id, icon, title, text, short)
+                val sbn = noticeNotification(tag, id, icon, title, text, short, left, leftIcon)
                 hides.remove(tag)?.let(handler::removeCallbacks)
                 sendToNativeIsland(loader, sbn, true)
                 val hide = Runnable {
@@ -522,7 +558,7 @@ class OriginIslandLiveUpdatesHook {
                     hides.remove(tag)
                 }
                 hides[tag] = hide
-                handler.postDelayed(hide, NOTICE_CARD_MS)
+                handler.postDelayed(hide, hideMs)
                 HookDiagnostics.applied("OriginIslandLiveUpdatesHook", "$tag card")
             }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "$tag card", it) }
         }
@@ -534,8 +570,21 @@ class OriginIslandLiveUpdatesHook {
                 val who = names.joinToString(", ")
                 val text = if (names.size == 1) "$who обнаружило создание скриншота" else "$who обнаружили создание скриншота"
                 when (SystemNotices.mode(application.contentResolver, SystemNotices.SETTING_SCREENSHOT)) {
-                    SystemNotices.ISLAND -> card(SCREENSHOT_TAG, SCREENSHOT_NOTIFICATION_ID, R.drawable.ic_screenshot_island, "Скриншот обнаружен", text,
-                        if (names.size == 1) names[0] else "${names.size} прил.")
+                    SystemNotices.ISLAND -> {
+                        // Two beats, like the iPhone: "Скриншот · обнаружен" around the camera,
+                        // then the (first) app's icon and who saw it.
+                        stages.remove(SCREENSHOT_TAG)?.let(handler::removeCallbacks)
+                        val appIcon = appIcon(application, apps[0])
+                        card(SCREENSHOT_TAG, SCREENSHOT_NOTIFICATION_ID, R.drawable.ic_screenshot_island, "Скриншот обнаружен", text,
+                            "обнаружен", left = "Скриншот", hideMs = SCREENSHOT_STAGE_MS + NOTICE_CARD_MS)
+                        val who = Runnable {
+                            stages.remove(SCREENSHOT_TAG)
+                            card(SCREENSHOT_TAG, SCREENSHOT_NOTIFICATION_ID, R.drawable.ic_screenshot_island, "Скриншот обнаружен", text,
+                                if (names.size == 1) names[0] else "${names.size} прил.", leftIcon = appIcon)
+                        }
+                        stages[SCREENSHOT_TAG] = who
+                        handler.postDelayed(who, SCREENSHOT_STAGE_MS)
+                    }
                     SystemNotices.AOSP -> postPlainNotice(application, SCREENSHOT_NOTIFICATION_ID, R.drawable.ic_screenshot_island, "Скриншот обнаружен", text)
                 }
             }
@@ -565,7 +614,8 @@ class OriginIslandLiveUpdatesHook {
     }
 
     /** A short-lived island card: the rune on the left, [short] on the right, [title] and [text] expanded. */
-    private fun noticeNotification(tag: String, id: Int, iconRes: Int, title: String, text: String, short: String): StatusBarNotification {
+    private fun noticeNotification(tag: String, id: Int, iconRes: Int, title: String, text: String, short: String,
+                                   left: String? = null, leftIcon: Icon? = null): StatusBarNotification {
         val application = currentApplication() ?: error("Application is unavailable")
         val packageName = "com.android.systemui"
         val packageInfo = application.packageManager.getApplicationInfo(packageName, 0)
@@ -587,11 +637,24 @@ class OriginIslandLiveUpdatesHook {
         notification.extras.putInt("progress_style_business_type", 1)
         notification.extras.putString("island.superx.landingInfo", packageName)
         notification.extras.putParcelable("island.superx.leftInfo.icon", icon)
+        if (left != null) notification.extras.putCharSequence(LEFT_TEXT, left)
+        if (leftIcon != null) notification.extras.putParcelable(LEFT_ICON, leftIcon)
+        else if (left != null) notification.extras.putBoolean(LEFT_NO_ICON, true)
         return StatusBarNotification(
             packageName, packageName, id, tag, packageInfo.uid, 0, 0, notification,
             android.os.UserHandle.getUserHandleForUid(packageInfo.uid), System.currentTimeMillis()
         )
     }
+
+    /** [pkg]'s launcher icon as a bitmap, sized for the island. */
+    private fun appIcon(context: Context, pkg: String): Icon? = runCatching {
+        val drawable = context.packageManager.getApplicationIcon(pkg)
+        val size = (context.resources.displayMetrics.density * APP_ICON_DP).toInt().coerceAtLeast(1)
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(android.graphics.Canvas(bitmap))
+        Icon.createWithBitmap(bitmap)
+    }.onFailure { HookDiagnostics.event("OriginIslandLiveUpdatesHook", "CALLBACK_ERROR", "app icon $pkg", it) }.getOrNull()
 
     /** The Android way: an ordinary heads-up notification from SystemUI. */
     private fun postPlainNotice(context: Context, id: Int, iconRes: Int, title: String, text: String) {
@@ -615,6 +678,9 @@ class OriginIslandLiveUpdatesHook {
         device.javaClass.getMethod("getBatteryLevel").invoke(device) as Int
     }.getOrDefault(-1)
 
+    /** "Galaxy Watch7 (78GN)" -> "Galaxy Watch7": the pairing code does not fit the island. */
+    private fun shortDeviceName(name: String) = name.replace(Regex("""\s*\([0-9A-Z]{4}\)$"""), "").ifEmpty { name }
+
     private fun bluetoothNotification(name: String, level: Int): StatusBarNotification {
         val application = currentApplication() ?: error("Application is unavailable")
         val packageName = "com.android.systemui"
@@ -633,22 +699,21 @@ class OriginIslandLiveUpdatesHook {
         val notification = Notification.Builder(application, BLUETOOTH_TAG)
             .setSmallIcon(icon)
             .setContentIntent(open)
-            .setContentTitle(name)
+            .setContentTitle(shortDeviceName(name))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setStyle(style)
             .setShowWhen(false)
-            .apply { if (known) setShortCriticalText("$level %") }
+            .setShortCriticalText(shortDeviceName(name))
             .build()
         notification.extras.putString(Notification.EXTRA_TEMPLATE, "android.app.Notification\$ProgressStyle")
         notification.extras.putInt("progress_style_business_type", 1)
         notification.extras.putString("island.superx.landingInfo", packageName)
         notification.extras.putParcelable("island.superx.leftInfo.icon", icon)
-        // The collapsed island's right side is the short critical text, else the title (vivo's
-        // ProgressStyleHandler; leftInfo.content is read on overseas firmware only): the battery,
-        // like the iPhone's AirPods pop-up, or the name of a device that reports none.
-        notification.extras.putCharSequence("island.superx.leftInfo.content", if (known) "$level %" else name)
+        // Collapsed island: the Bluetooth rune and the battery on the left ([hookLeftText]), the
+        // device name on the right (the short critical text).
+        if (known) notification.extras.putCharSequence(LEFT_TEXT, "$level %")
         return StatusBarNotification(
             packageName, packageName, BLUETOOTH_NOTIFICATION_ID, BLUETOOTH_TAG, packageInfo.uid, 0, 0, notification,
             android.os.UserHandle.getUserHandleForUid(packageInfo.uid), System.currentTimeMillis()
@@ -1181,6 +1246,13 @@ class OriginIslandLiveUpdatesHook {
         private const val BLUETOOTH_NOTIFICATION_ID = 0x4f42
         private const val BLUETOOTH_TAG = "zeroxware_bluetooth"
         private const val SCREENSHOT_TAG = "zeroxware_screenshot"
+        private const val SCREENSHOT_STAGE_MS = 1_500L
+        private const val PROGRESS_HANDLER_CLASS = "com.vivo.systemuiplugin.superx.notification.stylehandler.ProgressStyleHandler"
+        /** Extras of the module's own cards: text for the left of the collapsed island. */
+        private const val LEFT_TEXT = "zeroxware.island.leftText"
+        private const val LEFT_NO_ICON = "zeroxware.island.leftNoIcon"
+        private const val LEFT_ICON = "zeroxware.island.leftIcon"
+        private const val APP_ICON_DP = 48f
         private const val CLIPBOARD_TAG = "zeroxware_clipboard"
         private const val SCREENSHOT_NOTIFICATION_ID = 0x4f53
         private const val CLIPBOARD_NOTIFICATION_ID = 0x4f43
@@ -1205,6 +1277,7 @@ class OriginIslandLiveUpdatesHook {
         private val hookedRowClasses = Collections.synchronizedMap(WeakHashMap<Class<*>, Boolean>())
         private val hookedIslandProxyClasses = Collections.synchronizedMap(WeakHashMap<Class<*>, Boolean>())
         private val hookedFlashlightContentClasses = Collections.synchronizedMap(WeakHashMap<Class<*>, Boolean>())
+        private val hookedLeftTextClasses = Collections.synchronizedMap(WeakHashMap<Class<*>, Boolean>())
         private val hookedLockBeanClasses = Collections.synchronizedMap(WeakHashMap<Class<*>, Boolean>())
         private val flashlightCallbacks = Collections.synchronizedMap(WeakHashMap<ClassLoader, CameraManager.TorchCallback>())
         private val flashlightOffReceiverRegistered = AtomicBoolean(false)
