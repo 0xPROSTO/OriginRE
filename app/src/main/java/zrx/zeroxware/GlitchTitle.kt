@@ -6,8 +6,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -34,8 +34,14 @@ private val GlitchViolet = Color(0xFF6554FF)
 
 /** One loop of the logo animation, as `zrx-animation` on forum.zeroxware.cc. */
 private const val CYCLE_MS = 2000
-/** One keyframe unit in em: 4 px on the 150 px logo. */
-private const val UNIT = 4f / 150f
+/** One keyframe unit in em: 6 px on a 150 px logo, half again the forum's 4 px so it reads on a phone. */
+private const val UNIT = 6f / 150f
+/** The word's width in em in Montserrat Black with the letter spacing and the shadows around it. */
+private const val WORD_EM = 7.7f
+/** Largest size in the expanded app bar; smaller screens get what fits their width. */
+private val EXPANDED_MAX = 46.sp
+/** Above this the app bar is expanded (headline style), below it is the collapsed title. */
+private val EXPANDED_FROM = 24.sp
 
 /**
  * Where the pink copy sits at each keyframe, in [UNIT]s (x right, y down); the violet one is
@@ -65,17 +71,27 @@ internal fun GlitchTitle(text: String, modifier: Modifier = Modifier) {
         runCatching { FontFamily(Font(GLITCH_FONT, assets, FontWeight.Black)) }.getOrDefault(FontFamily.Default)
     }
     val base = LocalTextStyle.current
-    val style = base.copy(fontFamily = family, fontWeight = FontWeight.Black, letterSpacing = 0.015.em)
-    val size = with(LocalDensity.current) { (if (base.fontSize.isSpecified) base.fontSize else 28.sp).toPx() }
     val phase = rememberInfiniteTransition("glitch").animateFloat(
         0f, 1f, infiniteRepeatable(tween(CYCLE_MS, easing = LinearEasing)), "phase"
     )
     val caps = text.uppercase()
-    // Like CSS text-shadow: the first shadow (pink) is painted over the second (violet).
-    Box(modifier.clearAndSetSemantics { contentDescription = text; heading() }) {
-        Layer(caps, style, GlitchViolet, phase, size, -1f)
-        Layer(caps, style, GlitchPink, phase, size, 1f)
-        Layer(caps, style, MaterialTheme.colorScheme.onSurface, phase, size, 0f)
+    BoxWithConstraints(modifier.clearAndSetSemantics { contentDescription = text; heading() }) {
+        val density = LocalDensity.current
+        val own = if (base.fontSize.isSpecified) base.fontSize else 28.sp
+        val fontSize = if (own < EXPANDED_FROM) own else with(density) {
+            val fit = if (constraints.hasBoundedWidth) (constraints.maxWidth / WORD_EM).toSp() else EXPANDED_MAX
+            if (fit < EXPANDED_MAX) fit else EXPANDED_MAX
+        }
+        val style = base.copy(fontFamily = family, fontWeight = FontWeight.Black, fontSize = fontSize,
+            lineHeight = fontSize * 1.15f, letterSpacing = 0.015.em)
+        val size = with(density) { fontSize.toPx() }
+        // Like CSS text-shadow: the first shadow (pink) is painted over the second (violet).
+        Box {
+            Layer(caps, style, GlitchViolet, phase, size, -1f)
+            Layer(caps, style, GlitchPink, phase, size, 1f)
+            // The letters stay white in both themes, as in the logo.
+            Layer(caps, style, Color.White, phase, size, 0f)
+        }
     }
 }
 

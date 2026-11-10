@@ -142,6 +142,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
@@ -329,6 +330,9 @@ private fun Page(
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     titleContent: (@Composable () -> Unit)? = null,
+    titleCentered: Boolean = false,
+    /** Extra height of the expanded app bar, for a title bigger than the headline style. */
+    expandedExtra: Dp = 0.dp,
     content: LazyListScope.() -> Unit
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -342,6 +346,9 @@ private fun Page(
                 navigationIcon = {
                     if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, t("Назад", "Back")) }
                 },
+                titleHorizontalAlignment = if (titleCentered) Alignment.CenterHorizontally else Alignment.Start,
+                expandedHeight = (if (subtitle != null) TopAppBarDefaults.LargeFlexibleAppBarWithSubtitleExpandedHeight
+                    else TopAppBarDefaults.LargeFlexibleAppBarWithoutSubtitleExpandedHeight) + expandedExtra,
                 scrollBehavior = scroll,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer)
             )
@@ -377,7 +384,8 @@ private fun HomeScreen(state: UiState, model: MainViewModel, open: (String) -> U
         listOf(cat.title.ru, cat.title.en, cat.summary.ru, cat.summary.en).any { q in it.lowercase() } ||
             cat.options.any { q in it.title.ru.lowercase() || q in it.title.en.lowercase() }
     }
-    Page("ZeroXWare", "v${BuildConfig.VERSION_NAME} · vivo X300 · OriginOS 7", titleContent = { GlitchTitle("ZeroXWare") }) {
+    Page("ZeroXWare", "v${BuildConfig.VERSION_NAME} · vivo X300 · OriginOS 7", titleContent = { GlitchTitle("ZeroXWare") },
+        titleCentered = true, expandedExtra = 24.dp) {
         item { Hero(enabled, total) }
         item { Spacer(Modifier.height(8.dp)) }
         item { StatusRow(state, model) }
