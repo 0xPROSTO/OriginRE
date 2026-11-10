@@ -34,8 +34,8 @@ private val GlitchViolet = Color(0xFF6554FF)
 
 /** One loop of the logo animation, as `zrx-animation` on forum.zeroxware.cc. */
 private const val CYCLE_MS = 2000
-/** One keyframe unit in em: 6 px on a 150 px logo, half again the forum's 4 px so it reads on a phone. */
-private const val UNIT = 6f / 150f
+/** One keyframe unit in em: 4.8 px on a 150 px logo, 1.2 times the forum's 4 px so it reads on a phone. */
+private const val UNIT = 4.8f / 150f
 /** The word's width in em in Montserrat Black with the letter spacing and the shadows around it. */
 private const val WORD_EM = 7.7f
 /** Largest size in the expanded app bar; smaller screens get what fits their width. */
