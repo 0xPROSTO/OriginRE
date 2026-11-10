@@ -150,6 +150,7 @@ internal object LockIslandHook {
         }
         application.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             null, main, Context.RECEIVER_NOT_EXPORTED)
+        IslandOffset.observe(application) { relayout() }
         HookDiagnostics.event("LockIslandHook", "REGISTERED", "lock island enabled=$enabled")
         return enabled
     }
@@ -277,6 +278,7 @@ internal object LockIslandHook {
                 val field = WindowManager.LayoutParams::class.java.getDeclaredField("privateFlags")
                 field.setInt(params, field.getInt(params) or 0x10 or 0x40)
             }
+            IslandOffset.place(params, IslandOffset.current())
             island.visibility = View.GONE
             manager.addView(island, params)
             view = island
@@ -284,6 +286,15 @@ internal object LockIslandHook {
             setWindowShown(true)
             island
         }.onFailure { HookDiagnostics.event("LockIslandHook", "CALLBACK_ERROR", "lock island window", it) }.getOrNull()
+    }
+
+    /** The island offset setting changed: move the window with vivo's island. */
+    private fun relayout() {
+        val island = view ?: return
+        val params = island.layoutParams as? WindowManager.LayoutParams ?: return
+        if (!IslandOffset.place(params, IslandOffset.current())) return
+        runCatching { app?.getSystemService(WindowManager::class.java)?.updateViewLayout(island, params) }
+            .onFailure { HookDiagnostics.event("LockIslandHook", "CALLBACK_ERROR", "lock island offset", it) }
     }
 
     private fun setWindowShown(shown: Boolean) {

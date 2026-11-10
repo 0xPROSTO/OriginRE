@@ -328,6 +328,7 @@ private fun Page(
     title: String,
     subtitle: String? = null,
     onBack: (() -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -336,7 +337,7 @@ private fun Page(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = { titleContent?.invoke() ?: Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 subtitle = subtitle?.let { { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
                 navigationIcon = {
                     if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, t("Назад", "Back")) }
@@ -376,7 +377,7 @@ private fun HomeScreen(state: UiState, model: MainViewModel, open: (String) -> U
         listOf(cat.title.ru, cat.title.en, cat.summary.ru, cat.summary.en).any { q in it.lowercase() } ||
             cat.options.any { q in it.title.ru.lowercase() || q in it.title.en.lowercase() }
     }
-    Page("ZeroXWare", "v${BuildConfig.VERSION_NAME} · vivo X300 · OriginOS 7") {
+    Page("ZeroXWare", "v${BuildConfig.VERSION_NAME} · vivo X300 · OriginOS 7", titleContent = { GlitchTitle("ZeroXWare") }) {
         item { Hero(enabled, total) }
         item { Spacer(Modifier.height(8.dp)) }
         item { StatusRow(state, model) }

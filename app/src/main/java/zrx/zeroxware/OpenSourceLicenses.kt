@@ -30,8 +30,8 @@ private val LICENSE_FILES = listOf("NOTICE.txt", "Apache-2.0.txt", "OFL-1.1-Goog
 internal fun LicensesFooter() {
     var open by rememberSaveable { mutableStateOf(false) }
     Text(
-        t("Использует открытый код: libxposed, AndroidX, miuix, Backdrop, Material Icons и шрифт Google Sans Flex. Лицензии",
-            "Uses open-source code: libxposed, AndroidX, miuix, Backdrop, Material Icons and the Google Sans Flex font. Licenses"),
+        t("Использует открытый код: libxposed, AndroidX, miuix, Backdrop, Material Icons и шрифты Google Sans Flex и Montserrat. Лицензии",
+            "Uses open-source code: libxposed, AndroidX, miuix, Backdrop, Material Icons and the Google Sans Flex and Montserrat fonts. Licenses"),
         Modifier.fillMaxWidth().clickable { open = true }.padding(start = 8.dp, end = 8.dp, top = 8.dp),
         style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
         color = MaterialTheme.colorScheme.onSurfaceVariant,

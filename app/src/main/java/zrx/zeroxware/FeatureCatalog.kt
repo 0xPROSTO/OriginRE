@@ -230,6 +230,11 @@ object FeatureCatalog {
                     BlockOption("progress_exclusions", visible = { it.on(Island.SETTING_ANY_PROGRESS) }),
                     SwitchOption(Island.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость фонарика в раскрытом островке", "Flashlight brightness in the expanded island"), restart = Restart.SYSTEMUI)
                 )),
+                Group(Txt("Положение", "Position"), listOf(
+                    SliderOption(IslandOffset.SETTING, Txt("Сдвиг по высоте", "Vertical shift"), 0, IslandOffset.MIN_PX..IslandOffset.MAX_PX, " px",
+                        ends = Txt("Выше", "Higher") to Txt("Ниже", "Lower"))
+                ), Txt("Двигает островок вверх или вниз от камеры по пикселям вместе с раскрытыми карточками и замком на экране блокировки. Нажмите на значение, чтобы ввести точное число, удержите — чтобы вернуть 0. Применяется сразу; в альбомной ориентации островок остаётся на месте.",
+                    "Moves the island up or down from the camera by pixels, together with expanded cards and the lock screen lock. Tap the value to type an exact number, hold it to reset to 0. Applies live; in landscape the island stays put.")),
                 Group(Txt("Экран блокировки", "Lock screen"), listOf(
                     SwitchOption(LockIslandHook.SETTING, Txt("Замок в островке", "Lock in the island"), Txt("Как на iPhone: пока телефон заблокирован, островок вокруг камеры показывает замок, а при сканировании лица — кольцо Face ID (при неудаче замок покачивается); при разблокировке замок открывается и островок уходит в камеру. Значок лица vivo и его подсказки над часами скрываются", "Like the iPhone: while the phone is locked, the island around the camera shows a lock, and a Face ID ring while the face is scanned (the lock shakes when it fails); on unlock the lock opens and the island shrinks into the camera. vivo's face icon and its tips above the clock are hidden"))
                 )),

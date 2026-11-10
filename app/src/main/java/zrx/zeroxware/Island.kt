@@ -55,6 +55,7 @@ object Island {
             return
         }
         attach(loader)
+        runCatching { IslandOffset.install(loader) }.onFailure { HookDiagnostics.event(TAG, "HOOK_ERROR", "offset", it) }
         // The plugin comes with its own class loader, created after SystemUI starts.
         if (watching.compareAndSet(false, true)) for (name in listOf(LISTENER, POLICY, CAPSULE)) {
             ClassWatcher.watch(name, null) { type -> type.classLoader?.let(::attach) }
