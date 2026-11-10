@@ -25,10 +25,11 @@ internal class DentOverlay(context: Context) : View(context) {
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.4f * dp }
     private val outline = Path()
     private val springs = Array(EdgeKeys.KEY_COUNT) { Spring() }
-    /** Key positions along the long edge, 0..1 from the top in the natural orientation. */
+    /** Key positions along the long edge, in pixels from the top in the natural orientation. */
     private val along = FloatArray(EdgeKeys.KEY_COUNT)
+    /** Which keys sit on the left edge. */
+    private val onLeft = BooleanArray(EdgeKeys.KEY_COUNT)
     private var depthDp = EdgeKeys.DEFAULT_DEPTH
-    private var leftEdge = false
     private var lastFrame = 0L
     private var animating = false
     private val frame = Choreographer.FrameCallback(::step)
@@ -69,13 +70,13 @@ internal class DentOverlay(context: Context) : View(context) {
 
     fun reload() {
         val resolver = context.contentResolver
-        fun percent(key: String, fallback: Float) =
-            runCatching { Settings.Global.getString(resolver, key)?.toFloatOrNull() }.getOrNull() ?: fallback
-        depthDp = percent(EdgeKeys.SETTING_DEPTH, EdgeKeys.DEFAULT_DEPTH).coerceIn(2f, 30f)
-        along[EdgeKeys.KEY_VOLUME_UP] = percent(EdgeKeys.SETTING_VOLUME_UP_Y, EdgeKeys.DEFAULT_VOLUME_UP_Y).coerceIn(0f, 100f) / 100f
-        along[EdgeKeys.KEY_VOLUME_DOWN] = percent(EdgeKeys.SETTING_VOLUME_DOWN_Y, EdgeKeys.DEFAULT_VOLUME_DOWN_Y).coerceIn(0f, 100f) / 100f
-        along[EdgeKeys.KEY_POWER] = percent(EdgeKeys.SETTING_POWER_Y, EdgeKeys.DEFAULT_POWER_Y).coerceIn(0f, 100f) / 100f
-        leftEdge = Settings.Global.getInt(resolver, EdgeKeys.SETTING_LEFT_SIDE, 0) == 1
+        depthDp = (runCatching { Settings.Global.getString(resolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() }.getOrNull()
+            ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(2f, 30f)
+        val long = EdgeKeys.longSide(context)
+        for (spot in EdgeKeys.SPOTS) {
+            along[spot.index] = EdgeKeys.positionPx(resolver, spot, long)
+            onLeft[spot.index] = EdgeKeys.onLeft(resolver, spot)
+        }
         invalidate()
     }
 
@@ -149,12 +150,14 @@ internal class DentOverlay(context: Context) : View(context) {
             val v = springs[index].position
             if (v <= 0.01f) continue
             val unit = v.coerceIn(0f, 1f)
-            val half = (if (index == EdgeKeys.KEY_POWER) 24f else 20f) * dp * (0.85f + 0.15f * v.coerceAtMost(1.2f))
-            traceDent(along[index] * longSide, half, depthDp * dp * v, (6f + 4f * unit) * dp, longSide)
+            val half = EdgeKeys.SPOTS[index].halfDp * dp * (0.85f + 0.15f * v.coerceAtMost(1.2f))
+            traceDent(along[index], half, depthDp * dp * v, (6f + 4f * unit) * dp, longSide)
             canvas.save()
-            toNaturalEdge(canvas, rotation, shortSide)
+            toNaturalEdge(canvas, rotation, shortSide, onLeft[index])
+            // While calibrating the screen behind is black too: a grey dent with a bright rim shows the key's length.
+            fill.color = if (holding) CALIBRATION_FILL else Color.BLACK
             canvas.drawPath(outline, fill)
-            edge.alpha = (90f * unit).toInt()
+            edge.alpha = ((if (holding) 230f else 90f) * unit).toInt()
             canvas.drawPath(outline, edge)
             canvas.restore()
         }
@@ -183,8 +186,8 @@ internal class DentOverlay(context: Context) : View(context) {
         outline.close()
     }
 
-    /** Turns the canvas so edge space lands on the key edge (right, or left when set) in any rotation. */
-    private fun toNaturalEdge(canvas: Canvas, rotation: Int, naturalWidth: Float) {
+    /** Turns the canvas so edge space lands on the key's edge (right, or [left]) in any rotation. */
+    private fun toNaturalEdge(canvas: Canvas, rotation: Int, naturalWidth: Float, left: Boolean) {
         val w = width.toFloat()
         val h = height.toFloat()
         when (rotation) {
@@ -192,11 +195,12 @@ internal class DentOverlay(context: Context) : View(context) {
             Surface.ROTATION_180 -> { canvas.translate(w, h); canvas.rotate(180f) }
             Surface.ROTATION_270 -> { canvas.translate(w, 0f); canvas.rotate(90f) }
         }
-        if (!leftEdge) { canvas.translate(naturalWidth, 0f); canvas.scale(-1f, 1f) }
+        if (!left) { canvas.translate(naturalWidth, 0f); canvas.scale(-1f, 1f) }
     }
 
     private companion object {
         const val MIN_PRESS_MS = 110L
+        const val CALIBRATION_FILL = 0xFF4A4A4E.toInt()
         const val KICK = 4f
         const val SUBSTEPS = 4
         const val SAMPLES = 48

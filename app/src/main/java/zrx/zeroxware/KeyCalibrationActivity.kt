@@ -8,14 +8,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,48 +39,41 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
  * Lines the Pop Out dents up with the physical keys. While it is open SystemUI keeps every dent
- * out ([EdgeKeys.SETTING_EDIT]), so moving a marker moves the real dent. Positions are
- * percentages of the display height. Leaving any way other than Save puts the old ones back.
+ * out ([EdgeKeys.SETTING_EDIT]), so moving a marker moves the real dent. Positions are display
+ * pixels from the top; dragging a marker across the screen moves its key to the other edge.
+ * Leaving any way other than Done puts the old placement back.
  */
 class KeyCalibrationActivity : ComponentActivity() {
-    private class Key(val setting: String, val fallback: Float, val ru: String, val en: String)
-
-    private val keys = listOf(
-        Key(EdgeKeys.SETTING_VOLUME_UP_Y, EdgeKeys.DEFAULT_VOLUME_UP_Y, "Громкость +", "Volume +"),
-        Key(EdgeKeys.SETTING_VOLUME_DOWN_Y, EdgeKeys.DEFAULT_VOLUME_DOWN_Y, "Громкость −", "Volume −"),
-        Key(EdgeKeys.SETTING_POWER_Y, EdgeKeys.DEFAULT_POWER_Y, "Питание", "Power"),
-    )
+    private val spots = EdgeKeys.SPOTS
     private val writer by lazy { GlobalWriter(contentResolver, packageName) }
-    private lateinit var before: List<Float>
+    private lateinit var before: List<Placement>
     private var finished = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         fullScreen()
-        before = keys.map { Settings.Global.getString(contentResolver, it.setting)?.toFloatOrNull() ?: it.fallback }
+        val longSide = EdgeKeys.longSide(this)
+        before = spots.map { Placement(EdgeKeys.positionPx(contentResolver, it, longSide), EdgeKeys.onLeft(contentResolver, it)) }
         writer.start(EdgeKeys.SETTING_EDIT, "1")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = leave(keep = false)
         })
         AppLanguage.init(this)
-        val leftEdge = Settings.Global.getInt(contentResolver, EdgeKeys.SETTING_LEFT_SIDE, 0) == 1
-        val heightPx = windowManager.currentWindowMetrics.bounds.height().toFloat()
         setContent {
             ZrxTheme(zrxMonet(dynamicDarkColorScheme(this), dark = true), zrxType(assets)) {
                 Calibration(
-                    labels = keys.map { t(it.ru, it.en) },
+                    spots = spots,
                     start = before,
-                    displayHeight = heightPx,
-                    leftEdge = leftEdge,
-                    onChange = { i, percent -> writer.put(keys[i].setting, text(percent)) },
-                    defaults = { keys.map { it.fallback }.onEachIndexed { i, v -> writer.put(keys[i].setting, text(v)) } },
+                    displayHeight = longSide,
+                    depth = (Settings.Global.getString(contentResolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(2f, 30f),
+                    onMove = { i, px -> writer.put(spots[i].position, text(px)) },
+                    onSide = { i, left -> writer.put(spots[i].leftSide, flag(left)) },
                     onDone = { keep -> leave(keep) },
                 )
             }
@@ -93,13 +89,17 @@ class KeyCalibrationActivity : ComponentActivity() {
     private fun leave(keep: Boolean) {
         if (finished) return
         finished = true
-        val restore = if (keep) emptyList() else keys.mapIndexed { i, key -> key.setting to text(before[i]) }
+        val restore = if (keep) emptyList() else spots.flatMapIndexed { i, spot ->
+            listOf(spot.position to text(before[i].px), spot.leftSide to flag(before[i].left))
+        }
         writer.finish(restore + (EdgeKeys.SETTING_EDIT to "0"))
         setResult(RESULT_OK)
         finish()
     }
 
-    private fun text(percent: Float) = String.format(Locale.US, "%.1f", percent)
+    private fun text(px: Float) = px.roundToInt().toString()
+
+    private fun flag(left: Boolean) = if (left) "1" else "0"
 
     private fun fullScreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -149,70 +149,135 @@ private class GlobalWriter(private val resolver: ContentResolver, private val pa
     }
 }
 
+/** Where one key's dent sits: [px] from the top of the display, on the left edge or the right. */
+private data class Placement(val px: Float, val left: Boolean)
+
 @Composable
 private fun Calibration(
-    labels: List<String>,
-    start: List<Float>,
+    spots: List<EdgeKeys.Spot>,
+    start: List<Placement>,
     displayHeight: Float,
-    leftEdge: Boolean,
-    onChange: (Int, Float) -> Unit,
-    defaults: () -> List<Float>,
+    depth: Float,
+    onMove: (Int, Float) -> Unit,
+    onSide: (Int, Boolean) -> Unit,
     onDone: (Boolean) -> Unit,
 ) {
     val c = zrx
-    val percents = remember { start.map { mutableFloatStateOf(it) } }
+    val positions = remember { start.map { mutableFloatStateOf(it.px) } }
+    val sides = remember { start.map { mutableStateOf(it.left) } }
     val held = remember { mutableIntStateOf(-1) }
-    val markerHeight = 48.dp
-    val markerPx = with(LocalDensity.current) { markerHeight.toPx() }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
         // The activity is full screen, so its height is the display's; scale anyway in case it is not.
         val toLocal = constraints.maxHeight / displayHeight
+        val screenWidth = constraints.maxWidth.toFloat()
         Column(Modifier.align(Alignment.Center).padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Headline(t("Кнопки на краю", "Edge keys"), size = 28)
             Body(
-                t("Ведите каждую метку вдоль края, пока вмятина не окажется напротив своей кнопки.", "Slide each marker along the edge until its dent sits opposite its key."),
+                t("Ведите метку вдоль края, пока серая вмятина не встанет напротив своей кнопки: её длина — длина кнопки. Кнопка на другом крае — перетащите метку туда.",
+                    "Slide each marker along the edge until its grey dent sits opposite its key: the dent is as long as the key. A key on the other edge: drag its marker across."),
                 Modifier.padding(top = 8.dp), size = 14
             )
         }
-        percents.forEachIndexed { i, percent ->
-            val drag = rememberDraggableState { dy ->
-                val next = (percent.floatValue + dy / toLocal / displayHeight * 100f).coerceIn(0f, 100f)
-                percent.floatValue = next
-                onChange(i, next)
-            }
-            val active = held.intValue == i
-            val y = percent.floatValue / 100f * displayHeight * toLocal - markerPx / 2f
-            Row(
-                Modifier
-                    .align(if (leftEdge) Alignment.TopStart else Alignment.TopEnd)
-                    .offset { IntOffset(0, y.roundToInt()) }
-                    .height(markerHeight)
-                    .draggable(drag, Orientation.Vertical, onDragStarted = { held.intValue = i }, onDragStopped = { held.intValue = -1 }),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val tag: @Composable () -> Unit = {
-                    Box(
-                        Modifier
-                            .background(if (active) c.accent else c.raised, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Figure("${labels[i]} · ${String.format(Locale.US, "%.1f", percent.floatValue)}%", color = if (active) c.onAccent else c.text)
-                    }
-                }
-                val rule: @Composable () -> Unit = {
-                    Box(Modifier.width(56.dp).height(3.dp).background(if (active) c.accent else c.dim.copy(alpha = 0.6f)))
-                }
-                if (leftEdge) { rule(); tag() } else { tag(); rule() }
-            }
+        spots.forEachIndexed { i, spot ->
+            KeyMarker(
+                label = t(spot.ru, spot.en),
+                keyLength = (spot.halfDp * 2).dp,
+                depth = depth.dp,
+                px = positions[i].floatValue,
+                left = sides[i].value,
+                active = held.intValue == i,
+                toLocal = toLocal,
+                screenWidth = screenWidth,
+                onHold = { held.intValue = if (it) i else -1 },
+                onMove = { dy ->
+                    val next = (positions[i].floatValue + dy / toLocal).coerceIn(0f, displayHeight)
+                    positions[i].floatValue = next
+                    onMove(i, next)
+                },
+                onCross = {
+                    sides[i].value = !sides[i].value
+                    onSide(i, sides[i].value)
+                },
+            )
         }
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ZrxButton(t("Отмена", "Cancel"), { onDone(false) }, Modifier.weight(1f), primary = false)
-            ZrxButton(t("По умолчанию", "Defaults"), { defaults().forEachIndexed { i, v -> percents[i].floatValue = v } }, Modifier.weight(1f), primary = false)
+            ZrxButton(t("Сброс", "Reset"), {
+                spots.forEachIndexed { i, spot ->
+                    positions[i].floatValue = spot.defaultPx.toFloat()
+                    onMove(i, spot.defaultPx.toFloat())
+                    if (sides[i].value) { sides[i].value = false; onSide(i, false) }
+                }
+            }, Modifier.weight(1f), primary = false)
             ZrxButton(t("Готово", "Done"), { onDone(true) }, Modifier.weight(1f))
         }
+    }
+}
+
+/**
+ * One key's marker at its edge: a tag with the position in pixels and a line pointing at the
+ * middle of the dent, which SystemUI draws grey while calibrating so the key's length shows. It
+ * follows the finger; let go past the middle of the screen and the key moves to that edge.
+ */
+@Composable
+private fun BoxWithConstraintsScope.KeyMarker(
+    label: String,
+    keyLength: Dp,
+    depth: Dp,
+    px: Float,
+    left: Boolean,
+    active: Boolean,
+    toLocal: Float,
+    screenWidth: Float,
+    onHold: (Boolean) -> Unit,
+    onMove: (Float) -> Unit,
+    onCross: () -> Unit,
+) {
+    val c = zrx
+    val sideways = remember { mutableFloatStateOf(0f) }
+    val markerHeight = maxOf(keyLength + 16.dp, 48.dp)
+    val markerPx = with(LocalDensity.current) { markerHeight.toPx() }
+    val y = px * toLocal - markerPx / 2f
+    val tint = if (active) c.accent else c.dim.copy(alpha = 0.7f)
+    Row(
+        Modifier
+            .align(if (left) Alignment.TopStart else Alignment.TopEnd)
+            .offset { IntOffset(sideways.floatValue.roundToInt(), y.roundToInt()) }
+            .height(markerHeight)
+            .pointerInput(left) {
+                detectDragGestures(
+                    onDragStart = { onHold(true) },
+                    onDragEnd = {
+                        // Past the middle, towards the other edge: the key lives there now.
+                        val towardsOther = if (left) sideways.floatValue else -sideways.floatValue
+                        sideways.floatValue = 0f
+                        onHold(false)
+                        if (towardsOther > screenWidth / 2f) onCross()
+                    },
+                    onDragCancel = { sideways.floatValue = 0f; onHold(false) },
+                ) { change, amount ->
+                    change.consume()
+                    sideways.floatValue += amount.x
+                    onMove(amount.y)
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The line stops just short of the dent, which reaches [depth] in from the edge.
+        val tick: @Composable () -> Unit = { Box(Modifier.width(18.dp).height(2.dp).background(tint)) }
+        val gap: @Composable () -> Unit = { Spacer(Modifier.width(depth + 4.dp)) }
+        val tag: @Composable () -> Unit = {
+            Box(
+                Modifier
+                    .background(if (active) c.accent else c.raised, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Figure("$label · ${px.roundToInt()} px", color = if (active) c.onAccent else c.text)
+            }
+        }
+        if (left) { gap(); tick(); tag() } else { tag(); tick(); gap() }
     }
 }

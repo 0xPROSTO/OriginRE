@@ -2,7 +2,6 @@ package zrx.zeroxware
 
 import android.app.Application
 import android.content.SharedPreferences
-import android.graphics.Color
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.edit
@@ -33,17 +32,12 @@ data class IconPackState(
     val fullConversion: Boolean = false,
     val autoRecolor: Boolean = true,
     val replaceIconBackground: Boolean = false,
-    // Palette look.
-    val paletteHue: Float = DEFAULT_HUE,
-    val paletteTone: Float = DEFAULT_TONE,
     // AOSP themed look; a null tint keeps the glyphs uncoloured.
     val aospTint: Int? = DEFAULT_TINT,
     val aospInverted: Boolean = false,
     val aospScale: Float = 1f,
 ) {
     companion object {
-        const val DEFAULT_HUE = 258f
-        const val DEFAULT_TONE = 0.62f
         const val DEFAULT_TINT = 0xFFA5C8E8.toInt()
     }
 }
@@ -113,8 +107,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 fullConversion = getBoolean(PREF_FULL, false),
                 autoRecolor = getBoolean(PREF_RECOLOR, true),
                 replaceIconBackground = getBoolean(PREF_BACKGROUND, false),
-                paletteHue = getFloat(PREF_HUE, IconPackState.DEFAULT_HUE),
-                paletteTone = getFloat(PREF_TONE, IconPackState.DEFAULT_TONE),
                 aospTint = getInt(PREF_TINT, IconPackState.DEFAULT_TINT).takeIf { getBoolean(PREF_TINTED, true) },
                 aospInverted = getBoolean(PREF_INVERTED, false),
                 aospScale = getFloat(PREF_AOSP_SCALE, 1f),
@@ -347,8 +339,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSystem() = icons { it.copy(source = IconSource.SYSTEM, selected = null, coverage = null, loading = false) }
 
-    fun selectPalette() = switchLook(IconSource.PALETTE)
-
     fun selectAospThemed() = switchLook(IconSource.AOSP_THEMED)
 
     private fun switchLook(source: IconSource) {
@@ -371,8 +361,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         after()
     }
 
-    fun setPaletteHue(hue: Float) = iconOption(PREF_HUE, hue, { it.copy(paletteHue = hue) }, ::refreshPreview)
-    fun setPaletteTone(tone: Float) = iconOption(PREF_TONE, tone, { it.copy(paletteTone = tone) }, ::refreshPreview)
     fun setAospInverted(enabled: Boolean) = iconOption(PREF_INVERTED, enabled, { it.copy(aospInverted = enabled) }, ::refreshPreview)
     fun setAospScale(scale: Float) = iconOption(PREF_AOSP_SCALE, scale, { it.copy(aospScale = scale) }, ::refreshPreview)
     fun setAutoRecolor(enabled: Boolean) = iconOption(PREF_RECOLOR, enabled, { it.copy(autoRecolor = enabled) }, ::pushPackOptions)
@@ -400,15 +388,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The look as it was asked for; a preview counts only while the look is still the same. */
-    private fun IconPackState.look() = listOf(source, paletteHue, paletteTone, aospTint, aospInverted, aospScale)
+    private fun IconPackState.look() = listOf(source, aospTint, aospInverted, aospScale)
 
     private fun refreshPreview() {
         val asked = ui.value.icons
-        if (asked.source != IconSource.PALETTE && asked.source != IconSource.AOSP_THEMED) return
-        background({
-            if (asked.source == IconSource.PALETTE) converter.previewPalette(hueColor(asked.paletteHue), asked.paletteTone)
-            else converter.previewThemed(asked.aospTint, asked.aospInverted, asked.aospScale)
-        }) { coverage ->
+        if (asked.source != IconSource.AOSP_THEMED) return
+        background({ converter.previewThemed(asked.aospTint, asked.aospInverted, asked.aospScale) }) { coverage ->
             icons { if (it.look() == asked.look()) it.copy(coverage = coverage, loading = false) else it }
         }
     }
@@ -427,16 +412,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         IconSource.SYSTEM -> root.resetIcons()
         IconSource.PACK -> asked.selected?.let { root.applyIconPack(it.packageName, asked.autoRecolor, asked.replaceIconBackground) }
             ?: RootResult(false, t("Набор не выбран", "No icon pack selected"))
-        IconSource.PALETTE, IconSource.AOSP_THEMED -> runCatching {
-            val result = if (asked.source == IconSource.PALETTE) converter.buildPalette(hueColor(asked.paletteHue), asked.paletteTone, ::showProgress)
-            else converter.buildThemed(asked.aospTint, asked.aospInverted, asked.aospScale, ::showProgress)
-            root.apply(result, asked.aospTint.takeIf { asked.source == IconSource.AOSP_THEMED })
+        IconSource.AOSP_THEMED -> runCatching {
+            val result = converter.buildThemed(asked.aospTint, asked.aospInverted, asked.aospScale, ::showProgress)
+            root.apply(result, asked.aospTint)
         }.getOrElse { RootResult(false, t("Не удалось собрать значки", "Conversion failed")) }
     }
 
     private fun showProgress(done: Int, total: Int) = icons { it.copy(progress = if (total > 0) done.toFloat() / total else 0f) }
-
-    private fun hueColor(hue: Float): Int = Color.HSVToColor(floatArrayOf(hue, 0.92f, 1f))
 
     private companion object {
         const val SLIDER_SETTLE_MS = 250L
@@ -448,8 +430,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val PREF_FULL = "full_conversion"
         const val PREF_RECOLOR = "auto_recolor"
         const val PREF_BACKGROUND = "replace_icon_background"
-        const val PREF_HUE = "palette_hue"
-        const val PREF_TONE = "palette_tone"
         const val PREF_TINTED = "aosp_filter"
         const val PREF_TINT = "aosp_tint"
         const val PREF_INVERTED = "aosp_inverted"

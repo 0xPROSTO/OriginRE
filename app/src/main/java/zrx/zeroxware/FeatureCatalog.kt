@@ -277,12 +277,11 @@ object FeatureCatalog {
                     SwitchOption(EdgeKeys.SETTING_ENABLED, Txt("Выдвижные кнопки", "Pop Out buttons"), Txt("Край экрана вдавливается у нажатой кнопки питания или громкости", "The screen edge dents next to a pressed power or volume key")),
                     SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Ассистент на кнопке питания", "Assistant on power hold"), Txt("Удержание 0,5 с открывает Gemini вместо меню питания. Питание + громкость вверх по-прежнему открывают меню", "Hold for 0.5 s to open Gemini instead of the power menu. Power + volume up still opens the menu")),
                     SliderOption(EdgeKeys.SETTING_DEPTH, Txt("Глубина", "Depth"), EdgeKeys.DEFAULT_DEPTH.toInt(), 2..30, " dp", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
-                    SliderOption(EdgeKeys.SETTING_VOLUME_UP_Y, Txt("Громкость вверх", "Volume up"), EdgeKeys.DEFAULT_VOLUME_UP_Y.toInt(), 0..100, "%", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
-                    SliderOption(EdgeKeys.SETTING_VOLUME_DOWN_Y, Txt("Громкость вниз", "Volume down"), EdgeKeys.DEFAULT_VOLUME_DOWN_Y.toInt(), 0..100, "%", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
-                    SliderOption(EdgeKeys.SETTING_POWER_Y, Txt("Питание", "Power"), EdgeKeys.DEFAULT_POWER_Y.toInt(), 0..100, "%", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
-                    SwitchOption(EdgeKeys.SETTING_LEFT_SIDE, Txt("Кнопки слева", "Buttons on the left"), Txt("Зеркально к левому краю", "Mirror to the left edge"), visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SPOTS[0].position, Txt("Громкость вверх", "Volume up"), EdgeKeys.SPOTS[0].defaultPx, 0..EdgeKeys.MAX_POSITION_PX, " px", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SPOTS[1].position, Txt("Громкость вниз", "Volume down"), EdgeKeys.SPOTS[1].defaultPx, 0..EdgeKeys.MAX_POSITION_PX, " px", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SPOTS[2].position, Txt("Питание", "Power"), EdgeKeys.SPOTS[2].defaultPx, 0..EdgeKeys.MAX_POSITION_PX, " px", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
                     BlockOption("pop_out_editor", visible = { it.on(EdgeKeys.SETTING_ENABLED) })
-                ), Txt("Положение — процент высоты экрана сверху.", "Position is a percentage of the screen height from the top."))
+                ), Txt("Положение — пиксели от верха экрана. Перенести кнопку на левый край можно в «Настроить на экране»: перетащите её метку пальцем.", "Position is in pixels from the top of the screen. To move a key to the left edge, drag its marker across in Edit on screen."))
             )
         ),
         Category(

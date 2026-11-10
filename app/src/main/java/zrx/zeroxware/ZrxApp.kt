@@ -828,7 +828,6 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
     val context = LocalContext.current
     val sources = buildList {
         add(Triple(t("Системные", "System"), IconSource.SYSTEM, null as IconPack?))
-        add(Triple(t("Палитра", "Palette"), IconSource.PALETTE, null))
         add(Triple("AOSP", IconSource.AOSP_THEMED, null))
         icons.packs.forEach { add(Triple(it.label, IconSource.PACK, it)) }
     }
@@ -839,7 +838,6 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
                 ToggleButton(on, {
                     when (source) {
                         IconSource.SYSTEM -> model.selectSystem()
-                        IconSource.PALETTE -> model.selectPalette()
                         IconSource.AOSP_THEMED -> model.selectAospThemed()
                         IconSource.PACK -> pack?.let(model::select)
                     }
@@ -879,10 +877,6 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
             }
         }
         when (icons.source) {
-            IconSource.PALETTE -> {
-                inlineSlider(t("Оттенок", "Hue"), icons.paletteHue.toInt(), 0..360, "°") { model.setPaletteHue(it.toFloat()) }
-                inlineSlider(t("Глубина", "Shade"), (icons.paletteTone * 100).toInt(), 0..100, "%") { model.setPaletteTone(it / 100f) }
-            }
             IconSource.AOSP_THEMED -> {
                 TintItem(t("Цвет", "Colour"), icons.aospTint ?: 0, 0, 1) { model.setAospTint(it.takeIf { c -> c != 0 }) }
                 inlineSlider(t("Размер", "Size"), (icons.aospScale * 100).toInt(), 65..118, "%") { model.setAospScale(it / 100f) }

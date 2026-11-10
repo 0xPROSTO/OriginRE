@@ -107,11 +107,10 @@ internal class EdgeKeysController(private val context: Context) {
         main.removeCallbacks(editExpiry)
         if (calibrating) { main.postDelayed(editExpiry, EDIT_EXPIRY_MS); return }
         // Sliders in the app show where the dent now sits.
-        when (name) {
-            EdgeKeys.SETTING_VOLUME_UP_Y -> view.flash(KEY_VOLUME_UP)
-            EdgeKeys.SETTING_VOLUME_DOWN_Y -> view.flash(KEY_VOLUME_DOWN)
-            EdgeKeys.SETTING_POWER_Y -> view.flash(KEY_POWER)
-            EdgeKeys.SETTING_DEPTH, EdgeKeys.SETTING_LEFT_SIDE -> for (k in 0 until KEY_COUNT) view.flash(k)
+        val moved = EdgeKeys.SPOTS.firstOrNull { name == it.position || name == it.leftSide }
+        when {
+            moved != null -> view.flash(moved.index)
+            name == EdgeKeys.SETTING_DEPTH -> for (k in 0 until KEY_COUNT) view.flash(k)
         }
     }
 
@@ -222,8 +221,7 @@ internal class EdgeKeysController(private val context: Context) {
     private companion object {
         val OBSERVED = listOf(
             EdgeKeys.SETTING_ENABLED, EdgeKeys.SETTING_POWER_ASSISTANT, EdgeKeys.SETTING_EDIT, EdgeKeys.SETTING_DEPTH,
-            EdgeKeys.SETTING_VOLUME_UP_Y, EdgeKeys.SETTING_VOLUME_DOWN_Y, EdgeKeys.SETTING_POWER_Y, EdgeKeys.SETTING_LEFT_SIDE,
-        )
+        ) + EdgeKeys.PLACEMENT_SETTINGS
         /** Music, ring, voice call, alarm, notification. */
         val WATCHED_STREAMS = intArrayOf(3, 2, 0, 4, 5)
         /** Hidden WindowManager type: a system overlay that stays above secure windows. */
