@@ -12,8 +12,8 @@ android {
 
     defaultConfig {
         applicationId "zrx.zeroxware.originRE"
-        versionName "2.0.1"
-        versionCode 402
+        versionName "2.0.2"
+        versionCode 403
         minSdk 27
         targetSdk 36
         // vivo's OriginOS phones the module is made for are all 64-bit ARM.
