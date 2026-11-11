@@ -149,19 +149,6 @@ object FeatureCatalog {
                     SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка по краю стекла и свечение по времени суток", "The light edge of the glass and the time-of-day glow"), default = true),
                     SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Кромка поворачивается, когда наклоняешь телефон, как в iOS 26", "The light edge turns as you tilt the phone, as in iOS 26"),
                         visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) }),
-                    SwitchOption(IconParallax.SETTING, Txt("Значки от наклона", "Icons follow tilt"), Txt("Значки рабочего стола и дока чуть смещаются, когда наклоняешь телефон, как в iOS 26", "Home screen and dock icons shift a little as you tilt the phone, as in iOS 26")),
-                    SliderOption(IconParallax.SETTING_STRENGTH, Txt("Смещение значков", "Icon shift"), 100, 25..300, "%",
-                        visible = { it.on(IconParallax.SETTING) },
-                        summary = Txt("Как далеко значки уходят при наклоне", "How far the icons travel as you tilt"),
-                        ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong")),
-                    SwitchOption(IconParallax.SETTING_DOCK, Txt("Док-бар от наклона", "Dock bar follows tilt"), Txt("Стеклянная плашка дока смещается вместе со значками", "The dock's glass plate shifts together with the icons"),
-                        visible = { it.on(IconParallax.SETTING) }),
-                    SliderOption(IconParallax.SETTING_DOCK_STRENGTH, Txt("Смещение док-бара", "Dock bar shift"), 100, 0..300, "%",
-                        visible = { it.on(IconParallax.SETTING) && it.on(IconParallax.SETTING_DOCK) },
-                        summary = Txt("Доля от смещения значков: меньше 100 % — плашка отстаёт от значков, больше — обгоняет", "Share of the icons' shift: under 100 % the plate lags behind the icons, over it leads"),
-                        ends = Txt("Отстаёт", "Lags") to Txt("Обгоняет", "Leads")),
-                    SwitchOption(IconParallax.SETTING_SEARCH, Txt("Поиск от наклона", "Search follows tilt"), Txt("Кнопка «Поиск» над доком смещается вместе со значками", "The search pill above the dock shifts together with the icons"),
-                        visible = { it.on(IconParallax.SETTING) }),
                     SliderOption(GlassStyleHook.SETTING_STROKE_WIDTH, Txt("Толщина", "Thickness"), 100, 50..400, "%",
                         visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) },
                         summary = Txt("Ширина светлой кромки. Если блик плохо видно, сделайте толще", "Width of the light edge. Make it thicker if the highlight is hard to see"),
@@ -204,7 +191,7 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, физика", "Themed and glass icons, icon packs, physics"),
+            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, сдвиг от наклона, физика", "Themed and glass icons, icon packs, tilt shift, physics"),
             Icons.Rounded.GridView, listOf(LAUNCHER), listOf(
                 Group(Txt("Значки", "Icons"), listOf(
                     SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("Цвета Material You для значков рабочего стола", "Material You colours for launcher icons"), restart = Restart.LAUNCHER, extra = { on ->
@@ -221,15 +208,35 @@ object FeatureCatalog {
                         visible = { it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) })
                 )),
                 Group(Txt("Наборы значков", "Icon packs"), listOf(BlockOption("icon_packs"))),
+                Group(Txt("Наклон", "Tilt"), listOf(
+                    SwitchOption(IconParallax.SETTING, Txt("Значки от наклона", "Icons follow tilt"), Txt("Значки рабочего стола и дока чуть смещаются, когда наклоняешь телефон, как в iOS 26", "Home screen and dock icons shift a little as you tilt the phone, as in iOS 26")),
+                    SliderOption(IconParallax.SETTING_STRENGTH, Txt("Смещение значков", "Icon shift"), 100, 25..300, "%",
+                        visible = { it.on(IconParallax.SETTING) },
+                        summary = Txt("Как далеко значки уходят при наклоне", "How far the icons travel as you tilt"),
+                        ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong")),
+                    SwitchOption(IconParallax.SETTING_DOCK, Txt("Док-бар от наклона", "Dock bar follows tilt"), Txt("Стеклянная плашка дока смещается вместе со значками", "The dock's glass plate shifts together with the icons"),
+                        visible = { it.on(IconParallax.SETTING) }),
+                    SliderOption(IconParallax.SETTING_DOCK_STRENGTH, Txt("Смещение док-бара", "Dock bar shift"), 100, 0..300, "%",
+                        visible = { it.on(IconParallax.SETTING) && it.on(IconParallax.SETTING_DOCK) },
+                        summary = Txt("Доля от смещения значков: меньше 100 % — плашка отстаёт от значков, больше — обгоняет", "Share of the icons' shift: under 100 % the plate lags behind the icons, over it leads"),
+                        ends = Txt("Отстаёт", "Lags") to Txt("Обгоняет", "Leads")),
+                    SwitchOption(IconParallax.SETTING_SEARCH, Txt("Поиск от наклона", "Search follows tilt"), Txt("Кнопка «Поиск» над доком смещается вместе со значками", "The search pill above the dock shifts together with the icons"),
+                        visible = { it.on(IconParallax.SETTING) })
+                )),
                 Group(Txt("Физика", "Physics"), listOf(
                     SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
                 ))
             )
         ),
         Category(
-            "control_center", Txt("Пункт управления", "Control center"), Txt("Падающие плитки", "Falling tiles"),
+            "control_center", Txt("Пункт управления", "Control center"), Txt("Плитки от наклона и падающие плитки", "Tiles that follow tilt and falling tiles"),
             Icons.Rounded.ToggleOn, listOf(PLUGIN, SYSTEM_UI), listOf(
                 Group(null, listOf(
+                    SwitchOption(ShadeParallax.SETTING_PANEL, Txt("Плитки от наклона", "Tiles follow tilt"), Txt("Плитки пункта управления чуть смещаются, когда наклоняешь телефон, как значки рабочего стола", "Control center tiles shift a little as you tilt the phone, like the home screen icons")),
+                    SliderOption(ShadeParallax.SETTING_PANEL_STRENGTH, Txt("Смещение плиток", "Tile shift"), 100, 25..300, "%",
+                        visible = { it.on(ShadeParallax.SETTING_PANEL) },
+                        summary = Txt("Как далеко плитки уходят при наклоне", "How far the tiles travel as you tilt"),
+                        ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong")),
                     SwitchOption(ShakeToFall.SETTING_CONTROL_CENTER, Txt("Встряхнуть плитки", "Shake to drop tiles"), Txt("Плитки падают внутри пункта управления. Пока они лежат, свайпы не закрывают панель: верните плитки встряхиванием или двойным касанием, либо закройте жестом домой от самого края", "Tiles fall inside the panel. While they lie there swipes keep it open: shake or double tap to put them back, or close with a home gesture from the very edge"))
                 ))
             )
@@ -270,7 +277,7 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "lockscreen", Txt("Экран блокировки", "Lock screen"), Txt("Аниме-часы и уведомления, которые не пропадают", "Anime clock and notifications that stay"),
+            "lockscreen", Txt("Экран блокировки", "Lock screen"), Txt("Аниме-часы, сдвиг от наклона и уведомления, которые не пропадают", "Anime clock, tilt shift and notifications that stay"),
             Icons.Rounded.LockClock, listOf(SYSTEM_UI, PLUGIN), listOf(
                 Group(null, listOf(
                     BlockOption("clock_preview"),
@@ -280,6 +287,14 @@ object FeatureCatalog {
                     SliderOption(Keys.LOCK_CLOCK_OFFSET, Txt("Сдвиг по высоте", "Vertical shift"), 0, -120..120, " dp", visible = { it.on(Keys.LOCK_CLOCK_ANIME) })
                 ), Txt("Часы встают туда, где стоят часы выбранного стиля OriginOS: по середине высоких часов, выше вместе с ними при уведомлениях и скрываются в полноэкранном плеере. Применяется сразу.",
                     "The clock takes the place of the chosen OriginOS clock style: centred on tall clocks, moving up with them for notifications and hidden in the full screen player. Applies live.")),
+                Group(Txt("Наклон", "Tilt"), listOf(
+                    SwitchOption(ShadeParallax.SETTING_LOCK, Txt("Сдвиг от наклона", "Shift with tilt"), Txt("Часы, виджеты, кнопки внизу и уведомления чуть смещаются, когда наклоняешь телефон", "The clock, the widgets, the bottom buttons and the notifications shift a little as you tilt the phone")),
+                    SliderOption(ShadeParallax.SETTING_LOCK_STRENGTH, Txt("Смещение", "Shift"), 100, 25..300, "%",
+                        visible = { it.on(ShadeParallax.SETTING_LOCK) },
+                        summary = Txt("Как далеко всё уходит при наклоне", "How far everything travels as you tilt"),
+                        ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong"))
+                ), Txt("Центр уведомлений у vivo — тот же экран, открытый поверх разблокированного телефона, поэтому сдвиг работает и в нём. Применяется сразу.",
+                    "vivo's notification center is this very screen opened over an unlocked phone, so the shift works there too. Applies live.")),
                 Group(Txt("Уведомления", "Notifications"), listOf(
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Всегда показывать уведомления", "Always show notifications"), Txt("Уведомления остаются на экране блокировки, пока они есть, а не только до первой разблокировки", "Notifications stay on the lock screen while they exist, not only until the first unlock")),
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список при прокрутке не обрезается под часами, а уходит поверх них до края экрана", "A long list is not cut under the clock while scrolling, it goes over it up to the screen edge"))

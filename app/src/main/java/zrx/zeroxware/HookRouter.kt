@@ -29,6 +29,7 @@ object HookRouter {
                 guarded("EdgeKeys") { EdgeKeys.installSystemUi(loader) }
                 guarded("Island") { Island.install(loader) }
                 guarded("ShakeControlCenter") { ShakeToFall.installControlCenter() }
+                guarded("ShadeParallax") { ShadeParallax.install(loader) }
                 guarded("AospElementsHook") { AospElementsHook.install(loader) }
                 guarded("NotificationGlassHook") { NotificationGlassHook.install(loader) }
                 guarded("LockscreenClockHook") { LockscreenClockHook.install() }

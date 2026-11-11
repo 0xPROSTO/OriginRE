@@ -1,0 +1,315 @@
+package zrx.zeroxware
+
+import android.content.ContentResolver
+import android.content.Context
+import android.database.ContentObserver
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Choreographer
+import android.view.View
+import java.util.WeakHashMap
+import kotlin.math.abs
+import kotlin.math.atanh
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.sign
+import kotlin.math.tanh
+
+/** What a shifting view is; its owner gives each kind its share of the shift. */
+internal enum class TiltKind { CELLS, DOCK, SEARCH, TILES, LOCK }
+
+/**
+ * Views that shift a little as the phone tilts, like the home screen of iOS 26: the layer floats
+ * over what lies behind it and slides against the tilt, then eases back as the new angle becomes
+ * the resting one.
+ *
+ * A view moves by its translation: one RenderNode property and nothing is drawn again. Should its
+ * owner translate the view itself, the view is left alone until it is back at rest. While the
+ * screen is [busy] or asleep nothing moves; afterwards the tilt the views were held
+ * at becomes the starting point, so nothing jumps. Everything here runs on the main thread.
+ */
+internal abstract class TiltShift(private val tag: String) : SensorEventListener {
+    protected val handler = Handler(Looper.getMainLooper())
+    private var awake = false
+    private var watching = false
+    private var enabled = false
+    /** Farthest shift, px. */
+    private var reach = 0f
+    private var sensors: SensorManager? = null
+    private var gravity: Sensor? = null
+    private var listening = false
+
+    /** World-up across the screen (gravity / g, x right, y to the top edge), smoothed. */
+    private val tilt = FloatArray(2)
+    /** The tilt that counts as rest; follows [tilt] slowly. */
+    private val rest = FloatArray(2)
+    private var haveTilt = false
+    private var lastEvent = 0L
+    private var wasHeld = true
+
+    private var targetX = 0f
+    private var targetY = 0f
+    private var x = 0f
+    private var y = 0f
+    private var scheduled = false
+    private var lastFrame = 0L
+
+    /** A view that shifts and the translation this object gave it last. */
+    private class Layer(val kind: TiltKind, var x: Float = 0f, var y: Float = 0f)
+
+    private val layers = WeakHashMap<View, Layer>()
+    private var layersAt = 0L
+
+    /** The settings whose change is read by [strength]. */
+    protected abstract val keys: List<String>
+
+    /** Reads the switches: percent of the default travel, 0 when the shift is off. */
+    protected abstract fun strength(resolver: ContentResolver): Int
+
+    /** The screen shows, but nothing may move right now. */
+    protected abstract fun busy(): Boolean
+
+    /** Names the views that shift; asked again every [LAYERS_MS] while they move, views come and go. */
+    protected abstract fun collect(add: (View, TiltKind) -> Unit)
+
+    /** The part of the shift views of [kind] take. */
+    protected open fun share(kind: TiltKind): Float = 1f
+
+    protected fun on(resolver: ContentResolver, key: String) = Settings.Global.getInt(resolver, key, 0) == 1
+
+    protected fun percent(resolver: ContentResolver, key: String, least: Int) =
+        Settings.Global.getInt(resolver, key, 100).coerceIn(least, MAX_STRENGTH)
+
+    /** The views are asked for anew on the next move. */
+    protected fun recollect() {
+        layersAt = 0L
+    }
+
+    private fun held(): Boolean = !awake || busy()
+
+    /** The screen with the views shows. */
+    protected fun wake(context: Context) {
+        awake = true
+        if (!watching) watch(context.applicationContext ?: context)
+        read(context)
+    }
+
+    /**
+     * The screen is gone and the sensor is let go. The views stay where they are for a screen that
+     * still shows on its way out, or go [home] at once for one nobody sees any more.
+     */
+    protected fun sleep(home: Boolean = false) {
+        awake = false
+        listen(false)
+        if (!home) return
+        x = 0f
+        y = 0f
+        targetX = 0f
+        targetY = 0f
+        place()
+    }
+
+    private fun watch(context: Context) {
+        watching = true
+        sensors = context.getSystemService(SensorManager::class.java)
+        gravity = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+        if (gravity == null) HookDiagnostics.event(tag, "UNSUPPORTED_SIGNATURE", "no gravity sensor")
+        val observer = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) = read(context)
+        }
+        keys.forEach { context.contentResolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer) }
+    }
+
+    private fun read(context: Context) {
+        val strength = strength(context.contentResolver)
+        enabled = gravity != null && strength > 0
+        reach = REACH_DP * context.resources.displayMetrics.density * strength / 100f
+        listen(awake && enabled)
+        if (!enabled && (x != 0f || y != 0f)) {
+            // Switched off: the views ease back to their places.
+            targetX = 0f
+            targetY = 0f
+        }
+        schedule()
+    }
+
+    private fun listen(on: Boolean) {
+        if (on == listening) return
+        listening = on
+        if (on) {
+            lastEvent = 0L
+            haveTilt = false
+            wasHeld = true
+            sensors?.registerListener(this, gravity, SensorManager.SENSOR_DELAY_GAME, handler)
+            HookDiagnostics.event(tag, "APPLIED", "gravity listener on")
+        } else {
+            sensors?.unregisterListener(this)
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val ux = event.values[0] / SensorManager.GRAVITY_EARTH
+        val uy = event.values[1] / SensorManager.GRAVITY_EARTH
+        val dt = if (lastEvent == 0L) 0f else ((event.timestamp - lastEvent) / 1e9f).coerceIn(0f, 0.1f)
+        lastEvent = event.timestamp
+        if (!haveTilt) {
+            haveTilt = true
+            tilt[0] = ux
+            tilt[1] = uy
+        } else {
+            val k = blend(dt, TILT_S)
+            tilt[0] += (ux - tilt[0]) * k
+            tilt[1] += (uy - tilt[1]) * k
+        }
+        if (held()) {
+            wasHeld = true
+            return
+        }
+        if (wasHeld) {
+            wasHeld = false
+            rebase()
+        } else {
+            val k = blend(dt, REST_S)
+            rest[0] += (tilt[0] - rest[0]) * k
+            rest[1] += (tilt[1] - rest[1]) * k
+        }
+        // The layer floats over what is behind it: seen from the right it slides left, seen from
+        // the top edge it slides down (the screen's y axis points down, the sensor's up).
+        targetX = -reach * tanh(calm(tilt[0] - rest[0]) / RANGE)
+        targetY = reach * tanh(calm(tilt[1] - rest[1]) / RANGE)
+        schedule()
+    }
+
+    /** The tilt the views are held at becomes where they already are, so letting go moves nothing. */
+    private fun rebase() {
+        if (reach <= 0f) {
+            rest[0] = tilt[0]
+            rest[1] = tilt[1]
+            return
+        }
+        fun lean(offset: Float): Float {
+            val part = (offset / reach).coerceIn(-MAX_LEAN, MAX_LEAN)
+            return if (part == 0f) 0f else RANGE * atanh(part) + sign(part) * STILL
+        }
+        rest[0] = tilt[0] + lean(x)
+        rest[1] = tilt[1] - lean(y)
+    }
+
+    /** A hand's tremor is not a tilt: leans under [STILL] count as none. */
+    private fun calm(lean: Float): Float = sign(lean) * max(0f, abs(lean) - STILL)
+
+    private fun blend(dt: Float, seconds: Float): Float = 1f - exp(-dt / seconds)
+
+    private val frame = Choreographer.FrameCallback { now ->
+        scheduled = false
+        val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(0.001f, 0.05f)
+        lastFrame = now
+        var more = false
+        if (!held()) {
+            val k = blend(dt, FOLLOW_S)
+            var nx = x + (targetX - x) * k
+            var ny = y + (targetY - y) * k
+            val done = abs(targetX - nx) < SETTLED_PX && abs(targetY - ny) < SETTLED_PX
+            if (done) {
+                nx = targetX
+                ny = targetY
+            }
+            x = nx
+            y = ny
+            move()
+            more = !done
+        } else if (!enabled && awake && (x != 0f || y != 0f)) {
+            // Switched off there is no sensor to wake the loop: the way back to zero waits here.
+            handler.postDelayed(::schedule, HELD_POLL_MS)
+        }
+        if (more) schedule() else lastFrame = 0L
+    }
+
+    private fun schedule() {
+        if (scheduled) return
+        scheduled = true
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    private fun move() {
+        val now = SystemClock.uptimeMillis()
+        if (now - layersAt > LAYERS_MS) {
+            layersAt = now
+            val before = layers.size
+            collect { view, kind -> layers.getOrPut(view) { Layer(kind) } }
+            if (layers.size != before) HookDiagnostics.event(tag, "LAYERS", layers.values.groupingBy { it.kind }.eachCount().toSortedMap().toString())
+        }
+        place()
+    }
+
+    /**
+     * Gives every view its share of the shift. An axis the owner moved itself is not this
+     * object's any more: the view is left alone until that axis is back at rest.
+     */
+    private fun place() {
+        for ((view, layer) in layers) {
+            if (!owned(view, layer)) continue
+            val share = share(layer.kind)
+            val tx = x * share
+            val ty = y * share
+            if (layer.x == tx && layer.y == ty) continue
+            view.translationX = tx
+            view.translationY = ty
+            layer.x = tx
+            layer.y = ty
+        }
+    }
+
+    private fun owned(view: View, layer: Layer): Boolean {
+        val vx = view.translationX
+        val vy = view.translationY
+        if (vx != layer.x) {
+            if (vx != 0f) return false
+            layer.x = 0f
+        }
+        if (vy != layer.y) {
+            if (vy != 0f) return false
+            layer.y = 0f
+        }
+        return true
+    }
+
+    /** Views of a switched-off [kind] go back to their places and are not moved again. */
+    protected fun drop(kind: TiltKind) {
+        val gone = layers.filterValues { it.kind == kind }
+        for ((view, layer) in gone) {
+            if (owned(view, layer)) {
+                view.translationX = 0f
+                view.translationY = 0f
+            }
+            layers.remove(view)
+        }
+    }
+
+    protected companion object {
+        const val MIN_STRENGTH = 25
+        const val MAX_STRENGTH = 300
+        /** Farthest shift at 100 %, dp. */
+        private const val REACH_DP = 5f
+        /** Lean (share of g across the screen, 0.2 is about 12°) at which the shift is at 3/4 of its reach. */
+        private const val RANGE = 0.2f
+        /** About half a degree. */
+        private const val STILL = 0.01f
+        private const val MAX_LEAN = 0.98f
+        private const val TILT_S = 0.07f
+        private const val FOLLOW_S = 0.07f
+        /** How fast a new angle becomes the resting one. */
+        private const val REST_S = 3f
+        private const val SETTLED_PX = 0.05f
+        private const val HELD_POLL_MS = 120L
+        private const val LAYERS_MS = 1_000L
+    }
+}

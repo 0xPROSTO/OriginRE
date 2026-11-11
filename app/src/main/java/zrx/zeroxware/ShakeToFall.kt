@@ -68,6 +68,9 @@ object ShakeToFall {
     /** Whether icons lie in a pile on the home screen or are flying back from one. */
     internal fun homeBusy(): Boolean = home?.busy() == true
 
+    /** The same for the tiles of the control center. */
+    internal fun panelBusy(): Boolean = panel?.busy() == true
+
     fun install(loader: ClassLoader) {
         if (!homeHooked.compareAndSet(false, true)) return
         val lifecycle = lifecycle(loader)
