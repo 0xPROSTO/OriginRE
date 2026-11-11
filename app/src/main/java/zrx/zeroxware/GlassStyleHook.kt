@@ -174,6 +174,16 @@ internal object GlassStyleHook {
                 override fun beforeSafe(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
                     val args = param.args
+                    if (method.name == ROTATION) {
+                        // vivo's light effect sets its rotation again whenever one of its values
+                        // changes (a press, a swipe): the tilt stays on top of it.
+                        if (GlassMotion.pushing()) return
+                        val turns = args[0] as? Float ?: return
+                        sample(view, method, args)
+                        if (!vivoTurns(view, turns)) args[0] = turns + GlassMotion.offsetTurns()
+                        return
+                    }
+                    val own = if (method.name == "setGlassEffectInnerStrokeLight") (args.getOrNull(2) as? Float)?.let { vivoTurns(view, it) } == true else false
                     remember(view, method, args)
                     sample(view, method, args)
                     val style = style(view.context)
@@ -187,17 +197,18 @@ internal object GlassStyleHook {
                                 (args[5] as? Int)?.let { args[5] = style.strokeWidth(it) }
                                 // A card vivo sets up again (a notification rebound while the phone
                                 // is still) starts at the tilt's angle, not at vivo's.
-                                (args[2] as? Float)?.let { args[2] = it + GlassMotion.offsetTurns() }
+                                if (!own) (args[2] as? Float)?.let { args[2] = it + GlassMotion.offsetTurns() }
                             }
                         }
-                        // (alpha, rotation, length, strokeWidth) or a Bundle.
+                        // (alpha, rotation, length, strokeWidth) or a Bundle: the highlight vivo's
+                        // light effect shows under the finger (tiles, sliders, a swiped card). Its
+                        // rotation points at the touch, so the tilt stays out of it.
                         "setGlassEffectHighInnerStrokeLight" -> when {
                             args[0] is Bundle -> args[0] = stroked(args[0] as Bundle, style)
                             !style.highlights -> args[0] = 0f
                             args.size >= 4 -> {
                                 (args[0] as? Float)?.let { args[0] = style.strokeAlpha(it) }
                                 (args[3] as? Int)?.let { args[3] = style.strokeWidth(it) }
-                                (args[1] as? Float)?.let { args[1] = it + GlassMotion.offsetTurns() }
                             }
                         }
                         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed" -> if (!style.highlights) {
@@ -240,6 +251,9 @@ internal object GlassStyleHook {
                     // masks inside the framework: the tint goes on top as an extra light mask.
                     if (method.name == "setMaterial" && param.args.firstOrNull() is Int) {
                         val view = param.thisObject as? View ?: return
+                        // A preset set again puts its edge light back at vivo's angle: the tilt
+                        // returns at once instead of jumping in with the next refresh.
+                        if (!ownLights.containsKey(view)) GlassMotion.turn(view, vivoRotation(view))
                         // The plugin's views carry its own context: check the process instead.
                         if (!systemUi()) return
                         presets[view] = true
@@ -280,33 +294,58 @@ internal object GlassStyleHook {
 
     /** Glass views with a plain edge light and the rotation vivo gave it; for [GlassMotion]. */
     fun strokeRotations(): List<Pair<View, Float>> {
-        val stroked = synchronized(calls) {
-            calls.mapNotNull { (view, log) ->
-                val args = log.entries.lastOrNull { it.key.name == "setGlassEffectInnerStrokeLight" && it.value.getOrNull(2) is Float }?.value
-                    ?: return@mapNotNull null
-                view to args[2] as Float
-            }
+        val turned = synchronized(rotations) {
+            rotations.entries.mapNotNull { (view, seen) -> if (ownLights.containsKey(view)) null else view to seen.rotation }
         }
         // Glass from a preset (most notification cards: setMaterial(style, type)) gets its edge
         // light inside the framework, at vivo's rotation 0.
-        val seen = stroked.mapTo(HashSet()) { it.first }
-        val preset = synchronized(presetGlass) { presetGlass.keys.filter { it !in seen } }
-        return stroked + preset.map { it to 0f }
+        val seen = turned.mapTo(HashSet()) { it.first }
+        val preset = synchronized(presetGlass) { presetGlass.keys.filter { it !in seen && !ownLights.containsKey(it) } }
+        return turned + preset.map { it to 0f }
     }
 
     /** Views given glass by a preset id (setMaterial(Int, ...)): their edge light turns too. */
     private val presetGlass = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
 
+    /** The rotation vivo last gave a view's edge light, and how often it has changed lately. */
+    private class Rotation(var rotation: Float, var changes: Int = 0, var since: Long = 0L)
+
+    private val rotations = Collections.synchronizedMap(WeakHashMap<View, Rotation>())
+
+    private fun vivoRotation(view: View): Float = rotations[view]?.rotation ?: 0f
+
     /**
-     * Views with vivo's other edge light (setGlassEffectHighInnerStrokeLight), which has no
-     * rotation setter of its own: [GlassMotion] replays the call and the hook turns it.
+     * Views whose edge light vivo turns by a sensor of its own (TrailInnerStrokeEffect with
+     * setEnableRotateEdgeBySensor): the tiles and sliders of the control center, from 680 ms after
+     * the panel opens (QSEffectManager), and the keys of the PIN pad. [GlassMotion] on top of
+     * that turned the same edge twice, so these views are left to vivo for good: the panel then
+     * opens with vivo's angle and nothing takes over half a second later.
      */
-    fun highStrokes(): List<Triple<View, Method, Array<Any?>>> = synchronized(calls) {
-        calls.mapNotNull { (view, log) ->
-            val entry = log.entries.firstOrNull { it.key.name == "setGlassEffectHighInnerStrokeLight" } ?: return@mapNotNull null
-            if (entry.value.firstOrNull() !is Float) return@mapNotNull null
-            Triple(view, entry.key, copied(entry.value))
+    private val ownLights = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+
+    /**
+     * Notes the [rotation] vivo gives [view]'s edge light, through the rotation setter or the
+     * full one, and says whether vivo turns that light itself. One call or a new value now and
+     * then is setup (vivo's effect repeats its rotation with every press or swipe); a value that
+     * keeps changing is its sensor, which vivo animates at 30 fps over 100 ms per reading. Replays
+     * of a kept call carry the rotation it had.
+     */
+    private fun vivoTurns(view: View, rotation: Float): Boolean {
+        if (ownLights.containsKey(view)) return true
+        val seen = synchronized(rotations) { rotations.getOrPut(view) { Rotation(rotation) } }
+        if (abs(rotation - seen.rotation) < 1e-4f) return false
+        val now = SystemClock.uptimeMillis()
+        if (now - seen.since > TURNING_WINDOW_MS) {
+            seen.changes = 0
+            seen.since = now
         }
+        seen.rotation = rotation
+        if (++seen.changes < TURNING_CHANGES) return false
+        ownLights[view] = true
+        HookDiagnostics.event(TAG, "OWN_LIGHT", "${view.javaClass.simpleName}: vivo turns its edge light by its own sensor")
+        // Whatever the tilt added comes off; the call being made sets vivo's angle.
+        GlassMotion.restore(view, rotation)
+        return true
     }
 
     private fun observe(context: Context) {
@@ -415,7 +454,12 @@ internal object GlassStyleHook {
     private const val LAUNCHER = "com.bbk.launcher2"
     private const val STYLE_TTL_MS = 2_000L
     private const val STATE_FILL_OPACITY = 0.6f
+    private const val ROTATION = "setGlassEffectInnerStrokeLightRotation"
+    /** This many rotation changes within the window mean vivo is turning the light itself. */
+    private const val TURNING_CHANGES = 2
+    private const val TURNING_WINDOW_MS = 1_000L
     private val HOOKED = setOf(
+        ROTATION,
         "setGlassEffectInnerStrokeLight", "setGlassEffectHighInnerStrokeLight",
         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed",
         "setMaterialCustomized", "setMaterial", "setMaterialMaskFusion",

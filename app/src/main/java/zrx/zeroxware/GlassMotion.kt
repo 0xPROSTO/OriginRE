@@ -43,6 +43,35 @@ internal object GlassMotion {
     /** The tilt's turn added to vivo's edge light rotation right now; 0 while the sensor is off. */
     fun offsetTurns(): Float = if (listening && !applied.isNaN()) applied / 360f else 0f
 
+    private var pushing = false
+
+    /** Whether the rotation being set right now is this object's own call (they all come from the main thread). */
+    fun pushing(): Boolean = pushing && Looper.myLooper() == Looper.getMainLooper()
+
+    /** [view]'s edge light at vivo's [base] rotation plus the tilt, now rather than with the next refresh. */
+    fun turn(view: View, base: Float) {
+        if (offsetTurns() != 0f) rotate(view) { base + offsetTurns() }
+    }
+
+    /** [view]'s edge light back at vivo's [base] rotation: something else turns it from now on. */
+    fun restore(view: View, base: Float) {
+        if (offsetTurns() != 0f) rotate(view) { base }
+    }
+
+    private fun rotate(view: View, turns: () -> Float) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            view.post { rotate(view, turns) }
+            return
+        }
+        val setter = rotationSetter ?: return
+        pushing = true
+        try {
+            runCatching { setter.invoke(view, turns()) }
+        } finally {
+            pushing = false
+        }
+    }
+
     private val rotationSetter: Method? by lazy {
         runCatching { View::class.java.getMethod("setGlassEffectInnerStrokeLightRotation", Float::class.javaPrimitiveType) }
             .onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "setGlassEffectInnerStrokeLightRotation", it) }
@@ -77,7 +106,7 @@ internal object GlassMotion {
                 lastApply = now
                 if (!still) applied = angle
                 if (now - lastFull >= REFRESH_MS) lastFull = now
-                push(applied, high = !still)
+                push(applied)
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -120,21 +149,21 @@ internal object GlassMotion {
     /**
      * Every glass view with an edge light that may be drawn: its own rotation plus [degrees]. vivo's rotation
      * is in turns (its own gyroscope stroke passes degrees / 360), clockwise; at 0 the two edge
-     * lights sit on the top and bottom edges.
+     * lights sit on the top and bottom edges. Views vivo's own light effect turns (the control
+     * center's tiles) are not in the list, see [GlassStyleHook.strokeRotations].
      */
-    private fun push(degrees: Float, high: Boolean = true) {
+    private fun push(degrees: Float) {
         val setter = rotationSetter ?: return
         val turns = degrees / 360f
-        GlassStyleHook.strokeRotations().forEach { (view, base) ->
-            if (!drawn(view)) return@forEach
-            runCatching { setter.invoke(view, base + turns) }
-            if (!view.isShown) redrawHost(view)
-        }
-        // The hook adds the current turn to these when replayed; only on a real turn, since a
-        // replay also resets whatever vivo animates on that light.
-        if (high) GlassStyleHook.highStrokes().forEach { (view, method, args) ->
-            if (!drawn(view)) return@forEach
-            runCatching { method.invoke(view, *args) }
+        pushing = true
+        try {
+            GlassStyleHook.strokeRotations().forEach { (view, base) ->
+                if (!drawn(view)) return@forEach
+                runCatching { setter.invoke(view, base + turns) }
+                if (!view.isShown) redrawHost(view)
+            }
+        } finally {
+            pushing = false
         }
     }
 

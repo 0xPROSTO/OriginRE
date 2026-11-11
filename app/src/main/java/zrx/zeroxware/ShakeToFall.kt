@@ -61,9 +61,16 @@ object ShakeToFall {
 
     internal fun on(context: Context, key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
 
+    /** The class whose onResume / onPause are the launcher activity's. */
+    internal fun lifecycle(loader: ClassLoader): Class<*> =
+        if (Build.VERSION.SDK_INT >= 37) HookDiagnostics.findClass(LAUNCHER_LIFECYCLE, false, loader) else Activity::class.java
+
+    /** Whether icons lie in a pile on the home screen or are flying back from one. */
+    internal fun homeBusy(): Boolean = home?.busy() == true
+
     fun install(loader: ClassLoader) {
         if (!homeHooked.compareAndSet(false, true)) return
-        val lifecycle = if (Build.VERSION.SDK_INT >= 37) HookDiagnostics.findClass(LAUNCHER_LIFECYCLE, false, loader) else Activity::class.java
+        val lifecycle = lifecycle(loader)
         onLauncher(lifecycle, "onResume", after = true) { homeFor(it).resumed() }
         onLauncher(lifecycle, "onPause", after = false) { current(it)?.paused() }
         // Home pressed on the home screen arrives as a new intent, without a pause.
@@ -83,7 +90,7 @@ object ShakeToFall {
         })
     }
 
-    private fun launcher(param: XC_MethodHook.MethodHookParam): Activity? =
+    internal fun launcher(param: XC_MethodHook.MethodHookParam): Activity? =
         (param.thisObject as? Activity)?.takeIf { it.packageName == LAUNCHER && it.javaClass.name == LAUNCHER_ACTIVITY }
 
     private fun current(activity: Activity) = home?.takeIf { it.owns(activity) }
@@ -182,6 +189,9 @@ internal abstract class Shaker(context: Context, val feature: String) : SensorEv
 
     /** The pile while things lie on the floor. */
     fun pile(): PileView? = falling
+
+    /** A pile lies or is on its way home. */
+    fun busy(): Boolean = falling != null || homing != null
 
     private fun register() {
         listening = sensors?.registerListener(this, accelerometer,

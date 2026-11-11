@@ -51,6 +51,7 @@ object HookRouter {
             SMARTSHOT -> guarded("SystemNotices") { SystemNotices.installSmartShot() }
             LAUNCHER -> {
                 guarded("ShakeToFall") { ShakeToFall.install(loader) }
+                guarded("IconParallax") { IconParallax.install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
                 if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }
