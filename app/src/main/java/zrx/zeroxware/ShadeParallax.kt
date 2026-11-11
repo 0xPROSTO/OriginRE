@@ -21,9 +21,9 @@ import kotlin.math.max
  * translates the container around it, not the layer.
  *
  * Lock screen: the clock, the widgets, the two shortcut buttons and the notification list, each
- * by its outermost view. vivo's notification center is this very screen shown over an unlocked
- * phone, so the switch covers both. The wallpaper and its depth cut-out stay put, the clock slides
- * between them.
+ * by its outermost view; the wallpaper and its depth cut-out stay put, the clock slides between
+ * them. The notification center over an unlocked phone goes with the same switch: it is the same
+ * list under a header of its own (the small clock and the date), which shifts with it.
  *
  * The sensor runs only while the shade window shows on a screen that is on. A hidden window puts
  * every view back, so the next one opens from rest.
@@ -43,6 +43,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
         "keyguard_widget_container" to TiltKind.LOCK,
         "tools_view" to TiltKind.LOCK,
         "notification_stack_scroller" to TiltKind.LOCK,
+        "vivo_qs_header" to TiltKind.LOCK,
     )
     private const val SEARCH_DEPTH = 14
     /** A view that is not there yet (the panel is built on its first opening) is looked for this often. */

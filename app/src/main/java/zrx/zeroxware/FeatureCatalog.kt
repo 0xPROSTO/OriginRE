@@ -293,8 +293,8 @@ object FeatureCatalog {
                         visible = { it.on(ShadeParallax.SETTING_LOCK) },
                         summary = Txt("Как далеко всё уходит при наклоне", "How far everything travels as you tilt"),
                         ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong"))
-                ), Txt("Центр уведомлений у vivo — тот же экран, открытый поверх разблокированного телефона, поэтому сдвиг работает и в нём. Применяется сразу.",
-                    "vivo's notification center is this very screen opened over an unlocked phone, so the shift works there too. Applies live.")),
+                ), Txt("Работает и в центре уведомлений: там смещаются шапка с часами и список. Применяется сразу.",
+                    "Works in the notification center too: its header with the clock and the list shift there. Applies live.")),
                 Group(Txt("Уведомления", "Notifications"), listOf(
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Всегда показывать уведомления", "Always show notifications"), Txt("Уведомления остаются на экране блокировки, пока они есть, а не только до первой разблокировки", "Notifications stay on the lock screen while they exist, not only until the first unlock")),
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список при прокрутке не обрезается под часами, а уходит поверх них до края экрана", "A long list is not cut under the clock while scrolling, it goes over it up to the screen edge"))

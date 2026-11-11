@@ -30,8 +30,9 @@ internal enum class TiltKind { CELLS, DOCK, SEARCH, TILES, LOCK }
  * the resting one.
  *
  * A view moves by its translation: one RenderNode property and nothing is drawn again. Should its
- * owner translate the view itself, the view is left alone until it is back at rest. While the
- * screen is [busy] or asleep nothing moves; afterwards the tilt the views were held
+ * owner translate the view itself, the view is left alone until it stands again, and the place it
+ * was left at is what the shift goes around from then on. While the screen is [busy] or asleep
+ * nothing moves; afterwards the tilt the views were held
  * at becomes the starting point, so nothing jumps. Everything here runs on the main thread.
  */
 internal abstract class TiltShift(private val tag: String) : SensorEventListener {
@@ -60,11 +61,24 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
     private var scheduled = false
     private var lastFrame = 0L
 
-    /** A view that shifts and the translation this object gave it last. */
-    private class Layer(val kind: TiltKind, var x: Float = 0f, var y: Float = 0f)
+    /** A view that shifts. */
+    private class Layer(val kind: TiltKind, at: View) {
+        /** Where its owner keeps it: the shift goes around this place. */
+        var baseX = at.translationX
+        var baseY = at.translationY
+        /** The translation this object gave it last. */
+        var x = baseX
+        var y = baseY
+        /** Where its owner has moved it since, and when it was first seen there. */
+        var movedX = 0f
+        var movedY = 0f
+        var movedAt = 0L
+    }
 
     private val layers = WeakHashMap<View, Layer>()
     private var layersAt = 0L
+    /** A view was moved by its owner and has not stood long enough yet: the frames go on to see it settle. */
+    private var unsettled = false
 
     /** The settings whose change is read by [strength]. */
     protected abstract val keys: List<String>
@@ -225,7 +239,7 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
             x = nx
             y = ny
             move()
-            more = !done
+            more = !done || unsettled
         } else if (!enabled && awake && (x != 0f || y != 0f)) {
             // Switched off there is no sensor to wake the loop: the way back to zero waits here.
             handler.postDelayed(::schedule, HELD_POLL_MS)
@@ -244,22 +258,24 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
         if (now - layersAt > LAYERS_MS) {
             layersAt = now
             val before = layers.size
-            collect { view, kind -> layers.getOrPut(view) { Layer(kind) } }
+            collect { view, kind -> layers.getOrPut(view) { Layer(kind, view) } }
             if (layers.size != before) HookDiagnostics.event(tag, "LAYERS", layers.values.groupingBy { it.kind }.eachCount().toSortedMap().toString())
         }
         place()
     }
 
-    /**
-     * Gives every view its share of the shift. An axis the owner moved itself is not this
-     * object's any more: the view is left alone until that axis is back at rest.
-     */
+    /** Gives every view its share of the shift, around the place its owner keeps it at. */
     private fun place() {
+        val now = SystemClock.uptimeMillis()
+        unsettled = false
         for ((view, layer) in layers) {
-            if (!owned(view, layer)) continue
+            if (!owned(view, layer, now)) {
+                unsettled = true
+                continue
+            }
             val share = share(layer.kind)
-            val tx = x * share
-            val ty = y * share
+            val tx = layer.baseX + x * share
+            val ty = layer.baseY + y * share
             if (layer.x == tx && layer.y == ty) continue
             view.translationX = tx
             view.translationY = ty
@@ -268,16 +284,36 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
         }
     }
 
-    private fun owned(view: View, layer: Layer): Boolean {
+    /**
+     * Whether [view] is where this object put it. If its owner has moved it, the view is left
+     * alone until it stands, and where it stands is its place from then on: taken at once when
+     * that is the old place or no translation at all (the owner put it back), after [BASE_MS]
+     * without a change anywhere else (vivo keeps the notification list 0.6 dp down while the
+     * notification center shows). An axis the owner did not touch keeps its place.
+     */
+    private fun owned(view: View, layer: Layer, now: Long): Boolean {
         val vx = view.translationX
         val vy = view.translationY
-        if (vx != layer.x) {
-            if (vx != 0f) return false
-            layer.x = 0f
+        val movedX = vx != layer.x
+        val movedY = vy != layer.y
+        if (!movedX && !movedY) return true
+        val back = (!movedX || vx == layer.baseX || vx == 0f) && (!movedY || vy == layer.baseY || vy == 0f)
+        if (!back) {
+            if (layer.movedAt == 0L || vx != layer.movedX || vy != layer.movedY) {
+                layer.movedX = vx
+                layer.movedY = vy
+                layer.movedAt = now
+            }
+            if (now - layer.movedAt < BASE_MS) return false
         }
-        if (vy != layer.y) {
-            if (vy != 0f) return false
-            layer.y = 0f
+        layer.movedAt = 0L
+        if (movedX) {
+            layer.baseX = vx
+            layer.x = vx
+        }
+        if (movedY) {
+            layer.baseY = vy
+            layer.y = vy
         }
         return true
     }
@@ -286,9 +322,9 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
     protected fun drop(kind: TiltKind) {
         val gone = layers.filterValues { it.kind == kind }
         for ((view, layer) in gone) {
-            if (owned(view, layer)) {
-                view.translationX = 0f
-                view.translationY = 0f
+            if (owned(view, layer, Long.MAX_VALUE)) {
+                view.translationX = layer.baseX
+                view.translationY = layer.baseY
             }
             layers.remove(view)
         }
@@ -311,5 +347,7 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
         private const val SETTLED_PX = 0.05f
         private const val HELD_POLL_MS = 120L
         private const val LAYERS_MS = 1_000L
+        /** How long a view must stand where its owner left it before the shift goes around that place. */
+        private const val BASE_MS = 200L
     }
 }
