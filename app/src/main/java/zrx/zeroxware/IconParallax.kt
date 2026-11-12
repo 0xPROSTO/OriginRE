@@ -2,11 +2,15 @@ package zrx.zeroxware
 
 import android.app.Activity
 import android.content.ContentResolver
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 /**
  * Icons that shift a little as the phone tilts, like the home screen of iOS 26: the icon layer
@@ -20,12 +24,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ever do so the container is left alone until it is back at rest. The dock's glass plate and the
  * search pill above it join in on switches of their own.
  *
- * Launch and close animations need no help. vivo flies a copy of the icon's picture in
- * SurfaceFlinger and keeps reading the grid icon's place through the view matrices while it does
- * (its own close springs the page and the dock under the copy), so the copy lands on the icon
- * wherever the shift has taken it; checked with the icons swinging 24 px each way. A launch pauses
- * the launcher within a few frames, and while it is paused or has no focus nothing moves;
- * afterwards the tilt it is held at becomes the starting point, so nothing jumps.
+ * vivo's animations fly a picture to or from a place worked out once, as the flight starts: the
+ * window of an app closed with the back gesture or the home key, the icons of a closing folder.
+ * (After a swipe up from the bottom edge the picture stands where it landed as well, until the
+ * launcher has focus again.) So the icons stand still while such a flight is on
+ * ([busy]), and the place vivo takes by layout alone, with no translation in it, gets the shift
+ * added ([places]). While the launcher is paused nothing moves either; afterwards the tilt it is
+ * held at becomes the starting point, so nothing jumps.
  */
 internal object IconParallax : TiltShift("IconParallax") {
     const val SETTING = "zeroxware_icon_parallax"
@@ -38,12 +43,60 @@ internal object IconParallax : TiltShift("IconParallax") {
     /** 1 = the search pill above the dock shifts too. */
     const val SETTING_SEARCH = "zeroxware_icon_parallax_search"
 
+    private const val FLIGHT_MARKER = "apptransition.s0"
+    private const val FLIGHT_REASON = "LQATM-"
+    private const val FLIGHT_CLOSING = "close"
+    /** A flight whose end was never said (it was broken off) holds the icons no longer than this. */
+    private const val FLIGHT_MS = 1_500L
+    /**
+     * The animator of folders: its D(launcher, reason, ...) is called as an animation of a folder
+     * ends, the reason says which ("OFAM-layerAnimCloseEnd", "OFOCAH-closeFolderEnd", "BLFAC-openFolderAnimEnd").
+     */
+    private const val FOLDER_MARKER = "ob.l"
+    private const val FOLDER_CLOSED = "close"
+    private const val DRAG_LAYER = "com.bbk.launcher2.ui.DragLayer"
+    /** float (View, int[]): the view's place in the DragLayer by layout alone. */
+    private const val LAYOUT_PLACE = "P1"
+    private const val HOME_STATE = "WORKSPACE"
+    private const val FOLDER_STATE = "FOLDER"
+    /** A closing folder says when it is done; without that word the icons wait this long. */
+    private const val FOLDER_MS = 1_000L
+    /** How long the icons stand after any other state: a dropped icon is still landing. */
+    private const val SETTLE_MS = 400L
+    /** A close animation is announced within a few frames of the launcher's return. */
+    private const val RESUME_MS = 250L
+    /** Without focus for this long (a shade or another window lies over the home screen) the sensor is let go. */
+    private const val IDLE_MS = 2_000L
+
     private val installed = AtomicBoolean(false)
     private var home: WeakReference<Activity>? = null
     private var dockBar = false
     private var searchPill = false
     /** The plate's share of the icons' shift. */
     private var dockShare = 1f
+    /**
+     * vivo's launch animation, and its close animation, is in flight until this uptime; 0 when it
+     * is not. Two marks: the end of a launch broken off by a close must not end the close's hold.
+     */
+    @Volatile
+    private var openUntil = 0L
+    @Volatile
+    private var closeUntil = 0L
+    /** The launcher has left its home state not long ago (a folder is closing, a dragged icon is landing). */
+    @Volatile
+    private var settleUntil = 0L
+    private var resumedAt = 0L
+    private var stateGetter: Method? = null
+    private var stateAsked = false
+    /** The launcher's WORKSPACE state itself, once seen: told by reference from then on. */
+    private var homeState: Any? = null
+    private val ids = HashMap<String, Int>()
+    private val views = HashMap<String, WeakReference<View>>()
+    private val tired = Runnable { if (home?.get()?.hasWindowFocus() != true) idle(true) }
+    private val focus = ViewTreeObserver.OnWindowFocusChangeListener { has ->
+        handler.removeCallbacks(tired)
+        if (has) idle(false) else handler.postDelayed(tired, IDLE_MS)
+    }
 
     override val keys = listOf(SETTING, SETTING_STRENGTH, SETTING_DOCK, SETTING_DOCK_STRENGTH, SETTING_SEARCH)
 
@@ -57,7 +110,80 @@ internal object IconParallax : TiltShift("IconParallax") {
         })
         HookBridge.hookAllMethods(lifecycle, "onPause", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
-                if (ShakeToFall.launcher(param) != null) sleep()
+                if (ShakeToFall.launcher(param) != null) paused()
+            }
+        })
+        // These names are obfuscated and known for launcher 17.0.0.402: an older one holds the icons by its state alone.
+        if (!LauncherNames.renamed(loader)) {
+            HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's animations are told apart from 17.0.0.402 on")
+            return
+        }
+        runCatching { flights(loader) }.onFailure { HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the mark of a launch or close animation", it) }
+        runCatching { folders(loader) }.onFailure { HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the mark of a folder's animation", it) }
+        runCatching { places(loader) }.onFailure { HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's place of a view by layout", it) }
+    }
+
+    /**
+     * For a folder on the home screen and for a widget vivo asks where the view lies by layout
+     * alone, lefts and tops up to the DragLayer with no translation of any view, and flies the
+     * folder's icons or an app's window to and from there, the window from a thread of its own.
+     * The shift is added to that answer. The method's name is obfuscated, so the answer is first
+     * checked to be what layout alone gives: anything else is another method and is left as it is.
+     */
+    private fun places(loader: ClassLoader) {
+        val layer = HookDiagnostics.findClass(DRAG_LAYER, false, loader)
+        HookBridge.hookMethod(layer.diagnosticMethod(LAYOUT_PLACE, View::class.java, IntArray::class.java), object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val root = param.thisObject as? View ?: return
+                val view = param.args[0] as? View ?: return
+                val place = param.args[1] as? IntArray ?: return
+                val shift = shiftOf(view) ?: return
+                val dx = shift[0].roundToInt()
+                val dy = shift[1].roundToInt()
+                if (dx == 0 && dy == 0) return
+                var x = view.left
+                var y = view.top
+                var parent = view.parent
+                while (parent is View && parent !== root) {
+                    x += parent.left - parent.scrollX
+                    y += parent.top - parent.scrollY
+                    parent = parent.parent
+                }
+                if (parent !== root || place.size < 2 || place[0] != x || place[1] != y) {
+                    HookDiagnostics.event("IconParallax", "NOT_APPLIED", "$LAYOUT_PLACE is not the place by layout")
+                    return
+                }
+                place[0] += dx
+                place[1] += dy
+            }
+        })
+    }
+
+    /**
+     * The launcher's transition manager marks the start and the end of its launch and close
+     * animations in one place, with the reason as text ("LQATM-closeAppAnimStart" and the like),
+     * from a thread of its own.
+     */
+    private fun flights(loader: ClassLoader) {
+        val marker = HookDiagnostics.findClass(FLIGHT_MARKER, false, loader)
+        HookBridge.hookMethod(marker.diagnosticMethod("p", Boolean::class.javaPrimitiveType, String::class.java), object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                val reason = param.args[1] as? String ?: return
+                if (!reason.startsWith(FLIGHT_REASON)) return
+                val until = if (param.args[0] == true) SystemClock.uptimeMillis() + FLIGHT_MS else 0L
+                if (reason.contains(FLIGHT_CLOSING, ignoreCase = true)) closeUntil = until else openUntil = until
+            }
+        })
+    }
+
+    /** A folder is closed as far as the launcher's state goes when its closing animation only starts; the animator says when it ends. */
+    private fun folders(loader: ClassLoader) {
+        val animator = HookDiagnostics.findClass(FOLDER_MARKER, false, loader)
+        val launcher = HookDiagnostics.findClass(ShakeToFall.LAUNCHER_ACTIVITY, false, loader)
+        HookBridge.hookMethod(animator.diagnosticMethod("D", launcher, String::class.java, Boolean::class.javaPrimitiveType), object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                val reason = param.args[1] as? String ?: return
+                if (reason.contains(FOLDER_CLOSED, ignoreCase = true)) settleUntil = 0L
             }
         })
     }
@@ -65,12 +191,57 @@ internal object IconParallax : TiltShift("IconParallax") {
     private fun resumed(activity: Activity) {
         if (home?.get() !== activity) {
             home = WeakReference(activity)
+            views.clear()
             recollect()
+            activity.window.decorView.viewTreeObserver.addOnWindowFocusChangeListener(focus)
         }
+        resumedAt = SystemClock.uptimeMillis()
+        // A close by the swipe up leaves the launcher without focus for a second: the sensor stays on for that.
+        handler.removeCallbacks(tired)
+        idle(false)
+        if (!activity.hasWindowFocus()) handler.postDelayed(tired, IDLE_MS)
         wake(activity)
     }
 
-    override fun busy(): Boolean = ShakeToFall.homeBusy() || home?.get()?.hasWindowFocus() != true
+    private fun paused() {
+        handler.removeCallbacks(tired)
+        sleep()
+    }
+
+    /**
+     * vivo works out where a flying picture lands once, as the flight starts or earlier still: an
+     * app closed with the back gesture or the home key goes to where its icon stood a few frames
+     * before the animation was announced, a folder may close to where its icon stood as it
+     * opened. So the icons stand still from the moment the launcher is back on screen until the
+     * flight is over, all the while the launcher is anywhere but on its home screen (a folder, the
+     * menu, a drag), and a little after that.
+     */
+    override fun busy(): Boolean {
+        val activity = home?.get() ?: return true
+        val now = SystemClock.uptimeMillis()
+        val state = state(activity)
+        if (state != null && state !== homeState) {
+            if (homeState == null && state.name == HOME_STATE) {
+                homeState = state
+            } else {
+                // Asked on every call, before the cheaper reasons below: this is what keeps the hold going after the state.
+                settleUntil = now + if (FOLDER_STATE in state.name) FOLDER_MS else SETTLE_MS
+                return true
+            }
+        }
+        return now < closeUntil || now < openUntil || now < settleUntil || now - resumedAt < RESUME_MS || !activity.hasWindowFocus() || ShakeToFall.homeBusy()
+    }
+
+    /** The launcher's state (WORKSPACE, USER_FOLDER, MENU, DRAG, ...), null when it cannot be asked. */
+    private fun state(activity: Activity): Enum<*>? {
+        if (!stateAsked) {
+            stateAsked = true
+            stateGetter = runCatching { activity.javaClass.getMethod("getState") }.getOrNull()
+            if (stateGetter == null) HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's getState()")
+        }
+        val getter = stateGetter ?: return null
+        return runCatching { getter.invoke(activity) as? Enum<*> }.getOrNull()
+    }
 
     override fun strength(resolver: ContentResolver): Int {
         dockShare = Settings.Global.getInt(resolver, SETTING_DOCK_STRENGTH, 100).coerceIn(0, MAX_STRENGTH) / 100f
@@ -93,7 +264,13 @@ internal object IconParallax : TiltShift("IconParallax") {
      */
     override fun collect(add: (View, TiltKind) -> Unit) {
         val activity = home?.get() ?: return
-        fun view(name: String): View? = activity.findViewById(activity.resources.getIdentifier(name, "id", ShakeToFall.LAUNCHER))
+        // Asked for every second while the icons move: a view found once is kept while it is attached.
+        fun view(name: String): View? {
+            views[name]?.get()?.takeIf { it.isAttachedToWindow }?.let { return it }
+            val id = ids.getOrPut(name) { activity.resources.getIdentifier(name, "id", ShakeToFall.LAUNCHER) }
+            if (id == 0) return null
+            return activity.findViewById<View>(id)?.also { views[name] = WeakReference(it) }
+        }
         fun cells(layout: View) {
             val group = layout as? ViewGroup ?: return
             for (i in 0 until group.childCount) {

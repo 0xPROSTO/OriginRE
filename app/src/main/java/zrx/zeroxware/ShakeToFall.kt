@@ -46,7 +46,7 @@ object ShakeToFall {
     internal const val SETTING_TEST_GRAVITY = "zeroxware_shake_physics_gravity"
 
     internal const val LAUNCHER = "com.bbk.launcher2"
-    private const val LAUNCHER_ACTIVITY = "com.bbk.launcher2.Launcher"
+    internal const val LAUNCHER_ACTIVITY = "com.bbk.launcher2.Launcher"
     /** OriginOS 7's launcher inlines Activity.onResume into this class, so the hooks go here. */
     private const val LAUNCHER_LIFECYCLE = "com.bbk.launcher2.LauncherMain"
     private const val PLUGIN = "com.vivo.systemuiplugin"

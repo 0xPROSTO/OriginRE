@@ -173,12 +173,25 @@ abstract class DiagnosticHook(priority: Int = 50) : XC_MethodHook(priority) {
         @Volatile var changed = false
     }
     private val states = ConcurrentHashMap<Member, Array<State>>()
-    protected open fun beforeSafe(param: MethodHookParam) {}
-    protected open fun afterSafe(param: MethodHookParam) {}
+    /** A side nobody overrode says so on its first call and costs nothing from then on. */
+    @Volatile private var noBefore = false
+    @Volatile private var noAfter = false
+    protected open fun beforeSafe(param: MethodHookParam) {
+        noBefore = true
+    }
+    protected open fun afterSafe(param: MethodHookParam) {
+        noAfter = true
+    }
 
-    final override fun beforeHookedMethod(param: MethodHookParam) = invokeSafe(param, true)
-    final override fun afterHookedMethod(param: MethodHookParam) = invokeSafe(param, false)
-    fun invokeAfter(param: MethodHookParam) = invokeSafe(param, false)
+    final override fun beforeHookedMethod(param: MethodHookParam) {
+        if (!noBefore) invokeSafe(param, true)
+    }
+    final override fun afterHookedMethod(param: MethodHookParam) {
+        if (!noAfter) invokeSafe(param, false)
+    }
+    fun invokeAfter(param: MethodHookParam) {
+        if (!noAfter) invokeSafe(param, false)
+    }
 
     private fun invokeSafe(param: MethodHookParam, before: Boolean) {
         val running = active.get()!!
