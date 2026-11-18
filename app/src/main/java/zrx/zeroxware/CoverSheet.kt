@@ -164,6 +164,8 @@ internal object CoverSheet {
     private val samples = ArrayDeque<Pair<Long, Float>>()
     /** The finger of a swipe the sheet took from vivo, raw y; NaN when there is none. */
     private var own = Float.NaN
+    /** The gesture the sheet took stays away from vivo to its end, also once the sheet is gone meanwhile ([reset]). */
+    private var swallow = false
     /** A touch on the open sheet that may become a swipe up for the sheet: where it went down. */
     private var swipeFrom: Pair<Float, Float>? = null
 
@@ -190,11 +192,24 @@ internal object CoverSheet {
 
     private var panel: WeakReference<View>? = null
     private var wallView: WeakReference<Wall>? = null
+    private var wallContext: Context? = null
     private var pane: WeakReference<Pane>? = null
     private var clockView: WeakReference<LockClockView>? = null
     private var qsCenter: WeakReference<View>? = null
     /** vivo's titles hidden while the sheet is on screen. */
     private val hidden = ArrayList<WeakReference<View>>(2)
+    /** Counts the returns of vivo's titles: only the latest one shows them ([reset]). */
+    private var titlesTurn = 0
+    /**
+     * vivo shows its titles again on its own, also with the sheet at rest (no frames of its own):
+     * pulling the list brings its heading back. Hidden before every draw of the shade window while
+     * the sheet is on.
+     */
+    private val titlesGuard = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (phase != Phase.IDLE) panel?.get()?.let { hideVivoTitles(it, search = false) }
+        true
+    }
+    private var guarded: WeakReference<View>? = null
     private var vivoHeader: WeakReference<View>? = null
     private var stack: WeakReference<ViewGroup>? = null
     private var flyingClock: WeakReference<View>? = null
@@ -205,7 +220,7 @@ internal object CoverSheet {
         val rawDown: Field, val currentRaw: Field, val barState: Field, val maxDrag: Field, val view: Field,
         val instantCollapse: Method, val holderInstance: Method?, val holderState: Field?,
         val resetVivo: Method?, val earlyEnter: Field?, val horizon: Field?,
-        val needSpring: Field?, val springSystems: List<Field>,
+        val needSpring: Field?, val springSystems: List<Field>, val expandAgain: Method?,
     )
 
     private val frame = Choreographer.FrameCallback { step(it) }
@@ -307,6 +322,7 @@ internal object CoverSheet {
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "shade window touches", it) }
         Cards.install(loader)
+        ClearAll.install(loader)
         HookDiagnostics.event("CoverSheet", "REGISTERED", "panel progress, drag height and holder blur")
     }
 
@@ -329,6 +345,8 @@ internal object CoverSheet {
                 runCatching { field(vivo, "mNeedSpringAnimation") }
                     .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "mNeedSpringAnimation", it) }.getOrNull(),
                 listOf("mSpringSystem", "mNotificationCenterSpringSystem").mapNotNull { runCatching { field(vivo, it) }.getOrNull() },
+                runCatching { vivo.getMethod("runFlingDragHeightAnimation", Boolean::class.javaPrimitiveType) }
+                    .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "runFlingDragHeightAnimation", it) }.getOrNull(),
             )
         }.onFailure { HookDiagnostics.event("CoverSheet", "UNSUPPORTED_SIGNATURE", "panel controller fields", it) }.getOrNull()
     }
@@ -414,6 +432,7 @@ internal object CoverSheet {
             settle(1f)
         }
         Cards.onSheet(true)
+        ClearAll.onSheet(true)
         // In place before this frame draws: the panel and the sheet never show at full size first.
         val height = panelView.height.toFloat()
         if (height > 0f) {
@@ -455,7 +474,8 @@ internal object CoverSheet {
             pane = WeakReference(Pane(holder.context).also { holder.addView(it, 0, full) })
             qsCenter = null
         }
-        if (wallView?.get() == null) wallView = wallWindow(holder.context)?.let(::WeakReference)
+        // Added again once the system has taken the window away (its view then has no parent).
+        if (wallView?.get()?.parent == null) wallView = wallWindow(holder.context)?.let(::WeakReference)
         if (!SettingCache.on(GLASS_ONLY)) Wallpaper.load(holder.context)
         if (qsCenter?.get()?.parent !== holder) {
             qsCenter = (0 until holder.childCount).map(holder::getChildAt).firstOrNull { "QSCenter" in it.javaClass.name }?.let(::WeakReference)
@@ -471,7 +491,19 @@ internal object CoverSheet {
         }
         prepareClock(holder, height)
         hideVivoTitles(panelView, search = true)
+        guardTitles(panelView)
         return true
+    }
+
+    /** Hides vivo's titles before every draw of [panelView]'s window; null stops that. */
+    private fun guardTitles(panelView: View?) {
+        val was = guarded?.get()
+        if (was === panelView) return
+        was?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(titlesGuard)
+        guarded = panelView?.let {
+            it.viewTreeObserver.addOnPreDrawListener(titlesGuard)
+            WeakReference(it)
+        }
     }
 
     /**
@@ -486,7 +518,9 @@ internal object CoverSheet {
     private fun wallWindow(shade: Context): Wall? = runCatching {
         val display = runCatching { shade.display }.getOrNull()
             ?: shade.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        val context = shade.createWindowContext(display, WALL_WINDOW, null)
+        // One window context (a window token of its own in the window manager) for every window added.
+        val context = wallContext?.takeIf { it.display?.displayId == display.displayId }
+            ?: shade.createWindowContext(display, WALL_WINDOW, null).also { wallContext = it }
         val wall = Wall(context).apply { visibility = View.GONE }
         val params = android.view.WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, WALL_WINDOW,
@@ -655,6 +689,21 @@ internal object CoverSheet {
     private fun settle(to: Float) {
         phase = Phase.SETTLE
         target = to
+        if (to == 1f) keepVivoOpen()
+    }
+
+    /**
+     * A swipe up vivo saw marks its panel as collapsing (`VivoPanelHolderState` 2) while its drag
+     * height is still held at the maximum, and nothing marks it open again when the sheet goes back
+     * down (let go short, or caught on its way up): open with vivo "collapsing" the sheet took it
+     * for vivo closing the panel, and the wallpaper gave way to the glass with the sheet still
+     * down. vivo's own fling back to the expanded panel marks it open again.
+     */
+    private fun keepVivoOpen() {
+        if (!vivoCollapsing() || vivoProgress < 0.995f) return
+        val f = fields ?: return
+        runCatching { f.expandAgain?.invoke(controller, true) }
+            .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "panel open again", it) }
     }
 
     private fun schedule() {
@@ -822,7 +871,6 @@ internal object CoverSheet {
             panelView.setAnimationMatrix(if (moved) matrix else null)
             panelMoved = moved
         }
-        hideVivoTitles(panelView, search = false)
         val shown = smooth(wallIn())
         val sharp = smooth(((wall - WALL_IN_SHARE) / (1f - WALL_IN_SHARE)).coerceIn(0f, 1f))
         // vivo's sideways switch moves the panel, fades its content and shrinks it: the sheet's own views go along.
@@ -880,11 +928,13 @@ internal object CoverSheet {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 own = Float.NaN
+                swallow = false
                 val height = panel?.get()?.height?.toFloat() ?: 0f
                 if (phase == Phase.SETTLE && target == 0f && vivoProgress >= 0.995f && height > 0f) {
                     // Caught on its way up, over the still open panel: the whole touch is the
                     // sheet's (vivo does not track a new touch here) and it follows the finger again.
                     own = event.rawY
+                    swallow = true
                     phase = Phase.OPEN_DRAG
                     anchor = own - s * height
                     velocity = 0f
@@ -893,7 +943,7 @@ internal object CoverSheet {
                     schedule()
                     return true
                 }
-                swipeFrom = if (phase == Phase.OPEN && s >= 1f && offCards(event.rawX, event.rawY)) event.rawX to event.rawY else null
+                swipeFrom = if (openOrOpening() && offCards(event.rawX, event.rawY)) event.rawX to event.rawY else null
                 return false
             }
             MotionEvent.ACTION_MOVE -> {
@@ -902,36 +952,48 @@ internal object CoverSheet {
                     schedule()
                     return true
                 }
+                if (swallow) return true
                 val (x, y) = swipeFrom ?: return false
                 val slop = android.view.ViewConfiguration.get(window.context).scaledTouchSlop
                 val dx = event.rawX - x
                 val dy = event.rawY - y
                 if (abs(dx) <= slop && abs(dy) <= slop) return false
                 swipeFrom = null
-                if (dy >= 0f || abs(dx) >= abs(dy) || phase != Phase.OPEN) return false
+                if (dy >= 0f || abs(dx) >= abs(dy) || !openOrOpening()) return false
                 val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
                 runCatching { window.dispatchTouchEvent(cancel) }
                     .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "cancel", it) }
                 cancel.recycle()
                 own = event.rawY
+                swallow = true
                 phase = Phase.CLOSE_DRAG
-                anchor = own
+                // From where the sheet is: it may still be settling.
+                anchor = own + (1f - s.coerceAtMost(1f)) * (panel?.get()?.height ?: 0)
                 samples.clear()
                 schedule()
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 swipeFrom = null
-                if (own.isNaN()) return false
+                if (own.isNaN()) {
+                    // The sheet's own cancel to vivo (swallow is set after it) goes on to vivo.
+                    val taken = swallow
+                    swallow = false
+                    return taken
+                }
+                swallow = false
                 // The finger left: the frame after this one settles the sheet by its speed.
                 samples.addLast(SystemClock.uptimeMillis() to event.rawY)
                 own = Float.NaN
                 schedule()
                 return true
             }
-            else -> return !own.isNaN()
+            else -> return !own.isNaN() || swallow
         }
     }
+
+    /** Open, or let go and on its way down: a swipe up from off the cards (iOS's home bar) takes it back up. */
+    private fun openOrOpening() = (phase == Phase.OPEN && s >= 1f) || (phase == Phase.SETTLE && target == 1f)
 
     /**
      * Whether a touch at the raw point misses the notifications: over the clock, below the last
@@ -981,20 +1043,24 @@ internal object CoverSheet {
         frost = 0f
         panel?.get()?.setAnimationMatrix(null)
         panelMoved = false
+        guardTitles(null)
         for (ref in listOf(wallView, pane, clockView)) ref?.get()?.visibility = View.GONE
         pane?.get()?.off()
         // vivo is still putting its titles away (its status bar clock flies back from the header):
         // shown in this frame, the clock flashed big where the header stands. Shown once it is done,
-        // unless a new sheet has hidden them again meanwhile.
+        // unless a new sheet has hidden them again meanwhile; the return of an earlier sheet's,
+        // still pending when a quick one opened and closed, is left to this one.
         val titles = hidden.toList()
         hidden.clear()
         if (titles.isNotEmpty()) {
+            val turn = ++titlesTurn
             val back = Runnable {
-                if (phase == Phase.IDLE) for (ref in titles) ref.get()?.takeIf { view -> hidden.none { it.get() === view } }?.setAnimationMatrix(null)
+                if (phase == Phase.IDLE && turn == titlesTurn) for (ref in titles) ref.get()?.setAnimationMatrix(null)
             }
             if (panel?.get()?.postDelayed(back, TITLES_BACK_MS) != true) back.run()
         }
         Cards.onSheet(false)
+        ClearAll.onSheet(false)
         // Gone with the control center on screen: its blur as vivo set it, no longer scaled.
         if (bgShare > 0f) {
             bgShare = 0f
@@ -1156,9 +1222,11 @@ internal object CoverSheet {
             }
         }
 
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            post(ticker)
+        /** The clock ticks only while the sheet is on screen: the pane stays in the holder, gone, between sheets. */
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            removeCallbacks(ticker)
+            if (isVisible) post(ticker)
         }
 
         override fun onDetachedFromWindow() {
@@ -1228,12 +1296,21 @@ internal object CoverSheet {
         private var loadedId = -1
         private var loadedAt = 0L
 
+        /** One worker for every opening's look at the wallpaper, gone after a while unused. */
+        private val worker by lazy {
+            java.util.concurrent.ThreadPoolExecutor(0, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { task ->
+                Thread({
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                    task.run()
+                }, "ZeroXWareCoverSheet")
+            }
+        }
+
         fun load(context: Context) {
             if (loading) return
             loading = true
             val app = context.applicationContext
-            Thread({
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            worker.execute {
                 runCatching {
                     val manager = WallpaperManager.getInstance(app)
                     val lockId = runCatching { manager.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
@@ -1248,17 +1325,20 @@ internal object CoverSheet {
                     file?.use { pfd ->
                         @Suppress("DEPRECATION")
                         val decoder = BitmapRegionDecoder.newInstance(pfd.fileDescriptor, false)!!
-                        val w = decoder.width
-                        val h = decoder.height
-                        // A picture wider than the screen's shape is cropped from its left, as vivo crops it.
-                        val cropW = min(w, (h * screenW.toFloat() / screenH).toInt().coerceAtLeast(1))
-                        val options = BitmapFactory.Options().apply {
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                            inSampleSize = max(1, (h / screenH.toFloat()).toInt())
-                            inMutable = true
+                        var decoded = try {
+                            val w = decoder.width
+                            val h = decoder.height
+                            // A picture wider than the screen's shape is cropped from its left, as vivo crops it.
+                            val cropW = min(w, (h * screenW.toFloat() / screenH).toInt().coerceAtLeast(1))
+                            val options = BitmapFactory.Options().apply {
+                                inPreferredConfig = Bitmap.Config.ARGB_8888
+                                inSampleSize = max(1, (h / screenH.toFloat()).toInt())
+                                inMutable = true
+                            }
+                            decoder.decodeRegion(Rect(0, 0, cropW, h), options)
+                        } finally {
+                            decoder.recycle()
                         }
-                        var decoded = decoder.decodeRegion(Rect(0, 0, cropW, h), options)
-                        decoder.recycle()
                         if (!decoded.isMutable) decoded = decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
                         Canvas(decoded).drawColor(DIM)
                         blurred = blur(decoded)
@@ -1268,7 +1348,7 @@ internal object CoverSheet {
                     }
                 }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "lock wallpaper", it) }
                 loading = false
-            }, "ZeroXWareCoverSheet").start()
+            }
         }
 
         private fun blur(source: Bitmap): Bitmap {
@@ -1360,8 +1440,9 @@ internal object CoverSheet {
         fun onSheet(on: Boolean) {
             if (onSheet == on) return
             onSheet = on
+            // Detached cards too: a row out of the list keeps its look and may come back into it.
             for ((card, lock) in cards.entries.toList()) {
-                if (lock == on || !card.isAttachedToWindow) continue
+                if (lock == on) continue
                 runCatching {
                     // A card vivo set up for the shade since may have become a heads-up one.
                     if (backgroundType?.invoke(card) != 0) return@runCatching
@@ -1369,6 +1450,82 @@ internal object CoverSheet {
                     cards[card] = on
                     card.invalidate()
                 }.onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "card look", it) }
+            }
+        }
+    }
+
+    /**
+     * vivo's button that clears the notifications is glass of what lies under it in the shade's own
+     * window (content type 1 drawn on the window's underlay: `setMaterial(style, 1)` and
+     * `setMaterialDrawOnHwUnderlay`, its icon too). On the sheet the wallpaper is a window of its
+     * own behind the shade's and the holder blur is held at 0: with no card behind it the button
+     * had nothing to bend and was clear. On the sheet vivo's own set-up of the button
+     * (`updateBlurVisible`) gives it glass of what lies behind the window, as the cards; once the
+     * sheet is gone it is set up as vivo has it.
+     */
+    private object ClearAll {
+        private const val BUTTON = "com.vivo.systemui.statusbar.ui.NotificationClearAllImageView"
+        private const val BUILDER = "com.spacesystem.materialsdk.Builder"
+        private const val DELEGATOR = "com.vivo.blur.VivoMaterialBlurDelegator"
+        private const val IN_WINDOW = 1
+        private const val BEHIND_WINDOW = 2
+
+        private var setUp: Method? = null
+        private var onSheet = false
+        /** vivo sets a button up while the sheet is on: its in-window glass becomes glass of what lies behind the window. */
+        private var behind = false
+        private val buttons = java.util.WeakHashMap<View, Boolean>()
+
+        fun install(loader: ClassLoader) {
+            runCatching {
+                val button = Class.forName(BUTTON, false, loader)
+                val update = button.getMethod("updateBlurVisible")
+                val builder = Class.forName(BUILDER, false, loader)
+                val delegator = Class.forName(DELEGATOR, false, loader)
+                val int = Int::class.javaPrimitiveType
+                val material = builder.getMethod("setMaterial", int, int)
+                val force = delegator.getMethod("setMaterialForce", View::class.java, int, int)
+                val underlay = delegator.getMethod("setMaterialDrawOnHwUnderlay", View::class.java, Boolean::class.javaPrimitiveType)
+                HookBridge.hookMethod(update, object : DiagnosticHook() {
+                    override fun beforeSafe(param: MethodHookParam) {
+                        (param.thisObject as? View)?.let { buttons[it] = onSheet }
+                        behind = onSheet
+                    }
+
+                    override fun afterSafe(param: MethodHookParam) {
+                        behind = false
+                    }
+                })
+                // Glass mode (Builder.setMaterial(style, 1)) and plain blur (setMaterialForce(view, 0, 1)).
+                HookBridge.hookMethod(material, object : DiagnosticHook() {
+                    override fun beforeSafe(param: MethodHookParam) {
+                        if (behind && param.args[1] == IN_WINDOW) param.args[1] = BEHIND_WINDOW
+                    }
+                })
+                HookBridge.hookMethod(force, object : DiagnosticHook() {
+                    override fun beforeSafe(param: MethodHookParam) {
+                        if (behind && param.args[2] == IN_WINDOW) param.args[2] = BEHIND_WINDOW
+                    }
+                })
+                HookBridge.hookMethod(underlay, object : DiagnosticHook() {
+                    override fun beforeSafe(param: MethodHookParam) {
+                        if (behind && param.args[1] == true) param.args[1] = false
+                    }
+                })
+                setUp = update
+            }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "clear all button look", it) }
+        }
+
+        fun onSheet(on: Boolean) {
+            if (onSheet == on) return
+            onSheet = on
+            val update = setUp ?: return
+            for ((button, look) in buttons.entries.toList()) {
+                if (look == on) continue
+                runCatching {
+                    update.invoke(button)
+                    button.invalidate()
+                }.onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "clear all button look", it) }
             }
         }
     }

@@ -46,9 +46,11 @@ import kotlin.math.roundToInt
  *   variants, in the panel's order Content, Vibrant, Neutral, Expressive, Monochrome, Fruit salad,
  *   light or dark with the system and at its contrast. The plate is `secondaryContainer`, the
  *   glyph `primary` (`Material3ColorManager.getColorGroup`: iconColorBackground, iconColorPrimary).
+ * - Apps OnePlus drew itself (its firmware's `uxicons`, [FluxArt]): that art in the glyph colour
+ *   on the plate. vivo's own apps take the art of their OnePlus counterparts.
  * - Apps with a monochrome layer: the layer in the glyph colour on the plate; the visible icon
  *   shows the middle 3/4 of the 108dp layer (`InsetDrawable(mono, -extraInset)` on a plate of the
- *   icon's size). vivo's own apps take ZeroXWare's stand-in glyphs, as OnePlus's take its own art.
+ *   icon's size). vivo's apps without OnePlus art take ZeroXWare's stand-in glyphs.
  * - Apps without one: the icon itself, filled into the shape, turned into the glyph colour by its
  *   lightness (`handleCustomIconTheme`: light parts in dark mode, dark parts in light mode),
  *   over the plate.
@@ -90,6 +92,8 @@ internal object FluxIcons {
     private const val BASE = 150f
     /** Share of the 108dp monochrome layer the icon shows: `InsetDrawable(mono, -1/6)` on the plate. */
     private const val LAYER_SHOWN = 0.75f
+    /** A square plate wider than this (dp) is a 2×2 icon and takes OnePlus's `_2x2` art. */
+    private const val BIG_PLATE_DP = 100f
     /** The rounded corners of icons over two cells (`MorphIconUtils.SPAN_*_MASK_PATH`: 32 of 108). */
     private const val SPAN_RADIUS = 32f / 108f
 
@@ -247,13 +251,19 @@ internal object FluxIcons {
         val mask = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         Canvas(mask).drawPath(outline, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
 
-        val twin = SystemGlyphs.googleTwin(context, glyphKey)
-        val standIn = if (twin == null) SystemGlyphs.glyph(context, glyphKey) else null
-        val raw = twin ?: ThemedIcons.rawActivityIcon(context, component)
+        // OnePlus's own art from its firmware first ([FluxArt]): its apps and the third-party ones
+        // it drew (Chrome, Play, Maps), many-coloured logos in a few tones of the glyph colour.
+        val span = when {
+            !square -> if (plate.width() > plate.height()) FluxArt.Span.WIDE else FluxArt.Span.TALL
+            plate.width() / context.resources.displayMetrics.density > BIG_PLATE_DP -> FluxArt.Span.BIG
+            else -> FluxArt.Span.ONE
+        }
+        val art = FluxArt.of(context, glyphKey, component.packageName, span)
+        val twin = if (art == null) SystemGlyphs.googleTwin(context, glyphKey) else null
+        val standIn = if (art == null && twin == null) SystemGlyphs.glyph(context, glyphKey) else null
+        val raw = if (art == null) twin ?: ThemedIcons.rawActivityIcon(context, component) else null
         val monochrome: Drawable? = standIn ?: if (Build.VERSION.SDK_INT >= 33) (raw as? AdaptiveIconDrawable)?.monochrome else null
-        // OnePlus draws third-party apps from art in its firmware: a many-coloured logo (Gmail,
-        // Chrome, Play) in a few tones of the glyph colour on the plate, a plain one flat. Without
-        // that art, a foreground of several colours or a gradient is drawn in tones of its ink.
+        // Without that art, a foreground of several colours or a gradient is drawn in tones of its ink.
         val foreground = if (standIn == null) (raw as? AdaptiveIconDrawable)?.foreground else null
         val ink = foreground?.let(::inks)
 
@@ -273,6 +283,7 @@ internal object FluxIcons {
             glyph.draw(canvas)
         }
         when {
+            art != null -> drawArt(canvas, art, box, glyphColor)
             foreground != null && ink != null && ink.high - ink.low >= TONAL_SPREAD -> drawTonal(canvas, foreground, box, glyphColor, ink.high)
             monochrome != null -> flat(monochrome)
             // One colour on its own (a white logo on the app's colour): its silhouette, as a monochrome layer.
@@ -284,6 +295,27 @@ internal object FluxIcons {
         mask.recycle()
         result
     }.onFailure { HookDiagnostics.event("FluxIcons", "CALLBACK_ERROR", "render ${component.flattenToShortString()}", it) }.getOrNull()
+
+    /**
+     * OnePlus's firmware [art] in the glyph colour, its opacities kept as tones, as
+     * `UxMorphAdaptiveIconDrawable.computeForegroundLayerScaleCenterInside` lays a monochrome
+     * picture: over the whole [box], or, square art on a tall or wide icon, across its short side.
+     */
+    private fun drawArt(canvas: Canvas, art: Bitmap, box: RectF, glyphColor: Int) {
+        val squareArt = abs(art.width.toFloat() / art.height - 1f) < 0.1f
+        val scale = when {
+            !squareArt || abs(box.width() - box.height()) * 25 <= max(box.width(), box.height()) ->
+                max(box.width() / art.width, box.height() / art.height)
+            box.width() < box.height() -> box.width() / art.width
+            else -> box.height() / art.height
+        }
+        val w = art.width * scale / 2f
+        val h = art.height * scale / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = PorterDuffColorFilter(glyphColor, PorterDuff.Mode.SRC_IN)
+        }
+        canvas.drawBitmap(art, null, RectF(box.centerX() - w, box.centerY() - h, box.centerX() + w, box.centerY() + h), paint)
+    }
 
     /** A foreground's ink (its darkness, 1 - lightness): its 5th and 95th percentile over its solid pixels, and how much of the shape they cover. */
     private class Ink(val low: Float, val high: Float, val cover: Float)
