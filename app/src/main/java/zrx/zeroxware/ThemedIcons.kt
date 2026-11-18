@@ -723,6 +723,12 @@ object ThemedIcons {
         return Plate(mask, rect)
     }
 
+    /** Where vivo's plate stands in its icon bitmap; null for a bare logo. */
+    internal fun plateBounds(icon: Bitmap): Rect? = plateMask(icon, icon.width, icon.height)?.let { plate ->
+        plate.mask.recycle()
+        plate.bounds
+    }
+
     /** The activity's icon straight from the app's resources, before vivo themes it in the launcher. */
     internal fun rawActivityIcon(context: Context, component: ComponentName): Drawable? = runCatching {
         val pm = context.packageManager

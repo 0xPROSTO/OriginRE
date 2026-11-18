@@ -125,6 +125,14 @@ object FeatureCatalog {
     private const val PLUGIN = "com.vivo.systemuiplugin"
 
     private fun glassIcons(values: Values) = values.on(ThemedIcons.SETTING_THEMED_GLASS)
+    private fun flux(values: Values) = values.on(FluxIcons.SETTING)
+
+    /** The Flux colour, written by the swatch row ("flux_colors") rather than shown itself. */
+    val FLUX_COLOR = ChoiceOption(FluxIcons.SETTING_COLOR, Txt("Цвет", "Colour"), null, "0",
+        (0 until FluxIcons.COLOR_COUNT).map { Choice(it.toString(), Txt("$it", "$it")) }, Restart.LAUNCHER, visible = { false })
+    /** The Flux shape, written by the row of shapes ("flux_shapes"): six names do not fit a segmented row. */
+    val FLUX_SHAPE = ChoiceOption(FluxIcons.SETTING_SHAPE, Txt("Форма", "Shape"), null, FluxIcons.SHAPE_DEFAULT,
+        FluxIcons.SHAPES.map { Choice(it, Txt(it, it)) }, Restart.LAUNCHER, visible = { false })
 
     val categories: List<Category> = listOf(
         Category(
@@ -191,7 +199,7 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, сдвиг от наклона, физика", "Themed and glass icons, icon packs, tilt shift, physics"),
+            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, сдвиг от наклона, тряска, физика", "Themed and glass icons, icon packs, tilt shift, jiggle, physics"),
             Icons.Rounded.GridView, listOf(LAUNCHER), listOf(
                 Group(Txt("Значки", "Icons"), listOf(
                     SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("Цвета Material You для значков рабочего стола", "Material You colours for launcher icons"), restart = Restart.LAUNCHER, extra = { on ->
@@ -207,6 +215,20 @@ object FeatureCatalog {
                     SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, 65..118, "%", Restart.LAUNCHER,
                         visible = { it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) })
                 )),
+                Group(Txt("Значки OxygenOS", "OxygenOS icons"), listOf(
+                    SwitchOption(FluxIcons.SETTING, Txt("Flux", "Flux"), Txt("Двухцветные значки под цвет обоев, как стиль Flux в OxygenOS 16. Заменяет тематические и стеклянные", "Two-tone icons matching the wallpaper, like OxygenOS 16's Flux style. Takes over from themed and glass icons"), restart = Restart.LAUNCHER),
+                    BlockOption("flux_colors", visible = ::flux),
+                    FLUX_COLOR,
+                    BlockOption("flux_shapes", visible = ::flux),
+                    FLUX_SHAPE,
+                    SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxIcons.RADIUS_DEFAULT, FluxIcons.RADII, "", Restart.LAUNCHER,
+                        visible = { flux(it) && it.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT) == FluxIcons.SHAPE_SQUARE },
+                        ends = Txt("Квадрат", "Square") to Txt("Круг", "Circle")),
+                    SliderOption(FluxIcons.SETTING_SIZE, Txt("Размер значков", "Icon size"), FluxIcons.SIZE_DEFAULT, FluxIcons.SIZES, "", Restart.LAUNCHER,
+                        visible = ::flux, summary = Txt("Шкала OnePlus: 56 — по умолчанию, как значки vivo", "OnePlus's scale: 56 is the default, as large as vivo's icons"),
+                        ends = Txt("Меньше", "Smaller") to Txt("Больше", "Larger"))
+                ), Txt("Значки без монохромного слоя перекрашиваются по яркости картинки, как в OxygenOS. Цвета меняются вместе с обоями: рабочий стол перезапустится сам, когда вы с него уйдёте.",
+                    "Icons without a monochrome layer are recoloured by the picture's lightness, as on OxygenOS. Colours follow the wallpaper: the home screen restarts itself once you leave it.")),
                 Group(Txt("Наборы значков", "Icon packs"), listOf(BlockOption("icon_packs"))),
                 Group(Txt("Наклон", "Tilt"), listOf(
                     SwitchOption(IconParallax.SETTING, Txt("Значки от наклона", "Icons follow tilt"), Txt("Значки рабочего стола и дока чуть смещаются, когда наклоняешь телефон, как в iOS 26", "Home screen and dock icons shift a little as you tilt the phone, as in iOS 26")),
@@ -222,6 +244,9 @@ object FeatureCatalog {
                         ends = Txt("Отстаёт", "Lags") to Txt("Обгоняет", "Leads")),
                     SwitchOption(IconParallax.SETTING_SEARCH, Txt("Поиск от наклона", "Search follows tilt"), Txt("Кнопка «Поиск» над доком смещается вместе со значками", "The search pill above the dock shifts together with the icons"),
                         visible = { it.on(IconParallax.SETTING) })
+                )),
+                Group(Txt("Редактирование", "Editing"), listOf(
+                    SwitchOption(IconJiggle.SETTING, Txt("Тряска значков", "Jiggling icons"), Txt("Как в iOS: пока рабочий стол редактируется или значок перетаскивается, значки, папки и виджеты покачиваются, каждый в своём ритме", "As on iOS: while the home screen is being edited or an icon is dragged, icons, folders and widgets rock, each to its own beat"))
                 )),
                 Group(Txt("Физика", "Physics"), listOf(
                     SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
@@ -277,7 +302,7 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "lockscreen", Txt("Экран блокировки", "Lock screen"), Txt("Аниме-часы, сдвиг от наклона и уведомления, которые не пропадают", "Anime clock, tilt shift and notifications that stay"),
+            "lockscreen", Txt("Экран блокировки", "Lock screen"), Txt("Аниме-часы, сдвиг от наклона, центр уведомлений как в iOS и уведомления, которые не пропадают", "Anime clock, tilt shift, an iOS-style notification center and notifications that stay"),
             Icons.Rounded.LockClock, listOf(SYSTEM_UI, PLUGIN), listOf(
                 Group(null, listOf(
                     BlockOption("clock_preview"),
@@ -295,6 +320,12 @@ object FeatureCatalog {
                         ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong"))
                 ), Txt("Работает и в центре уведомлений: там смещаются шапка с часами и список. Применяется сразу.",
                     "Works in the notification center too: its header with the clock and the list shift there. Applies live.")),
+                Group(Txt("Центр уведомлений", "Notification center"), listOf(
+                    SwitchOption(CoverSheet.SETTING, Txt("Как в iOS", "Like iOS"), Txt("Свайп сверху опускает экран блокировки стеклянным листом: нижний край идёт за пальцем, на листе крупные часы и уведомления, а когда лист встанет — обои блокировки. Свайп вверх поднимает его обратно стеклом", "A swipe from the top brings the lock screen down as a pane of glass: its bottom edge follows the finger, the sheet carries a big clock and the notifications, and the lock wallpaper once it settles. Swipe up to send it back as glass")),
+                    SwitchOption(CoverSheet.GLASS_ONLY, Txt("Без обоев", "No wallpaper"), Txt("Лист остаётся стеклом и после остановки: обои блокировки не проявляются", "The sheet stays glass once it settles: the lock wallpaper does not fade in"), visible = { it.on(CoverSheet.SETTING) }),
+                    SwitchOption(CoverSheet.ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Пиксельные девочки с экрана блокировки вместо крупных часов; дата над ними — как на экране блокировки", "The lock screen's pixel-art girls instead of the big clock; the date above them as on the lock screen"), visible = { it.on(CoverSheet.SETTING) })
+                ), Txt("Только на разблокированном телефоне; пункт управления справа остаётся как у vivo. Применяется сразу.",
+                    "Only on an unlocked phone; the control center on the right stays vivo's. Applies live.")),
                 Group(Txt("Уведомления", "Notifications"), listOf(
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Всегда показывать уведомления", "Always show notifications"), Txt("Уведомления остаются на экране блокировки, пока они есть, а не только до первой разблокировки", "Notifications stay on the lock screen while they exist, not only until the first unlock")),
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список при прокрутке не обрезается под часами, а уходит поверх них до края экрана", "A long list is not cut under the clock while scrolling, it goes over it up to the screen edge"))

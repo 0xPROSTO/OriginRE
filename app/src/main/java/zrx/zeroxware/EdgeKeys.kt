@@ -200,6 +200,8 @@ object EdgeKeys {
                 if (app.packageName != SYSTEMUI || Application.getProcessName() != SYSTEMUI) return
                 runCatching { controller = EdgeKeysController(app).also { it.start() } }
                     .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "SystemUI start", it) }
+                runCatching { PredictiveBack.syncInSystemUi(app) }
+                    .onFailure { HookDiagnostics.event("PredictiveBack", "CALLBACK_ERROR", "SystemUI start", it) }
             }
         })
         hookVolumeChanges(loader)

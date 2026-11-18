@@ -1,7 +1,10 @@
 package zrx.zeroxware
 
 import android.service.notification.StatusBarNotification
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Putting cards on vivo's island and taking them off through its own policy, as if the
@@ -18,10 +21,38 @@ internal object NativeIsland {
         shown.remove(key)
     }
 
+    /**
+     * Reflection of one plugin loader, looked up on its first card. The torch slider posts a card
+     * per level and the policy is read on every island arrival: lookups (with their diagnostic
+     * stack walks in [HookDiagnostics.findClass]) must not repeat there.
+     */
+    private class Plugin(val loader: ClassLoader) {
+        val instance: Field = HookDiagnostics.findClass("${Island.POLICY}\$INNER", true, loader)
+            .getDeclaredField("INSTANCE").apply { isAccessible = true }
+        val arrived: Method by lazy {
+            HookDiagnostics.findClass("${Island.LISTENER}\$SuperXListener", false, loader)
+                .diagnosticMethod("onSuperXNotificationArrived", StatusBarNotification::class.java)
+        }
+        val delete: Method by lazy {
+            HookDiagnostics.findClass(Island.POLICY, false, loader)
+                .diagnosticMethod("sendIslandDelete", String::class.java).apply { isAccessible = true }
+        }
+    }
+
+    /** Fields of one class by name; the class is the policy's. */
+    private class Fields(val type: Class<*>) {
+        val byName = ConcurrentHashMap<String, Field>()
+    }
+
+    // Only the newest plugin is kept: a reloaded plugin's old loader must be free to go.
+    @Volatile private var plugin: Plugin? = null
+    @Volatile private var fields: Fields? = null
+
+    private fun plugin(loader: ClassLoader): Plugin =
+        plugin?.takeIf { it.loader === loader } ?: Plugin(loader).also { plugin = it }
+
     /** The policy singleton: on OriginOS 7 it sits in a holder class, `INNER.INSTANCE`. */
-    fun policy(loader: ClassLoader): Any =
-        HookDiagnostics.findClass("${Island.POLICY}\$INNER", true, loader).getDeclaredField("INSTANCE")
-            .apply { isAccessible = true }.get(null) ?: error("policy not created yet")
+    fun policy(loader: ClassLoader): Any = plugin(loader).instance.get(null) ?: error("policy not created yet")
 
     fun listener(policy: Any): Any = read(policy, "mSuperXListener") ?: error("policy has no listener yet")
 
@@ -29,8 +60,12 @@ internal object NativeIsland {
     @Suppress("UNCHECKED_CAST")
     private fun chips(policy: Any) = read(policy, "mCurrentShowChipsNotisInfo") as? MutableMap<Any?, Any?>
 
-    private fun read(target: Any, field: String): Any? =
-        target.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(target)
+    private fun read(target: Any, name: String): Any? {
+        val type = target.javaClass
+        val known = fields?.takeIf { it.type === type } ?: Fields(type).also { fields = it }
+        val field = known.byName[name] ?: type.getDeclaredField(name).apply { isAccessible = true }.also { known.byName[name] = it }
+        return field.get(target)
+    }
 
     /** After the policy has seen [sbn], which the island should have taken when [wanted]. */
     fun settle(policy: Any, sbn: StatusBarNotification, wanted: Boolean) {
@@ -50,9 +85,7 @@ internal object NativeIsland {
         val policy = policy(loader)
         val sbn = IslandProgress.convert(card, isShown(card.key))
         // Called through the interface: the implementation may not be public.
-        HookDiagnostics.findClass("${Island.LISTENER}\$SuperXListener", false, loader)
-            .diagnosticMethod("onSuperXNotificationArrived", StatusBarNotification::class.java)
-            .invoke(listener(policy), sbn)
+        plugin(loader).arrived.invoke(listener(policy), sbn)
         if (chips(policy)?.containsKey(sbn.key) == true) shown.add(card.key)
         else HookDiagnostics.event(TAG, "NOT_APPLIED", "policy turned ${card.tag} down")
     }
@@ -61,10 +94,7 @@ internal object NativeIsland {
     fun take(loader: ClassLoader, key: String) {
         shown.remove(key)
         val business = chips(policy(loader))?.remove(key) as? String ?: return
-        HookDiagnostics.findClass(Island.POLICY, false, loader)
-            .diagnosticMethod("sendIslandDelete", String::class.java)
-            .apply { isAccessible = true }
-            .invoke(null, business)
+        plugin(loader).delete.invoke(null, business)
         HookDiagnostics.applied(TAG, "card taken down")
     }
 }

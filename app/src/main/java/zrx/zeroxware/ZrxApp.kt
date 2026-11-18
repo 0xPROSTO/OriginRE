@@ -129,10 +129,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -566,6 +570,10 @@ private fun OptionItem(option: Option, index: Int, count: Int, state: UiState, m
             "about_banner" -> Segment(index, count) { AboutBannerBlock(values, model) }
             "about_specs" -> Segment(index, count) { AboutSpecsBlock(values, model) }
             "glass_preview" -> Segment(index, count) { GlassPreview(values) }
+            "flux_colors" -> FluxColorsItem(values.int(FluxIcons.SETTING_COLOR, 0), index, count) { model.set(FeatureCatalog.FLUX_COLOR, it.toString()) }
+            "flux_shapes" -> FluxShapesItem(values.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT), values.int(FluxIcons.SETTING_RADIUS, FluxIcons.RADIUS_DEFAULT), index, count) {
+                model.set(FeatureCatalog.FLUX_SHAPE, it)
+            }
             "progress_exclusions" -> Segment(index, count) { ProgressExclusionsBlock(values) { model.setRaw(ProgressExclusions.SETTING, it) } }
             "bluetooth_devices" -> Segment(index, count) { BluetoothDevicesBlock(values) { model.setRaw(BluetoothIsland.SETTING_EXCLUDED, it) } }
         }
@@ -733,6 +741,83 @@ private fun TintItem(title: String, value: Int, index: Int, count: Int, onSelect
                     if (color == 0) Icon(Icons.Rounded.Block, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = Color.Black.copy(alpha = 0.7f))
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The Flux colours as OxygenOS's icon panel shows them ("Match wallpaper colour"): one swatch per
+ * colour variant of the wallpaper, a circle split on the diagonal into the glyph colour (upper
+ * left) and the plate colour (lower right), in the phone's current light or dark mode.
+ */
+@Composable
+private fun FluxColorsItem(value: Int, index: Int, count: Int, onSelect: (Int) -> Unit) = Segment(index, count) {
+    val context = LocalContext.current
+    val dark = ThemedIconColors.isDark(context)
+    val swatches = remember(dark) {
+        (0 until FluxIcons.COLOR_COUNT).map { runCatching { FluxIcons.colors(context, it, dark) }.getOrDefault(0xFF888888.toInt() to 0xFF444444.toInt()) }
+    }
+    Column(Modifier.padding(vertical = 16.dp)) {
+        Text(t("Цвет", "Colour"), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        Text(t("Под цвет обоев", "Match wallpaper colour"), Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            swatches.forEachIndexed { i, (plate, glyph) ->
+                val chosen = i == value
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .then(if (chosen) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                        .clickable { onSelect(i) }
+                        .padding(if (chosen) 5.dp else 0.dp)
+                        .drawBehind {
+                            drawArc(Color(plate), -45f, 180f, true)
+                            drawArc(Color(glyph), 135f, 180f, true)
+                        }
+                )
+            }
+        }
+    }
+}
+
+/** OnePlus's shapes drawn as they are, the chosen one in the accent colour; the name of the chosen one below the title. */
+@Composable
+private fun FluxShapesItem(value: String, radius: Int, index: Int, count: Int, onSelect: (String) -> Unit) = Segment(index, count) {
+    val paths = remember(radius) {
+        FluxIcons.SHAPES.associateWith { runCatching { FluxIcons.shape(it, radius).asComposePath() }.getOrNull() }
+    }
+    val name = when (value) {
+        FluxIcons.SHAPE_SQUARE -> t("Скруглённый квадрат", "Rounded square")
+        FluxIcons.SHAPE_OCTAGON -> t("Восьмиугольник", "Octagon")
+        FluxIcons.SHAPE_LEAF -> t("Лист", "Leaf")
+        FluxIcons.SHAPE_STICKER -> t("Наклейка", "Sticker")
+        FluxIcons.SHAPE_PECULIAR -> t("Подушка", "Cushion")
+        else -> t("Круг", "Circle")
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    val plain = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.padding(vertical = 16.dp)) {
+        Text(t("Форма", "Shape"), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge)
+        Text(name, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium, color = plain)
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            FluxIcons.SHAPES.forEach { kind ->
+                val chosen = kind == value
+                val path = paths[kind]
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                        .then(if (chosen) Modifier.border(2.dp, accent, RoundedCornerShape(12.dp)) else Modifier)
+                        .clickable { onSelect(kind) }
+                        .padding(7.dp)
+                        .drawBehind {
+                            if (path != null) {
+                                scale(size.width / 150f, size.height / 150f, pivot = Offset.Zero) {
+                                    drawPath(path, if (chosen) accent else plain.copy(alpha = 0.55f))
+                                }
+                            }
+                        }
+                )
             }
         }
     }

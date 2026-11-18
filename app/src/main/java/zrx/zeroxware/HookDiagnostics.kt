@@ -37,9 +37,18 @@ object HookDiagnostics {
         }
     }
 
-    fun currentApplication(): Application? = runCatching {
-        Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Application
-    }.getOrNull()
+    /** A process keeps its Application: found once, it is not looked up again. */
+    @Volatile private var application: Application? = null
+    private val currentApplicationMethod by lazy {
+        runCatching {
+            Class.forName("android.app.ActivityThread", false, Application::class.java.classLoader).getMethod("currentApplication")
+        }.getOrNull()
+    }
+
+    /** Called from hot hooks (every notification list pass): no lookups once the Application exists. */
+    fun currentApplication(): Application? = application ?: runCatching {
+        currentApplicationMethod?.invoke(null) as? Application
+    }.getOrNull()?.also { application = it }
 
     private fun flush() {
         if (pending.isEmpty()) return

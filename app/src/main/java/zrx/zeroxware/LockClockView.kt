@@ -164,8 +164,17 @@ class AnimeClockView(context: Context) : View(context) {
     fun setTime(hour: Int, minute: Int) {
         val digits = intArrayOf(hour / 10, hour % 10, minute / 10, minute % 10)
         val now = SystemClock.uptimeMillis()
+        // Unseen (the notification center's copy while it is hidden) the digits change in place:
+        // no hop animated for nobody every minute.
+        val seen = isShown
         for (i in 0..3) {
-            if (shown[i] == -1) { shown[i] = digits[i]; since[i] = now; continue }
+            if (shown[i] == -1 || !seen) {
+                if (shown[i] != digits[i]) since[i] = now
+                shown[i] = digits[i]
+                pending[i] = -1
+                hop[i] = 0f
+                continue
+            }
             if (digits[i] != shown[i] && pending[i] != digits[i]) { pending[i] = digits[i]; swap(i) }
         }
         invalidate()

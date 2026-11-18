@@ -12,8 +12,8 @@ android {
 
     defaultConfig {
         applicationId "zrx.zeroxware.originRE"
-        versionName "2.1.0"
-        versionCode 410
+        versionName "2.2.0"
+        versionCode 412
         minSdk 27
         targetSdk 36
         // vivo's OriginOS phones the module is made for are all 64-bit ARM.
@@ -60,4 +60,7 @@ dependencies {
 
     // Island player.
     implementation "androidx.media:media:1.8.0"
+
+    // Flux icons: Material colour schemes (the same version miuix already brings in).
+    implementation "com.materialkolor:material-color-utilities:4.1.1"
 }

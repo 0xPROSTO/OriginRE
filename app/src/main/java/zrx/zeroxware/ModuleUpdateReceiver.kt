@@ -10,8 +10,9 @@ class ModuleUpdateReceiver : BroadcastReceiver() {
         if (intent.action !in HANDLED) return
         SettingsMigration.run(context)
         LsposedScopeSync.start(context)
-        // vivo clears the predictive back property on boot. Restoring it needs root, which must
-        // not run on the main thread, so the broadcast stays open until it is done.
+        // Builds before 2.2 set only the predictive back property, which vivo resets from its own
+        // setting on boot. Restoring it needs root, which must not run on the main thread, so the
+        // broadcast stays open until it is done.
         val result = goAsync()
         val app = context.applicationContext
         Thread({

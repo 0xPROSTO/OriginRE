@@ -97,8 +97,7 @@ internal object IslandCards {
 
     fun noticesOn() = notice(SystemNotices.SETTING_SCREENSHOT) || notice(SystemNotices.SETTING_CLIPBOARD)
 
-    private fun notice(key: String) =
-        Island.application()?.let { SystemNotices.mode(it.contentResolver, key) == SystemNotices.ISLAND } == true
+    private fun notice(key: String) = SettingCache.int(key, SystemNotices.OFF) == SystemNotices.ISLAND
 
     /** Starts every card for the plugin behind [loader]; waits once if SystemUI has no Application yet. */
     fun start(loader: ClassLoader) {

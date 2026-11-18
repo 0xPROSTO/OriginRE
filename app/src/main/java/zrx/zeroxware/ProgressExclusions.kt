@@ -1,9 +1,5 @@
 package zrx.zeroxware
 
-import android.content.ContentResolver
-import android.os.SystemClock
-import android.provider.Settings
-
 /**
  * Apps whose progress notifications stay out of the island under "Any progress": a comma-separated
  * list of package names in Settings.Global. Their own native ProgressStyle cards still follow
@@ -12,22 +8,19 @@ import android.provider.Settings
 object ProgressExclusions {
     const val SETTING = "zeroxware_progress_excluded"
 
-    @Volatile private var cached: Set<String> = emptySet()
-    @Volatile private var cachedAt = -TTL_MS
+    /** The raw value [parsed] was made from; parsed again only when the setting changes. */
+    private class Parsed(val raw: String?, val packages: Set<String>)
+    @Volatile private var parsed: Parsed? = null
 
     fun parse(value: String?): Set<String> =
         value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSortedSet()
 
     fun format(packages: Collection<String>): String = packages.toSortedSet().joinToString(",")
 
-    fun read(resolver: ContentResolver): Set<String> {
-        val now = SystemClock.uptimeMillis()
-        if (now - cachedAt < TTL_MS) return cached
-        return parse(Settings.Global.getString(resolver, SETTING)).also {
-            cached = it
-            cachedAt = now
-        }
+    /** For hooks: the value comes from [SettingCache], kept current by an observer. */
+    fun read(): Set<String> {
+        val raw = SettingCache.string(SETTING)
+        parsed?.takeIf { it.raw == raw }?.let { return it.packages }
+        return Parsed(raw, parse(raw)).also { parsed = it }.packages
     }
-
-    private const val TTL_MS = 2_000L
 }

@@ -8,8 +8,6 @@ import android.service.notification.StatusBarNotification
 /** Which notifications count as running progress or live updates, and their SuperX progress card. */
 internal object IslandProgress {
     const val PROGRESS_STYLE = "android.app.Notification\$ProgressStyle"
-    /** Styles the island's renderer can draw, by the part of the template name after the `$`. */
-    private val DRAWN = setOf("", "ProgressStyle", "MetricStyle")
     private const val CONVERTED = "zrx.zeroxware.convertedProgress"
     private const val SUPERX = "notification.superx."
     private val CHAT_ACTIONS = setOf(Notification.Action.SEMANTIC_ACTION_REPLY, Notification.Action.SEMANTIC_ACTION_MARK_AS_READ)
@@ -17,9 +15,18 @@ internal object IslandProgress {
 
     private fun template(notification: Notification) = notification.extras.getString(Notification.EXTRA_TEMPLATE).orEmpty()
 
-    fun isProgressStyle(notification: Notification) = template(notification).substringAfterLast('$') == "ProgressStyle"
+    /** [template] names [style] (the part after the `$`), compared in place: this runs on every list pass. */
+    private fun isStyle(template: String, style: String) = template.endsWith(style) &&
+        (template.length == style.length || template[template.length - style.length - 1] == '$')
 
-    fun isDrawn(notification: Notification) = template(notification).substringAfterLast('$') in DRAWN
+    fun isProgressStyle(notification: Notification) = isStyle(template(notification), "ProgressStyle")
+
+    /** Styles the island's renderer can draw: none, ProgressStyle or MetricStyle. */
+    fun isDrawn(notification: Notification): Boolean {
+        val template = template(notification)
+        return template.isEmpty() || template.endsWith('$') ||
+            isStyle(template, "ProgressStyle") || isStyle(template, "MetricStyle")
+    }
 
     fun isConverted(notification: Notification) = notification.extras.getBoolean(CONVERTED, false)
 

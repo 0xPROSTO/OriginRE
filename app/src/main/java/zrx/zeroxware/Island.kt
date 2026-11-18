@@ -3,7 +3,6 @@ package zrx.zeroxware
 import android.app.Application
 import android.graphics.drawable.Icon
 import android.os.Build
-import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.view.View
 import android.view.ViewGroup
@@ -223,10 +222,8 @@ object Island {
     }
 
     /** "Any progress" is on and [sbn]'s app is not excluded from it. */
-    private fun progressFrom(sbn: StatusBarNotification): Boolean {
-        val app = application() ?: return false
-        return anyProgress() && sbn.packageName !in ProgressExclusions.read(app.contentResolver)
-    }
+    private fun progressFrom(sbn: StatusBarNotification) =
+        anyProgress() && sbn.packageName !in ProgressExclusions.read()
 
     /** Asks ART to drop compiled code for [method], so callers that inlined it see the hook. */
     private fun deoptimize(method: Member) {
@@ -239,7 +236,8 @@ object Island {
 
     internal fun application(): Application? = HookDiagnostics.currentApplication()
 
-    private fun on(key: String) = application()?.let { Settings.Global.getInt(it.contentResolver, key, 0) == 1 } == true
+    /** `isLiveNotification` asks for every notification on each list pass: values come from [SettingCache]. */
+    private fun on(key: String) = SettingCache.on(key)
 
     internal fun liveUpdates() = on(SETTING_LIVE_UPDATES)
     internal fun anyProgress() = on(SETTING_ANY_PROGRESS)

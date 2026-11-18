@@ -60,9 +60,7 @@ internal object SystemNotices {
         })
     }
 
-    private fun application(): Context? = runCatching {
-        HookDiagnostics.findClass("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as Context
-    }.getOrNull()
+    private fun application(): Context? = HookDiagnostics.currentApplication()
 
     // ---------------------------------------------------------------- SystemUI
 

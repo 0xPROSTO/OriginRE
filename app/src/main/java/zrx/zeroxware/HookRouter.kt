@@ -21,15 +21,13 @@ object HookRouter {
         val loader = target.classLoader
         if (target.packageName in GlassStyleHook.PACKAGES) guarded("GlassStyleHook") { GlassStyleHook.install() }
         when (target.packageName) {
-            SYSTEM -> {
-                guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
-                guarded("PredictiveBack") { PredictiveBack.restoreFromSystemServer(loader) }
-            }
+            SYSTEM -> guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
             SYSTEMUI -> {
                 guarded("EdgeKeys") { EdgeKeys.installSystemUi(loader) }
                 guarded("Island") { Island.install(loader) }
                 guarded("ShakeControlCenter") { ShakeToFall.installControlCenter() }
                 guarded("ShadeParallax") { ShadeParallax.install(loader) }
+                guarded("CoverSheet") { CoverSheet.install(loader) }
                 guarded("AospElementsHook") { AospElementsHook.install(loader) }
                 guarded("NotificationGlassHook") { NotificationGlassHook.install(loader) }
                 guarded("LockscreenClockHook") { LockscreenClockHook.install() }
@@ -53,6 +51,7 @@ object HookRouter {
             LAUNCHER -> {
                 guarded("ShakeToFall") { ShakeToFall.install(loader) }
                 guarded("IconParallax") { IconParallax.install(loader) }
+                guarded("IconJiggle") { IconJiggle.install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
                 if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }

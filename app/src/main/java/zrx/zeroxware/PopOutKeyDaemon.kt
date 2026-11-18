@@ -14,18 +14,41 @@ import android.util.Log
  * sees both edges of every press (~30 ms) and relays them to SystemUI as the same broadcast the
  * system_server hook would send. Only devices reporting volume keys are opened (gpio/pmic keys),
  * never the touchscreen.
+ *
+ * After a reboot the daemon is gone, and vivo keeps SystemUI's request ([ACTION_ENSURE]) from
+ * starting this app: the broadcast is sent but the process never starts. The temporary root runs
+ * the scripts in [LATE_LOAD_DIR] each time it is restored, so the app leaves one there
+ * ([LATE_LOAD_SCRIPT]) that starts the daemon again once SystemUI is back. Opening the app does
+ * the same ([ensureRunning]).
  */
 object PopOutKeyDaemon {
     private const val TAG = "ZeroXWare"
     private const val PID_FILE = "/data/local/tmp/zeroxware_popout.pid"
     const val ACTION_ENSURE = "zrx.zeroxware.POP_OUT_ENSURE_DAEMON"
 
-    fun ensure(context: Context) {
+    /** BakaSU runs every script here when root comes back (Vector's own start sits in it). */
+    private const val LATE_LOAD_DIR = "/data/adb/late-load.d"
+    private const val LATE_LOAD_SCRIPT = "$LATE_LOAD_DIR/60-zeroxware-keys.sh"
+
+    private fun needed(context: Context): Pair<Boolean, Boolean> {
         val r = context.contentResolver
-        val needed = listOf(EdgeKeys.SETTING_ENABLED, EdgeKeys.SETTING_POWER_ASSISTANT)
-            .any { Settings.Global.getInt(r, it, 0) == 1 }
         val assistant = Settings.Global.getInt(r, EdgeKeys.SETTING_POWER_ASSISTANT, 0) == 1
-        root((if (assistant) HOLD_ON else HOLD_OFF) + if (needed) STOP + START else STOP)
+        val needed = assistant || Settings.Global.getInt(r, EdgeKeys.SETTING_ENABLED, 0) == 1
+        return needed to assistant
+    }
+
+    /** A switch changed: the daemon restarts or stops, and the after-root script follows. */
+    fun ensure(context: Context) {
+        val (needed, assistant) = needed(context)
+        // The script goes first: START exits early when it finds no key devices.
+        root(lateLoad(needed) + (if (assistant) HOLD_ON else HOLD_OFF) + (if (needed) STOP + START else STOP))
+    }
+
+    /** The app opened: starts the daemon only when it should run and does not. */
+    fun ensureRunning(context: Context) {
+        val (needed, assistant) = needed(context)
+        if (!needed) return root(lateLoad(false))
+        root(lateLoad(true) + (if (assistant) HOLD_ON else "") + "\nif ! $ALIVE; then\n$STOP\n$START\nfi\n")
     }
 
     /**
@@ -54,10 +77,12 @@ object PopOutKeyDaemon {
 
     fun stop() = root(STOP)
 
+    /** Runs [script] as root in init's mount namespace (an app's own hides /data/adb's real contents). */
     private fun root(script: String) {
         Thread {
             runCatching {
-                val process = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+                val process = ProcessBuilder("su", "-c", "nsenter -t 1 -m sh").redirectErrorStream(true).start()
+                process.outputStream.bufferedWriter().use { it.write(script); it.newLine() }
                 val output = process.inputStream.bufferedReader().readText().trim()
                 val code = process.waitFor()
                 if (code != 0 || output.isNotEmpty()) Log.i(TAG, "exit=$code $output")
@@ -65,8 +90,19 @@ object PopOutKeyDaemon {
         }.start()
     }
 
+    /**
+     * The pid file outlives a reboot, and a stale number may by then belong to someone else's
+     * process group: only a group whose leader is our reader (its command line names the pid
+     * file) is ever signalled.
+     */
+    private val ALIVE = """{ [ -f $PID_FILE ] && grep -q zeroxware_popout /proc/$(cat $PID_FILE)/cmdline 2>/dev/null; }"""
+
     private val STOP = """
-        if [ -f $PID_FILE ]; then pg=$(cat $PID_FILE); kill -TERM -${'$'}pg 2>/dev/null || kill -TERM ${'$'}pg 2>/dev/null; rm -f $PID_FILE; fi
+        if [ -f $PID_FILE ]; then
+            pg=$(cat $PID_FILE)
+            if grep -q zeroxware_popout /proc/${'$'}pg/cmdline 2>/dev/null; then kill -TERM -${'$'}pg 2>/dev/null || kill -TERM ${'$'}pg 2>/dev/null; fi
+            rm -f $PID_FILE
+        fi
     """
 
     // One getevent per device (it opens a single path; without one it would read the touchscreen).
@@ -89,6 +125,46 @@ object PopOutKeyDaemon {
             wait
         ' </dev/null >/dev/null 2>&1 &
     """
+
+    /**
+     * Writes or removes [LATE_LOAD_SCRIPT]. The script returns at once (root restore waits for
+     * it): a detached copy of itself waits until zygote has been restarted and SystemUI answers,
+     * then starts the reader if a switch still asks for it.
+     */
+    private fun lateLoad(wanted: Boolean): String {
+        if (!wanted) return "\nrm -f $LATE_LOAD_SCRIPT\n"
+        val assistant = EdgeKeys.SETTING_POWER_ASSISTANT
+        // Built line by line: the shebang and the here-document end must start their lines.
+        val body = listOf(
+            "#!/system/bin/sh",
+            "# ZeroXWare: starts the Pop Out / power-hold key reader each time root is restored.",
+            "# Written by the ZeroXWare app; it removes this file when both switches are off.",
+            "if [ \"\$1\" != wait ]; then",
+            "    setsid /system/bin/sh \"\$0\" wait </dev/null >/dev/null 2>&1 &",
+            "    exit 0",
+            "fi",
+            "sleep 20",
+            "n=0",
+            "until [ -n \"\$(pidof com.android.systemui)\" ] && [ -n \"\$(settings get global $assistant 2>/dev/null)\" ]; do",
+            "    n=\$((n + 1)); [ \$n -gt 90 ] && exit 0; sleep 2",
+            "done",
+            "sleep 5",
+            "[ \"\$(settings get global $assistant)\" = 1 ] || [ \"\$(settings get global ${EdgeKeys.SETTING_ENABLED})\" = 1 ] || exit 0",
+            "if $ALIVE; then exit 0; fi",
+            STOP,
+            START,
+        ).joinToString("\n")
+        return listOf(
+            "",
+            "if [ -d $LATE_LOAD_DIR ]; then",
+            "cat > $LATE_LOAD_SCRIPT.tmp <<'ZEROXWARE_EOF'",
+            body,
+            "ZEROXWARE_EOF",
+            "chmod 700 $LATE_LOAD_SCRIPT.tmp && mv -f $LATE_LOAD_SCRIPT.tmp $LATE_LOAD_SCRIPT",
+            "fi",
+            "",
+        ).joinToString("\n")
+    }
 }
 
 /** SystemUI asks for the daemon on every start, so it survives SystemUI and app restarts. */

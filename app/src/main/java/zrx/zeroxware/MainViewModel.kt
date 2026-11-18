@@ -179,7 +179,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkRoot() = background({ root.check().success }) { granted -> ui.update { it.copy(root = granted) } }
+    fun checkRoot() = background({ root.check().success }) { granted ->
+        ui.update { it.copy(root = granted) }
+        // After a reboot nothing else starts the key reader: vivo keeps SystemUI's request from
+        // starting this app, so opening it brings the power-hold assistant back.
+        if (granted) PopOutKeyDaemon.ensureRunning(app)
+    }
 
     fun requestVectorScope() = LsposedScopeSync.requestAgain()
 

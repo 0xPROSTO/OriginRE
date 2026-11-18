@@ -180,7 +180,9 @@ object OriginOs7IconHook {
         val glass = options[ThemedIcons.SETTING_THEMED_GLASS] == "1"
         // Glass without themed icons, or with "keep icons", lays the glass over the app's own picture.
         val keep = selectedPack.isBlank() && glass && (!themed || options[Keys.GLASS_KEEP_ICONS] == "1")
-        if (selectedPack.isBlank() && !themed && !keep) return
+        // OxygenOS's Flux icons stand in for themed and glass ones; an icon pack still wins.
+        val flux = selectedPack.isBlank() && options[FluxIcons.SETTING] == "1"
+        if (selectedPack.isBlank() && !themed && !keep && !flux) return
         if (target == null) {
             HookDiagnostics.event("OriginOs7IconHook", "NOT_APPLIED", "${label}binding has no component")
             return
@@ -191,13 +193,16 @@ object OriginOs7IconHook {
         val source = (incoming as? Drawable) ?: BitmapDrawable(view.resources, original)
         val night = view.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         val dim = options[Keys.GLASS_DOCK_DIM] == "1" && inDock(view)
-        val key = "${System.identityHashCode(original)}:${original.generationId}:${target.flattenToString()}:$night:$keep:$dim:${options.hashCode()}"
+        // Flux colours follow the wallpaper's: its seed is part of the key.
+        val seed = if (flux) FluxIcons.seed(view.context) else 0
+        val key = "${System.identityHashCode(original)}:${original.generationId}:${target.flattenToString()}:$night:$keep:$dim:$seed:${options.hashCode()}"
         val result = cache.get(key) ?: run {
             ThemedIcons.dockDim.set(dim)
             try {
                 val bitmap = when {
                     selectedPack.isNotBlank() -> (pack ?: LiveIconPack(view.context.applicationContext).also { pack = it })
                         .iconFor(target, original, source)
+                    flux -> FluxIcons.render(view.context, original, target, SystemGlyphs.keyOf(target.packageName, target.className), FluxIcons.Look.of(options))
                     // "Keep icons" makes the glass from the picture vivo shows, not from the app's
                     // adaptive layers: icon -> glass instead of icon -> adaptive icon -> glass.
                     keep -> ThemedIcons.renderAospThemedLive(view.context, source, null, original.width, true, 1f, original, null, original.height)
@@ -220,6 +225,7 @@ object OriginOs7IconHook {
         args[0] = if (incoming is Bitmap) result else sameKind(incoming as Drawable, view, result)
         HookDiagnostics.applied("OriginOs7IconHook", label + when {
             selectedPack.isNotBlank() -> "icon pack bitmap bound"
+            flux -> "Flux bitmap bound"
             keep -> "glass over original bound"
             else -> "Material You bitmap bound"
         })
@@ -253,7 +259,7 @@ object OriginOs7IconHook {
                     val options = IconOptions.of(context)
                     val themed = options[Keys.THEMED_ICONS] == "1"
                     val glass = options[ThemedIcons.SETTING_THEMED_GLASS] == "1"
-                    if ((!themed && !glass) || options[LiveIconPack.SETTING_PACK].orEmpty().isNotBlank()) return
+                    if ((!themed && !glass) || options[LiveIconPack.SETTING_PACK].orEmpty().isNotBlank() || options[FluxIcons.SETTING] == "1") return
                     val size = badge.intrinsicWidth.takeIf { it > 0 } ?: 144
                     val key = "badge:${owner.flattenToString()}:$size:${options.hashCode()}"
                     val bitmap = cache.get(key)
@@ -286,7 +292,8 @@ object OriginOs7IconHook {
                     val dot = param.result as? Bitmap ?: return
                     if (dot.isRecycled) return
                     val context = HookDiagnostics.currentApplication() ?: return
-                    if (IconOptions.of(context)[ThemedIcons.SETTING_THEMED_GLASS] != "1") return
+                    val options = IconOptions.of(context)
+                    if (options[ThemedIcons.SETTING_THEMED_GLASS] != "1" || options[FluxIcons.SETTING] == "1") return
                     param.result = ThemedIcons.graphite(dot)
                     HookDiagnostics.applied("OriginOs7IconHook", "notification dot graphite")
                 }
@@ -302,7 +309,8 @@ object OriginOs7IconHook {
         private val keys = listOf(LiveIconPack.SETTING_PACK, Keys.THEMED_ICONS, Keys.MONET_SCALE, Keys.GLASS_KEEP_ICONS, Keys.GLASS_DOCK_DIM, Keys.GLASS_WIDGETS,
             ThemedIconColors.SETTING_COLOR, ThemedIconColors.SETTING_INVERT, ThemedIcons.SETTING_THEMED_GLASS,
             ThemedIcons.SETTING_THEMED_GLASS_TONES, LiveIconPack.SETTING_SCALE, LiveIconPack.SETTING_MONOCHROME,
-            LiveIconPack.SETTING_TINT, LiveIconPack.SETTING_INVERT, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND)
+            LiveIconPack.SETTING_TINT, LiveIconPack.SETTING_INVERT, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND,
+            FluxIcons.SETTING, FluxIcons.SETTING_COLOR, FluxIcons.SETTING_SHAPE, FluxIcons.SETTING_RADIUS, FluxIcons.SETTING_SIZE)
         @Volatile private var values: Map<String, String?>? = null
         private var observing = false
 
@@ -331,11 +339,21 @@ object OriginOs7IconHook {
         private const val MARKER = "zeroxware_glass_boot"
         @Volatile private var done = false
         private var receiver = false
+        /** The home screen is in front: a Flux rebuild waits for it to go. */
+        @Volatile private var resumed = false
+        /** The wallpaper's colours changed under Flux icons: rebuild them once the home screen is left. */
+        @Volatile private var fluxStale = false
 
         fun install(loader: ClassLoader) {
             val main = HookDiagnostics.findClass("com.bbk.launcher2.LauncherMain", false, loader)
+            FluxIcons.onSeedChanged = { context ->
+                if (IconOptions.of(context)[FluxIcons.SETTING] == "1") {
+                    if (resumed) fluxStale = true else rebuild(context, "Flux icons rebuilt for the new wallpaper")
+                }
+            }
             HookBridge.hookAllMethods(main, "onResume", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
+                    resumed = true
                     if (done || receiver) return
                     val activity = param.thisObject as? android.app.Activity ?: return
                     receiver = true
@@ -348,9 +366,24 @@ object OriginOs7IconHook {
             })
             HookBridge.hookAllMethods(main, "onStop", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
-                    (param.thisObject as? android.app.Activity)?.let { maybe(it.applicationContext) }
+                    resumed = false
+                    val context = (param.thisObject as? android.app.Activity)?.applicationContext ?: return
+                    if (fluxStale) {
+                        fluxStale = false
+                        rebuild(context, "Flux icons rebuilt for the new wallpaper")
+                        return
+                    }
+                    maybe(context)
                 }
             })
+        }
+
+        /** Marks the icons dirty and restarts the launcher, which then renders them anew. */
+        private fun rebuild(context: Context, why: String) {
+            context.createDeviceProtectedStorageContext().getSharedPreferences("com.bbk.launcher2.prefs", Context.MODE_PRIVATE)
+                .edit().putBoolean("icon_in_db_dirty", true).commit()
+            HookDiagnostics.applied("OriginOs7IconHook", why)
+            Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
         }
 
         private fun maybe(context: Context) {
@@ -362,9 +395,7 @@ object OriginOs7IconHook {
             val marker = java.io.File(storage.filesDir, MARKER)
             if (runCatching { marker.readText() }.getOrNull() == boot) return
             runCatching { marker.writeText(boot) }
-            storage.getSharedPreferences("com.bbk.launcher2.prefs", Context.MODE_PRIVATE).edit().putBoolean("icon_in_db_dirty", true).commit()
-            HookDiagnostics.applied("OriginOs7IconHook", "glass icons rebuilt once after boot $boot")
-            Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
+            rebuild(context, "glass icons rebuilt once after boot $boot")
         }
     }
 }
