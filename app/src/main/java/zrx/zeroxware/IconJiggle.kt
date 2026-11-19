@@ -20,7 +20,7 @@ import kotlin.math.sin
  * Icons that jiggle while the home screen is being edited, as on iOS: every icon, folder and
  * widget rocks about its centre by a couple of degrees and bobs a little, each on its own phase
  * and a slightly different beat, so the grid never moves in step. Widgets rock less the bigger
- * they are.
+ * they are. How far everything rocks and bobs is a setting ([SETTING_STRENGTH]), the beat stays.
  *
  * vivo's launcher has no jiggle of its own. Its edit mode is the MENU family of states (long
  * press on the wallpaper: pages shrink, the menu shows below), and an icon picked up from the
@@ -36,12 +36,16 @@ import kotlin.math.sin
  */
 internal object IconJiggle {
     const val SETTING = "zeroxware_icon_jiggle"
+    /** How far the icons rock and bob, percent of the iOS-like default; read every frame, so it applies live. */
+    const val SETTING_STRENGTH = "zeroxware_icon_jiggle_strength"
+    const val STRENGTH_DEFAULT = 100
+    val STRENGTHS = 25..300
 
     /** States of `LauncherMain.getState()` (enum m8.o.d) in which icons jiggle. */
     private val JIGGLE_STATES = setOf("MENU", "MENU_DRAG", "MENU_FOLDER", "MENU_FOLDER_DRAG", "DRAG", "USER_FOLDER_DRAG")
     private const val CELLS = "ShortcutAndWidgetContainer"
 
-    /** Rocking amplitude of an icon, degrees each way. */
+    /** Rocking amplitude of an icon at 100 % [SETTING_STRENGTH], degrees each way. */
     private const val ANGLE = 1.8f
     /** One full rock (left, right, back), ms; every view gets ±[SPREAD] of it. */
     private const val PERIOD_MS = 260f
@@ -169,7 +173,8 @@ internal object IconJiggle {
         }
         val density = activity.resources.displayMetrics.density
         val t = now / 1_000_000f
-        val bob = BOB_DP * density * amount
+        val strength = SettingCache.int(SETTING_STRENGTH, STRENGTH_DEFAULT).coerceIn(STRENGTHS) / 100f
+        val bob = BOB_DP * density * amount * strength
         for (ref in moving) {
             val view = ref.get() ?: continue
             val w = view.width
@@ -183,7 +188,7 @@ internal object IconJiggle {
                 )
             }
             val share = (ICON_DP * density / max(w, h)).coerceIn(MIN_SHARE, 1f)
-            val angle = ANGLE * share * amount * sin(wobble.phase + TWO_PI * t / wobble.period)
+            val angle = ANGLE * strength * share * amount * sin(wobble.phase + TWO_PI * t / wobble.period)
             val bobPhase = wobble.bobPhase + TWO_PI * t / wobble.bobPeriod
             matrix.setRotate(angle, w / 2f, h / 2f)
             matrix.postTranslate(bob * share * 0.33f * sin(bobPhase * 0.5f), bob * share * sin(bobPhase))

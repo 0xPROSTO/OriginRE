@@ -246,7 +246,11 @@ object FeatureCatalog {
                         visible = { it.on(IconParallax.SETTING) })
                 )),
                 Group(Txt("Редактирование", "Editing"), listOf(
-                    SwitchOption(IconJiggle.SETTING, Txt("Тряска значков", "Jiggling icons"), Txt("Как в iOS: пока рабочий стол редактируется или значок перетаскивается, значки, папки и виджеты покачиваются, каждый в своём ритме", "As on iOS: while the home screen is being edited or an icon is dragged, icons, folders and widgets rock, each to its own beat"))
+                    SwitchOption(IconJiggle.SETTING, Txt("Тряска значков", "Jiggling icons"), Txt("Как в iOS: пока рабочий стол редактируется или значок перетаскивается, значки, папки и виджеты покачиваются, каждый в своём ритме", "As on iOS: while the home screen is being edited or an icon is dragged, icons, folders and widgets rock, each to its own beat")),
+                    SliderOption(IconJiggle.SETTING_STRENGTH, Txt("Сила тряски", "Jiggle strength"), IconJiggle.STRENGTH_DEFAULT, IconJiggle.STRENGTHS, "%",
+                        visible = { it.on(IconJiggle.SETTING) },
+                        summary = Txt("Как сильно значки покачиваются; 100 % — как в iOS", "How far the icons rock; 100 % is as on iOS"),
+                        ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong"))
                 )),
                 Group(Txt("Физика", "Physics"), listOf(
                     SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
@@ -323,6 +327,8 @@ object FeatureCatalog {
                 Group(Txt("Центр уведомлений", "Notification center"), listOf(
                     SwitchOption(CoverSheet.SETTING, Txt("Как в iOS", "Like iOS"), Txt("Свайп сверху опускает экран блокировки стеклянным листом: нижний край идёт за пальцем, на листе крупные часы и уведомления, а когда лист встанет — обои блокировки. Свайп вверх поднимает его обратно стеклом", "A swipe from the top brings the lock screen down as a pane of glass: its bottom edge follows the finger, the sheet carries a big clock and the notifications, and the lock wallpaper once it settles. Swipe up to send it back as glass")),
                     SwitchOption(CoverSheet.GLASS_ONLY, Txt("Без обоев", "No wallpaper"), Txt("Лист остаётся стеклом и после остановки: обои блокировки не проявляются", "The sheet stays glass once it settles: the lock wallpaper does not fade in"), visible = { it.on(CoverSheet.SETTING) }),
+                    SwitchOption(CoverSheet.UNLOCK, Txt("Закрытие как разблокировка", "Closes like an unlock"), Txt("Свайп вверх убирает лист, как vivo убирает экран блокировки: на рабочем столе значки влетают на места (в стиле анимации разблокировки из настроек vivo), приложение приближается на место", "Swiping the sheet away brings the screen back as vivo does after an unlock: on the home screen the icons fly in (in the style of vivo's unlock animation setting), an app zooms into place"),
+                        default = true, visible = { it.on(CoverSheet.SETTING) && !it.on(CoverSheet.GLASS_ONLY) }),
                     SwitchOption(CoverSheet.ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Пиксельные девочки с экрана блокировки вместо крупных часов; дата над ними — как на экране блокировки", "The lock screen's pixel-art girls instead of the big clock; the date above them as on the lock screen"), visible = { it.on(CoverSheet.SETTING) })
                 ), Txt("Только на разблокированном телефоне; пункт управления справа остаётся как у vivo. Применяется сразу.",
                     "Only on an unlocked phone; the control center on the right stays vivo's. Applies live.")),

@@ -41,10 +41,10 @@ import kotlin.math.min
  * by distance and speed. A swipe up on the open sheet that starts off the notifications (over the
  * clock, below the list, near the bottom edge) takes it back up under the finger, as does one that
  * runs past the end of the list; going up, as on iOS's cover sheet, the wallpaper stays where it
- * is, the glass comes over it and goes up over it with the finger, and once the sheet is on its
- * way out the wallpaper gives way to the home screen; not yet fully in, it gives way to the glass
- * over the app at once. Caught on its way up, the sheet follows the finger again. The cards look
- * as on the lock screen ([Cards]).
+ * is (still coming in, it comes in fully), the glass comes over it and goes up over it with the
+ * finger, and once the sheet is on its way out the wallpaper gives way to the screen beneath,
+ * which comes back as after an unlock ([SheetExit], [UNLOCK]). Caught on its way up, the sheet
+ * follows the finger again. The cards look as on the lock screen ([Cards]).
  *
  * Swiping sideways to vivo's control center and back, the sheet goes with vivo's panel: it fades
  * and shrinks with it on the way out, slides in with it on the way back, and the holder's blur
@@ -81,6 +81,8 @@ internal object CoverSheet {
     const val GLASS_ONLY = "zeroxware_cover_sheet_glass"
     /** The lock screen's anime clock on the sheet instead of the big clock. */
     const val ANIME = "zeroxware_cover_sheet_anime"
+    /** Swiped away over its wallpaper, the sheet leaves as vivo's lock screen does after an unlock ([SheetExit]); on by default. */
+    const val UNLOCK = "zeroxware_cover_sheet_unlock"
 
     private const val PANEL_CONTROLLER = "com.vivo.systemui.statusbar.phone.VivoPanelViewController"
     private const val PANEL_HOLDER = "com.vivo.systemui.statusbar.phone.VivoPanelViewHolder"
@@ -134,8 +136,8 @@ internal object CoverSheet {
      * Once the sheet is let go towards open the wallpaper comes in over this, s: for the first
      * [WALL_IN_SHARE] of it a blurred copy fades in over the glass, then it comes into focus.
      */
-    private const val WALL_FADE_S = 0.8f
-    private const val WALL_IN_SHARE = 0.45f
+    private const val WALL_FADE_S = 0.4f
+    private const val WALL_IN_SHARE = 0.5f
     /** Going up, the glass comes over the wallpaper (or, not yet fully in, the wallpaper gives way to it) over this, s. */
     private const val WALL_OUT_S = 0.25f
     /** The anime clock: its top, and where the list starts below it, dp; room kept for its date. */
@@ -179,6 +181,8 @@ internal object CoverSheet {
     private var panelMoved = false
     /** vivo went on to the control center: the sheet fades out with its panel, then is gone. */
     private var leaving = false
+    /** The screen beneath was brought back for this way out ([SheetExit]); cleared when the sheet settles open again. */
+    private var exitPlayed = false
 
     /** vivo's own last holder blur (before the sheet scales it) and the holder it was set on. */
     private var bgValue = 0f
@@ -323,6 +327,7 @@ internal object CoverSheet {
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "shade window touches", it) }
         Cards.install(loader)
         ClearAll.install(loader)
+        SheetExit.install(loader)
         HookDiagnostics.event("CoverSheet", "REGISTERED", "panel progress, drag height and holder blur")
     }
 
@@ -411,6 +416,8 @@ internal object CoverSheet {
         if (barState() != SHADE) return
         val panelView = runCatching { f.view.get(controller) as? View }.getOrNull() ?: return
         if (!prepare(panelView)) return
+        // An app still zooming in from the last sheet is put in place under the new one.
+        SheetExit.stop()
         samples.clear()
         velocity = 0f
         s = 0f
@@ -418,6 +425,7 @@ internal object CoverSheet {
         keepWall = false
         frost = 0f
         leaving = false
+        exitPlayed = false
         if (horizonSwitching()) {
             // Back from the control center: the sheet comes in from the side with vivo's panel, already down.
             phase = Phase.OPEN
@@ -689,7 +697,21 @@ internal object CoverSheet {
     private fun settle(to: Float) {
         phase = Phase.SETTLE
         target = to
-        if (to == 1f) keepVivoOpen()
+        if (to == 1f) {
+            keepVivoOpen()
+            exitPlayed = false
+        }
+    }
+
+    /**
+     * Swiped away at [speed] (px/s): the screen beneath comes back as after an unlock, once per
+     * way out, and only from over the wallpaper, which hides it as it is set up (over the bare
+     * glass the app would be seen jumping).
+     */
+    private fun leave(context: Context, speed: Float) {
+        if (exitPlayed || wall <= 0f || SettingCache.on(GLASS_ONLY) || SettingCache.int(UNLOCK, 1) != 1) return
+        exitPlayed = true
+        SheetExit.play(context, speed)
     }
 
     /**
@@ -752,7 +774,9 @@ internal object CoverSheet {
                 } else {
                     val v = fingerSpeed()
                     velocity = v / height
-                    settle(if (v < -FLING_PX_S || (s < CLOSE_SHARE && v < FLING_PX_S)) 0f else 1f)
+                    val to = if (v < -FLING_PX_S || (s < CLOSE_SHARE && v < FLING_PX_S)) 0f else 1f
+                    settle(to)
+                    if (to == 0f) leave(panelView.context, v)
                 }
                 goingUp(dt, gone = false)
             }
@@ -814,15 +838,17 @@ internal object CoverSheet {
     }
 
     /**
-     * Going up, as iOS's cover sheet: with the wallpaper fully in, the glass comes over it and moves
-     * over it with the finger while the wallpaper stands still; once the sheet is on its way out
-     * ([gone]) the wallpaper gives way to the home screen. Not yet fully in, it gives way at once.
+     * Going up, as iOS's cover sheet: the wallpaper stands still, the glass comes over it and moves
+     * over it with the finger; once the sheet is on its way out ([gone]) the wallpaper gives way to
+     * the screen beneath. A wallpaper still coming in (the sheet swiped up right after it was let
+     * go) comes in fully meanwhile: it gave way at once before, and the app showed through the
+     * glass instead. With no wallpaper the sheet is glass anyway.
      */
     private fun goingUp(dt: Float, gone: Boolean) {
-        if (!keepWall && wall >= 1f && !SettingCache.on(GLASS_ONLY)) keepWall = true
+        if (!keepWall && wall > 0f && !SettingCache.on(GLASS_ONLY)) keepWall = true
         if (keepWall) {
             frost = min(1f, frost + dt / WALL_OUT_S)
-            if (gone) wallLeaving(dt)
+            if (gone) wallLeaving(dt) else wall = min(1f, wall + dt / WALL_FADE_S)
         } else {
             wallLeaving(dt)
         }
@@ -1041,6 +1067,7 @@ internal object CoverSheet {
         leaving = false
         keepWall = false
         frost = 0f
+        exitPlayed = false
         panel?.get()?.setAnimationMatrix(null)
         panelMoved = false
         guardTitles(null)
