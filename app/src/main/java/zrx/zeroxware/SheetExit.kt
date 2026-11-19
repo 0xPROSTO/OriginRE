@@ -42,11 +42,11 @@ internal object SheetExit {
     /** vivo's zoom of the app: from this scale into place. */
     private const val ZOOM_FROM = 1.2f
     /**
-     * The zoom's spring: vivo's response (its first phase, 0.8 s), critically damped, as an
-     * overshoot below 1 would show the screen's edge around the app. A quicker one was mostly over
-     * by the time the sheet's wallpaper (0.25 s) had uncovered the app.
+     * The zoom's spring, critically damped, as an overshoot below 1 would show the screen's edge
+     * around the app: in place in about half a second. vivo's own (0.8 s) dragged on; the sheet's
+     * wallpaper gives way within its first sixth ([CoverSheet] `WALL_GONE_S`), so most of it shows.
      */
-    private const val ZOOM_RESPONSE_S = 0.8f
+    private const val ZOOM_RESPONSE_S = 0.45f
 
     private var loader: ClassLoader? = null
     /** The WM Shell's task organizer: the leash and info of every task, and which one has focus. */
