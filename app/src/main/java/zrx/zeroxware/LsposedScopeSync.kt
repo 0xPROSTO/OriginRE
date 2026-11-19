@@ -18,7 +18,7 @@ object ScopeTargets {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
         if (on(EdgeKeys.SETTING_ENABLED)) result.add("android")
-        if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE)) result.add(HookRouter.MUSIC_CARD)
+        if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE) || on(Keys.PLAYER_LYRICS)) result.add(HookRouter.MUSIC_CARD)
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
             AboutSpecs.rows.any { !Settings.Global.getString(context.contentResolver, it.key).isNullOrEmpty() }) result.add(HookRouter.SETTINGS)
         if (Settings.Global.getInt(context.contentResolver, SystemNotices.SETTING_SCREENSHOT, 0) != 0) result.add(HookRouter.SMARTSHOT)

@@ -42,7 +42,10 @@ object HookRouter {
                 guarded("Island") { Island.install(loader) }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installIsland(loader) }
             }
-            MUSIC_CARD -> guarded("IslandPlayerHook") { IslandPlayerHook.installMusicCard(loader) }
+            MUSIC_CARD -> {
+                guarded("IslandPlayerHook") { IslandPlayerHook.installMusicCard(loader) }
+                guarded("PlayerLyrics") { PlayerLyrics.install(loader) }
+            }
             SETTINGS -> {
                 guarded("AboutBannerHook") { AboutBannerHook.install() }
                 guarded("AboutSpecsHook") { AboutSpecsHook.install() }

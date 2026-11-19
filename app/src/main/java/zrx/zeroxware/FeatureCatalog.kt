@@ -101,6 +101,7 @@ object Keys {
     const val MONET_SCALE = "zeroxware_monet_icon_scale"
     const val ISLAND_PLAYBACK_MODE = "zeroxware_island_playback_mode"
     const val ISLAND_LIKE = "zeroxware_island_spotify_like"
+    const val PLAYER_LYRICS = "zeroxware_player_lyrics"
     const val LOCK_CLOCK_ANIME = "zeroxware_lock_clock_anime"
     const val LOCK_CLOCK_SCALE = "zeroxware_lock_clock_scale"
     const val LOCK_CLOCK_OFFSET = "zeroxware_lock_clock_offset"
@@ -301,7 +302,8 @@ object FeatureCatalog {
                 ), Txt("Пароли из менеджеров паролей не показываются. Применяется сразу; для скриншотов при первом включении подтвердите доступ к SmartShot в Vector.", "Passwords from password managers are hidden. Applies live; for screenshots, allow SmartShot in Vector on first use.")),
                 Group(Txt("Плеер", "Player"), listOf(
                     SwitchOption(Keys.ISLAND_PLAYBACK_MODE, Txt("Режим воспроизведения", "Playback mode"), Txt("Spotify: в островке и плеере пункта управления вместо значка приложения — текущий режим (по порядку, повтор, повтор трека, перемешивание, умное перемешивание); нажатие переключает дальше", "Spotify: the island and the control center player show the current mode instead of the app icon (in order, repeat, repeat one, shuffle, smart shuffle); tap for the next one")),
-                    SwitchOption(Keys.ISLAND_LIKE, Txt("Лайки Spotify", "Spotify likes"), Txt("Сердце в плеере Origin (островок, экран блокировки, пункт управления) сохраняет трек в «Любимые треки» Spotify", "The heart in the Origin player (island, lock screen, control center) saves the track to Spotify's Liked Songs"))
+                    SwitchOption(Keys.ISLAND_LIKE, Txt("Лайки Spotify", "Spotify likes"), Txt("Сердце в плеере Origin (островок, экран блокировки, пункт управления) сохраняет трек в «Любимые треки» Spotify", "The heart in the Origin player (island, lock screen, control center) saves the track to Spotify's Liked Songs")),
+                    SwitchOption(Keys.PLAYER_LYRICS, Txt("Текст песни", "Lyrics"), Txt("Spotify, Tidal и AIMP: синхронный текст в полноэкранном плеере Origin вместо «No lyrics provided». Текст ищется в открытой базе LRCLIB: при смене трека его название, исполнитель, альбом и длительность уходят на lrclib.net. Работает со следующего трека", "Spotify, Tidal and AIMP: synced lyrics in the full Origin player instead of \"No lyrics provided\". They come from the open LRCLIB database: on each track change its title, artist, album and length are sent to lrclib.net. Starts with the next track"))
                 ))
             )
         ),
