@@ -39,8 +39,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * its data is ready (`hiboardDataPrepared`, otherwise a "preparing" toast); the bridge says so once
  * Google reports the overlay attached. A swipe back from the open feed is Google's alone: vivo
  * hears of it from Hiboard as `startScrollFromHiboard` / `endScrollFromHiboard`, which the bridge
- * makes up around Google's scroll. Hiboard-only calls (widgets, scale, colours, the switch icon)
- * do nothing.
+ * makes up around Google's scroll. A drag from the launcher stays open on vivo's side until
+ * Hiboard, having settled the page, calls `endScrollFromLauncher`: only then does the launcher
+ * note whether the −1 page is shown and take the next drag as a new one (with startScroll). The
+ * bridge makes that call up once Google has settled the feed after the lift. Hiboard-only calls
+ * (widgets, scale, colours, the switch icon) do nothing.
  *
  * The service intent is read when the launcher builds its client: the setting applies after the
  * launcher restarts. The Google app serves its feed to system launchers; vivo's is one.
@@ -77,6 +80,8 @@ internal object GoogleFeed {
     private const val SCROLL_CHANGED = 1
     private const val STATUS_CHANGED = 2
 
+    /** closeOverlay option: animate. */
+    private const val ANIMATE = 1
     /** Client options: show the overlay, and keep it warm (no hotword). */
     private const val OPTIONS = 1 or 4
     private const val STARTED = 1
@@ -98,6 +103,7 @@ internal object GoogleFeed {
     private lateinit var dataPrepared: Method
     private lateinit var startFromFeed: Method
     private lateinit var endFromFeed: Method
+    private lateinit var endFromLauncher: Method
 
     fun install(loader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
@@ -110,6 +116,7 @@ internal object GoogleFeed {
         dataPrepared = callback.getMethod("hiboardDataPrepared")
         startFromFeed = callback.getMethod("startScrollFromHiboard")
         endFromFeed = callback.getMethod("endScrollFromHiboard")
+        endFromLauncher = callback.getMethod("endScrollFromLauncher", Int::class.javaPrimitiveType)
 
         // The intent is a field initialiser: the activity must be known before it runs.
         HookBridge.hookAllConstructors(client, object : DiagnosticHook() {
@@ -210,7 +217,7 @@ internal object GoogleFeed {
     /** vivo's `ILauncherOverlay`, answered by Google's overlay binder. */
     private class Bridge(private val remote: IBinder, private val api: Int) : InvocationHandler {
         private var state = STARTED
-        /** A drag to the feed is under way: startScroll came, its end has not been sent. */
+        /** A drag to the feed is under way: it began, its end has not been sent. */
         private var scrolling = false
         /** Kept while Google holds it. */
         private var callback: FeedCallback? = null
@@ -223,9 +230,11 @@ internal object GoogleFeed {
                     "hashCode" -> return System.identityHashCode(proxy)
                     "equals" -> return proxy === a.getOrNull(0)
                     "toString" -> return "GoogleFeed bridge $remote"
-                    "startScroll" -> { scrolling = true; send(START_SCROLL) }
+                    "startScroll" -> begin()
                     "onScroll" -> {
                         val pixels = a[0] as Float
+                        // vivo skips startScroll while it still counts an earlier drag as open.
+                        if (pixels > 0f) begin()
                         send(ON_SCROLL) { it.writeFloat((pixels / pageWidth()).coerceIn(0f, 1f)) }
                     }
                     "endScroll" -> release()
@@ -234,6 +243,14 @@ internal object GoogleFeed {
                     "windowAttached" -> attach(a[0], a[1])
                     "windowDetached" -> send(WINDOW_DETACHED) { it.writeInt(if (a[0] == true) 1 else 0) }
                     "closeOverlay" -> send(CLOSE_OVERLAY) { it.writeInt(a[0] as Int) }
+                    "hideOverlay" -> send(CLOSE_OVERLAY) { it.writeInt(0) }
+                    // Asked on Home with the −1 page shown: Hiboard closes itself there. The home
+                    // key leaves it at that; the home gesture also closes it (closeOverlay).
+                    // Saying "intercepted" would hand the home gesture to the app under it.
+                    "getHomeExitIntercept" -> {
+                        if (callback?.open == true) send(CLOSE_OVERLAY) { it.writeInt(ANIMATE) }
+                        return false
+                    }
                     "openOverlay" -> send(OPEN_OVERLAY) { it.writeInt(a[0] as Int) }
                     "onResume" -> activity(state or RESUMED)
                     "onPause" -> activity(state and RESUMED.inv())
@@ -248,10 +265,18 @@ internal object GoogleFeed {
             return idle(method.returnType)
         }
 
+        private fun begin() {
+            if (scrolling) return
+            scrolling = true
+            callback?.dragged()
+            send(START_SCROLL)
+        }
+
         /** Google settles the feed open or shut on endScroll; once per drag. */
         private fun release() {
             if (!scrolling) return
             scrolling = false
+            callback?.lifted()
             send(END_SCROLL)
         }
 
@@ -312,12 +337,20 @@ internal object GoogleFeed {
      * Google's `ILauncherOverlayCallback`, handed on to vivo's callback: the scroll in pixels of
      * the −1 page, the status as is, and "data prepared" once the feed is attached. A scroll
      * that leaves the fully open feed is the user swiping back in Google's window: vivo is told
-     * it starts and, when the feed is gone, that it ended.
+     * it starts and, when the feed is gone or open again, that it ended. A drag from the
+     * launcher ends for vivo once Google has settled the feed after the lift: at either end, or
+     * when Google stops reporting (a feed already at rest reports nothing).
      */
     private class FeedCallback(private val vivo: Any) : Binder() {
         private var last = 0f
         private var fromFeed = false
         private var prepared = false
+        /** The launcher's drag: [IDLE], under the finger, or settling after the lift. */
+        private var drag = IDLE
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+        private val quiet = Runnable { settled() }
+        /** The feed is fully open as Google last reported it. */
+        val open: Boolean @Synchronized get() = last >= OPEN
 
         init {
             attachInterface(null, GOOGLE_CALLBACK)
@@ -333,18 +366,43 @@ internal object GoogleFeed {
         }
 
         @Synchronized
+        fun dragged() {
+            drag = DRAGGING
+            main.removeCallbacks(quiet)
+        }
+
+        @Synchronized
+        fun lifted() {
+            drag = SETTLING
+            main.removeCallbacks(quiet)
+            main.postDelayed(quiet, QUIET_MS)
+        }
+
+        @Synchronized
         private fun scrolled(progress: Float) {
             val share = progress.coerceIn(0f, 1f)
-            if (!fromFeed && last >= OPEN && share < OPEN) {
+            if (drag == IDLE && !fromFeed && last >= OPEN && share < OPEN) {
                 fromFeed = true
                 call(startFromFeed)
             }
             call(scrollChanged, share * pageWidth())
-            if (fromFeed && share <= CLOSED) {
+            // Gone, or back open after a swipe that fell short: either way the swipe is over.
+            if (fromFeed && (share <= CLOSED || share >= OPEN)) {
                 fromFeed = false
                 call(endFromFeed)
             }
             last = share
+            if (drag != SETTLING) return
+            main.removeCallbacks(quiet)
+            if (share >= OPEN || share <= CLOSED) settled() else main.postDelayed(quiet, QUIET_MS)
+        }
+
+        @Synchronized
+        private fun settled() {
+            if (drag != SETTLING) return
+            drag = IDLE
+            main.removeCallbacks(quiet)
+            call(endFromLauncher, if (last >= OPEN) 1 else 0)
         }
 
         @Synchronized
@@ -365,6 +423,11 @@ internal object GoogleFeed {
         private companion object {
             const val OPEN = 0.999f
             const val CLOSED = 0.001f
+            const val IDLE = 0
+            const val DRAGGING = 1
+            const val SETTLING = 2
+            /** Google reports the settling feed every frame; this long a pause means it is at rest. */
+            const val QUIET_MS = 400L
         }
     }
 }
