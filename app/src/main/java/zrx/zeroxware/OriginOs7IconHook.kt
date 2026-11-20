@@ -88,7 +88,7 @@ object OriginOs7IconHook {
      * ItemIcon's. Both get the glass on vivo's plate. 1x1 icons and folders keep their own binding.
      */
     private fun installSpanCache(type: Class<*>) {
-        val bind = LauncherNames.pick(type.classLoader, "d8", "h8")
+        val bind = LauncherNames.pick(type.classLoader, "d8", "h8", "i8")
         val methods = listOfNotNull(
             runCatching { type.getDeclaredMethod("setCompoundDrawablesFromCache", Drawable::class.java) }.getOrNull(),
             type.declaredMethods.singleOrNull {
@@ -240,9 +240,9 @@ object OriginOs7IconHook {
     private val badgeOwner = ThreadLocal<ComponentName?>()
 
     private fun installShortcutBadge(loader: ClassLoader) {
-        val composer = HookDiagnostics.findClass(LauncherNames.pick(loader, "u1.g", "v1.g"), false, loader)
+        val composer = HookDiagnostics.findClass(LauncherNames.pick(loader, "u1.g", "v1.g", "u1.g"), false, loader)
         val shortcut = HookDiagnostics.findClass("com.bbk.launcher2.icon.ShortcutIcon", false, loader)
-        HookBridge.hookAllMethods(shortcut, LauncherNames.pick(loader, "w1", "A1"), object : DiagnosticHook() {
+        HookBridge.hookAllMethods(shortcut, LauncherNames.pick(loader, "w1", "A1", "A1"), object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val info = runCatching { param.thisObject.javaClass.getMethod("getInfo").invoke(param.thisObject) }.getOrNull()
                 badgeOwner.set(info?.let(::component))
@@ -280,7 +280,7 @@ object OriginOs7IconHook {
      * on it comes back in graphite with white digits. A colour filter on the drawable did nothing.
      */
     private fun installNotificationBadge(loader: ClassLoader) {
-        val util = HookDiagnostics.findClass(LauncherNames.pick(loader, "q1.k", "r1.k"), false, loader)
+        val util = HookDiagnostics.findClass(LauncherNames.pick(loader, "q1.k", "r1.k", "q1.k"), false, loader)
         val methods = util.declaredMethods.filter { it.name == "a" && it.returnType == Bitmap::class.java && it.parameterTypes.firstOrNull() == Long::class.javaPrimitiveType }
         if (methods.isEmpty()) {
             HookDiagnostics.event("OriginOs7IconHook", "UNSUPPORTED_SIGNATURE", "notification dot bitmap not found")

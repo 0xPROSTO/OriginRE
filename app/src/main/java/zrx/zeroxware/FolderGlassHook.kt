@@ -90,8 +90,8 @@ internal object FolderGlassHook {
         })
         // MaterialEffectManager.C(view, radius, plate): where vivo puts the folder icon's glass.
         runCatching {
-            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c"), false, loader)
-            val method = manager.getMethod(LauncherNames.pick(loader, "C", "D"), View::class.java, Float::class.javaPrimitiveType, RectF::class.java)
+            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c", "c9.d"), false, loader)
+            val method = manager.getMethod(LauncherNames.pick(loader, "C", "D", "D"), View::class.java, Float::class.javaPrimitiveType, RectF::class.java)
             HookBridge.hookMethod(method, object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     val view = param.args[0] as? View ?: return

@@ -125,7 +125,7 @@ object WidgetGlassHook {
      * the keep-filter flag of their base drawable set so their draw does not drop it.
      */
     private fun installClockHands(loader: ClassLoader) {
-        val clockName = LauncherNames.pick(loader, "q3.a", "r3.a")
+        val clockName = LauncherNames.pick(loader, "q3.a", "r3.a", "q3.a")
         val clock = HookDiagnostics.findClass(clockName, false, loader)
         val struct = HookDiagnostics.findClass("$clockName\$b", false, loader)
         val keep = runCatching {

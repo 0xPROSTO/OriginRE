@@ -152,7 +152,11 @@ object Island {
             val card = param.args[0] as? View
             if (host != null && card != null && card !is TorchCard && torch() && isExpanded(host)) {
                 val flashlight = mentions(card, IslandCards.TORCH_TITLE)
-                if (flashlight) param.args[0] = TorchCard(host.context)
+                // Each level the card sets reposts the capsule, and vivo refills the card. A new
+                // TorchCard would take the old one off under the finger: the rest of the drag then
+                // reaches vivo's swipe helper, and an upward one closes the island. The card shown
+                // already stays (vivo keeps a content view it is handed again).
+                if (flashlight) param.args[0] = shownTorch(host) ?: TorchCard(host.context)
                 host.layoutParams?.let { params ->
                     val width = if (flashlight) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
                     if (params.width != width) host.layoutParams = params.also { it.width = width }
@@ -167,6 +171,13 @@ object Island {
             }
         })
     }
+
+    /** The [TorchCard] that `CapsuleContentView` [host] holds as its content now, if any. */
+    private fun shownTorch(host: View): TorchCard? =
+        runCatching { host.javaClass.getMethod("getContentView").invoke(host) as? TorchCard }
+            .onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "content view of the card", it) }
+            .getOrNull()
+            ?.takeIf { it.parent === host }
 
     private fun isExpanded(view: View) = view.id != View.NO_ID &&
         runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull() == EXPANDED

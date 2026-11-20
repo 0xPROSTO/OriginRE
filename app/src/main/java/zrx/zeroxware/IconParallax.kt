@@ -51,12 +51,13 @@ internal object IconParallax : TiltShift("IconParallax") {
     /**
      * The animator of folders: its D(launcher, reason, ...) is called as an animation of a folder
      * ends, the reason says which ("OFAM-layerAnimCloseEnd", "OFOCAH-closeFolderEnd", "BLFAC-openFolderAnimEnd").
+     * ob.l on 17.0.0.402, nb.l from 17.0.0.422 on.
      */
-    private const val FOLDER_MARKER = "ob.l"
+    private fun folderMarker(loader: ClassLoader) = LauncherNames.pick(loader, "", "ob.l", "nb.l")
     private const val FOLDER_CLOSED = "close"
     private const val DRAG_LAYER = "com.bbk.launcher2.ui.DragLayer"
-    /** float (View, int[]): the view's place in the DragLayer by layout alone. */
-    private const val LAYOUT_PLACE = "P1"
+    /** float (View, int[]): the view's place in the DragLayer by layout alone; P1 on 17.0.0.402, S1 from 17.0.0.422 on. */
+    private fun layoutPlace(loader: ClassLoader) = LauncherNames.pick(loader, "", "P1", "S1")
     private const val HOME_STATE = "WORKSPACE"
     private const val FOLDER_STATE = "FOLDER"
     /** A closing folder says when it is done; without that word the icons wait this long. */
@@ -113,7 +114,7 @@ internal object IconParallax : TiltShift("IconParallax") {
                 if (ShakeToFall.launcher(param) != null) paused()
             }
         })
-        // These names are obfuscated and known for launcher 17.0.0.402: an older one holds the icons by its state alone.
+        // These names are obfuscated and known from launcher 17.0.0.402 on: an older one holds the icons by its state alone.
         if (!LauncherNames.renamed(loader)) {
             HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's animations are told apart from 17.0.0.402 on")
             return
@@ -132,7 +133,8 @@ internal object IconParallax : TiltShift("IconParallax") {
      */
     private fun places(loader: ClassLoader) {
         val layer = HookDiagnostics.findClass(DRAG_LAYER, false, loader)
-        HookBridge.hookMethod(layer.diagnosticMethod(LAYOUT_PLACE, View::class.java, IntArray::class.java), object : DiagnosticHook() {
+        val name = layoutPlace(loader)
+        HookBridge.hookMethod(layer.diagnosticMethod(name, View::class.java, IntArray::class.java), object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val root = param.thisObject as? View ?: return
                 val view = param.args[0] as? View ?: return
@@ -150,7 +152,7 @@ internal object IconParallax : TiltShift("IconParallax") {
                     parent = parent.parent
                 }
                 if (parent !== root || place.size < 2 || place[0] != x || place[1] != y) {
-                    HookDiagnostics.event("IconParallax", "NOT_APPLIED", "$LAYOUT_PLACE is not the place by layout")
+                    HookDiagnostics.event("IconParallax", "NOT_APPLIED", "$name is not the place by layout")
                     return
                 }
                 place[0] += dx
@@ -178,7 +180,7 @@ internal object IconParallax : TiltShift("IconParallax") {
 
     /** A folder is closed as far as the launcher's state goes when its closing animation only starts; the animator says when it ends. */
     private fun folders(loader: ClassLoader) {
-        val animator = HookDiagnostics.findClass(FOLDER_MARKER, false, loader)
+        val animator = HookDiagnostics.findClass(folderMarker(loader), false, loader)
         val launcher = HookDiagnostics.findClass(ShakeToFall.LAUNCHER_ACTIVITY, false, loader)
         HookBridge.hookMethod(animator.diagnosticMethod("D", launcher, String::class.java, Boolean::class.javaPrimitiveType), object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {

@@ -22,7 +22,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Lyrics for Spotify, Tidal and AIMP in vivo's Origin player (com.vivo.musicwidgetmix 17.0.9.x).
+ * Lyrics for Spotify, Tidal and AIMP in vivo's Origin player (com.vivo.musicwidgetmix 17.0.9.x and 17.0.10.x).
  *
  * Spotify is on vivo's `framework_support_list`, so it gets CorporationMsController
  * (`controller.n0`); other apps without a vivo SDK get MediaSessionController (`controller.z2`).
@@ -40,11 +40,16 @@ object PlayerLyrics {
     private const val SONG_EVENT = "com.vivo.musicwidgetmix.event.SongInfoChangeEvent"
     private const val LRC_EVENT = "com.vivo.musicwidgetmix.event.LrcUpdateEvent"
     /**
-     * musicwidgetmix 17.0.9.1-17.0.9.6: controllers that only read a media session
-     * (CorporationMsController for `framework_support_list`, Spotify among them, and
-     * MediaSessionController for the rest).
+     * Controllers that only read a media session (CorporationMsController for
+     * `framework_support_list`, Spotify among them, and MediaSessionController for the rest), per
+     * musicwidgetmix generation: 17.0.9.1-17.0.9.6 (`n0`, `z2` under `c3`) and 17.0.10.2 (`o0`, `b3`
+     * under `e3`). The names of one generation are other classes in the next, so a set is taken
+     * only when both its classes hold a MediaController and share their base.
      */
-    private val SESSION_CONTROLLERS = listOf("com.vivo.musicwidgetmix.controller.n0", "com.vivo.musicwidgetmix.controller.z2")
+    private val SESSION_CONTROLLERS = listOf(
+        listOf("com.vivo.musicwidgetmix.controller.o0", "com.vivo.musicwidgetmix.controller.b3"),
+        listOf("com.vivo.musicwidgetmix.controller.n0", "com.vivo.musicwidgetmix.controller.z2")
+    )
     private const val SUPPORTED_EVENTS = "u"
     private const val MUSIC_ID = "p"
     /** The player shows lyrics only when the controller's supported events have this bit. */
@@ -85,15 +90,16 @@ object PlayerLyrics {
     }
 
     fun install(loader: ClassLoader) {
-        val sessions = SESSION_CONTROLLERS.mapNotNull { name ->
-            val type = runCatching { HookDiagnostics.findClass(name, false, loader) }.getOrNull() ?: return@mapNotNull null
-            val field = type.declaredFields.firstOrNull { it.type == MediaController::class.java }
-            if (field == null) HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "$name: no media controller field")
-            field?.let { type to it.apply { isAccessible = true } }
-        }.toMap()
-        val base = sessions.keys.map { it.superclass }.distinct().singleOrNull()
-        if (base == null) {
-            HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "session controllers: ${sessions.keys.map { "${it.name} < ${it.superclass?.name}" }}")
+        val sessions = SESSION_CONTROLLERS.firstNotNullOfOrNull { names ->
+            names.map { name ->
+                val type = runCatching { Class.forName(name, false, loader) }.getOrNull() ?: return@firstNotNullOfOrNull null
+                val field = type.declaredFields.firstOrNull { it.type == MediaController::class.java } ?: return@firstNotNullOfOrNull null
+                type to field.apply { isAccessible = true }
+            }.toMap().takeIf { set -> set.keys.map { it.superclass }.distinct().size == 1 }
+        }
+        val base = sessions?.keys?.first()?.superclass
+        if (sessions == null || base == null) {
+            HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "no session controllers among ${SESSION_CONTROLLERS.flatten()}")
             return
         }
         val serviceType = HookDiagnostics.findClass(SERVICE, false, loader)

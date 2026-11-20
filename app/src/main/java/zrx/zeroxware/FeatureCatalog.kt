@@ -200,7 +200,7 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, сдвиг от наклона, тряска, физика", "Themed and glass icons, icon packs, tilt shift, jiggle, physics"),
+            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, сдвиг от наклона, тряска, физика, лента Google", "Themed and glass icons, icon packs, tilt shift, jiggle, physics, Google feed"),
             Icons.Rounded.GridView, listOf(LAUNCHER), listOf(
                 Group(Txt("Значки", "Icons"), listOf(
                     SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("Цвета Material You для значков рабочего стола", "Material You colours for launcher icons"), restart = Restart.LAUNCHER, extra = { on ->
@@ -255,6 +255,9 @@ object FeatureCatalog {
                 )),
                 Group(Txt("Физика", "Physics"), listOf(
                     SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки, папки и виджеты падают по настоящей гравитации. Встряхните ещё раз или коснитесь дважды — вернутся на место", "Icons, folders and widgets fall with real gravity. Shake again or double tap to put them back"))
+                )),
+                Group(Txt("Экран слева", "Left screen"), listOf(
+                    SwitchOption(GoogleFeed.SETTING, Txt("Лента Google", "Google feed"), Txt("Свайп вправо с первого экрана открывает ленту Google (Discover), как на Pixel, вместо экрана vivo. Нужно приложение Google, а экран слева должен быть включён в настройках рабочего стола", "Swiping right from the first page opens Google's feed (Discover), as on a Pixel, instead of vivo's screen. Needs the Google app, and the left screen must be on in the home screen settings"), restart = Restart.LAUNCHER)
                 ))
             )
         ),

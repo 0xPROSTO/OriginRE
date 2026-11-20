@@ -155,7 +155,7 @@ internal object GlassIconMaterial {
 
     /** Hooks for the views that show an icon away from its grid view. */
     fun install(loader: ClassLoader) {
-        hook(loader, "com.bbk.launcher2.icon.ItemIcon", LauncherNames.pick(loader, "C7", "I7"), Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!) { param ->
+        hook(loader, "com.bbk.launcher2.icon.ItemIcon", LauncherNames.pick(loader, "C7", "I7", "J7"), Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!) { param ->
             // setItemIconDrawableAlpha: 0 while the launch animation or a drag shows the picture elsewhere.
             val view = param.thisObject as? View ?: return@hook
             if (bound[view] == null) return@hook
@@ -200,14 +200,14 @@ internal object GlassIconMaterial {
             val api = api(view) ?: return@hook
             if (apply(api, view, radius(api, origin, region), region)) moving += view
         }
-        hook(loader, LauncherNames.pick(loader, "c1.d", "d1.d"), "G", View::class.java, null, before = true) { param ->
+        hook(loader, LauncherNames.pick(loader, "c1.d", "d1.d", "c1.d"), "G", View::class.java, null, before = true) { param ->
             // isNeedIconFill: vivo takes an icon whose edge is under alpha 150 for a small logo,
             // crops the morph picture to its opaque part (for glass icons the glyph) and closes onto
             // that smaller rect, so the plate was cut away. The glass plate is the icon itself.
             val view = param.args[0] as? View ?: return@hook
             if (bound[view] != null) param.result = false
         }
-        hook(loader, LauncherNames.pick(loader, "d1.b", "e1.b"), "f", View::class.java, null) { param ->
+        hook(loader, LauncherNames.pick(loader, "d1.b", "e1.b", "d1.b"), "f", View::class.java, null) { param ->
             // BaseNormalIconInfoHelper.getIcon: the picture the launch / close morph flies (IconInfo
             // content), for grid and folder icons alike. It carries only the faint tint, so without
             // a plate the glyph flew bare.
@@ -223,7 +223,7 @@ internal object GlassIconMaterial {
                 param.result = it
             }
         }
-        hook(loader, LauncherNames.pick(loader, "u.f", "v.f"), "q", Bitmap::class.java, SurfaceControl::class.java) { param ->
+        hook(loader, LauncherNames.pick(loader, "u.f", "v.f", "u.f"), "q", Bitmap::class.java, SurfaceControl::class.java) { param ->
             // IconWindow.updateBuffer uploads the morph picture into the icon layer that
             // SurfaceFlinger flies. For our frosted pictures that layer also blurs what is behind
             // it, so the tile is frosted glass over the app and the home screen rather than a
@@ -646,12 +646,12 @@ internal object GlassIconMaterial {
         if (apiFailed) return null
         return runCatching {
             val loader = view.javaClass.classLoader
-            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c"), false, loader)
-            val utils = Class.forName(LauncherNames.pick(loader, "dm.l", "dn.l"), false, loader)
-            val shapes = LauncherNames.pick(loader, "x3.b", "y3.b")
+            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c", "c9.d"), false, loader)
+            val utils = Class.forName(LauncherNames.pick(loader, "dm.l", "dn.l", "bn.l"), false, loader)
+            val shapes = LauncherNames.pick(loader, "x3.b", "y3.b", "x3.b")
             Api(
                 manager.getMethod("n").invoke(null)!!,
-                manager.getMethod(LauncherNames.pick(loader, "C", "D"), View::class.java, Float::class.javaPrimitiveType, RectF::class.java),
+                manager.getMethod(LauncherNames.pick(loader, "C", "D", "D"), View::class.java, Float::class.javaPrimitiveType, RectF::class.java),
                 utils.getMethod("j", View::class.java, Boolean::class.javaPrimitiveType),
                 utils.getMethod("h", View::class.java),
                 runCatching { Class.forName(shapes, false, loader).getMethod("b0").invoke(null) }.getOrNull(),
