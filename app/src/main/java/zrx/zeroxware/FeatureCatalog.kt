@@ -200,7 +200,7 @@ object FeatureCatalog {
             )
         ),
         Category(
-            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, сдвиг от наклона, тряска, физика, лента Google", "Themed and glass icons, icon packs, tilt shift, jiggle, physics, Google feed"),
+            "desktop", Txt("Рабочий стол", "Home screen"), Txt("Тематические и стеклянные значки, наборы значков, джин при открытии, сдвиг от наклона, тряска, физика, лента Google", "Themed and glass icons, icon packs, genie app launch, tilt shift, jiggle, physics, Google feed"),
             Icons.Rounded.GridView, listOf(LAUNCHER), listOf(
                 Group(Txt("Значки", "Icons"), listOf(
                     SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("Цвета Material You для значков рабочего стола", "Material You colours for launcher icons"), restart = Restart.LAUNCHER, extra = { on ->
@@ -231,6 +231,20 @@ object FeatureCatalog {
                 ), Txt("Значки без монохромного слоя перекрашиваются по яркости картинки, как в OxygenOS. Цвета меняются вместе с обоями: рабочий стол перезапустится сам, когда вы с него уйдёте.",
                     "Icons without a monochrome layer are recoloured by the picture's lightness, as on OxygenOS. Colours follow the wallpaper: the home screen restarts itself once you leave it.")),
                 Group(Txt("Наборы значков", "Icon packs"), listOf(BlockOption("icon_packs"))),
+                Group(Txt("Открытие приложений", "App launch"), listOf(
+                    SwitchOption(AppLaunchMotion.SETTING, Txt("Джин", "Genie"), Txt("Окно вытекает из значка воронкой и так же втягивается обратно, как в ColorOS 16", "The window pours out of the icon like a funnel and is drawn back the same way, as on ColorOS 16")),
+                    ChoiceOption(AppLaunchMotion.SETTING_SCOPE, Txt("Для каких значков", "Which icons"), null, "0", listOf(
+                        Choice("0", Txt("Док", "Dock")), Choice("1", Txt("Все", "All"))
+                    ), visible = { it.on(AppLaunchMotion.SETTING) }),
+                    SliderOption(AppLaunchMotion.SETTING_STRENGTH, Txt("Сила изгиба", "Funnel depth"), AppLaunchMotion.STRENGTH_DEFAULT, AppLaunchMotion.STRENGTHS, "%",
+                        visible = { it.on(AppLaunchMotion.SETTING) },
+                        summary = Txt("Насколько дальний край окна обгоняет ближний к значку", "How far the window's far edge runs ahead of the edge near the icon"),
+                        ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong")),
+                    SliderOption(AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT, AppLaunchMotion.DURATIONS, "%",
+                        summary = Txt("Открытие и закрытие приложений с рабочего стола; 100 % — как у vivo", "Opening and closing apps from the home screen; 100 % is vivo's own"),
+                        ends = Txt("Быстрее", "Faster") to Txt("Медленнее", "Slower"))
+                ), Txt("Окно рисует модуль, а пружины и время берёт у анимации vivo. Поэтому прерывание, разворот открытия в закрытие, свайп в недавние, быстрое повторное открытие и перелистывание стола во время закрытия работают как обычно. Воронка тянется к значку: вниз к доку, вверх к верхним рядам, вбок к значкам у края. Форма — по мотивам HyperSpring. Применяется сразу.",
+                    "The module draws the window and takes the springs and timing from vivo's own animation. So interrupting it, turning an open into a close, the recents gesture, quick reopening and paging the home screen during a close behave as usual. The funnel reaches for the icon: down to the dock, up to the top rows, sideways to icons at the edge. The shape follows HyperSpring. Applies live.")),
                 Group(Txt("Наклон", "Tilt"), listOf(
                     SwitchOption(IconParallax.SETTING, Txt("Значки от наклона", "Icons follow tilt"), Txt("Значки рабочего стола и дока чуть смещаются, когда наклоняешь телефон, как в iOS 26", "Home screen and dock icons shift a little as you tilt the phone, as in iOS 26")),
                     SliderOption(IconParallax.SETTING_STRENGTH, Txt("Смещение значков", "Icon shift"), 100, 25..300, "%",

@@ -42,4 +42,7 @@ internal object LauncherNames {
     fun componentGetter(loader: ClassLoader?) = pick(loader, "M2", "N2", "O2")
     fun spanXGetter(loader: ClassLoader?) = pick(loader, "x9", "w9", "A9")
     fun spanYGetter(loader: ClassLoader?) = pick(loader, "m9", "l9", "p9")
+
+    /** The launcher's bridge to SurfaceFlinger's app window animations (log tag "AnimationServer"). */
+    fun animationServer(loader: ClassLoader?) = pick(loader, "v.m", "v.m", "u.m")
 }

@@ -1,0 +1,513 @@
+package zrx.zeroxware
+
+import android.graphics.Bitmap
+import android.graphics.ColorSpace
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
+import android.hardware.HardwareBuffer
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLSurface
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.view.AttachedSurfaceControl
+import android.view.Surface
+import android.view.SurfaceControl
+import java.lang.reflect.Method
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+
+/**
+ * The layer the app open and close genie is drawn on: a child of the launcher's window, above
+ * everything the launcher draws, drawn with OpenGL ES on the genie thread. It has its own EGL
+ * context so that it never waits for the launcher's RenderThread, which is busiest exactly when an
+ * app starts (the home screen's own launch animation). All calls but [queue] come from that thread.
+ *
+ * The genie works on rows. Row s (0 top, 1 bottom) is n away from the window's far end (0) toward
+ * its end at the icon (1): n = s for icons in the lower part of the screen, 1 - s for icons high
+ * up ([Frame.flip] blends the two). The row goes from the icon's span to the screen's with
+ * k = q^e(n), q being how far the window has grown (0 icon, 1 screen) and e going from
+ * [Frame.lead] (below 1: the far end runs ahead) to [Frame.lag] (above 1: the near end stays at
+ * the icon). Its width and its middle both go with k, so each edge stays between the icon's and
+ * the screen's and the near end leans toward an icon at a side. Near the icon the deformation
+ * fades out (q below 0.12), so the genie leaves the icon and lands on it as the icon's rect. Every
+ * pixel finds its row from its height and its place in the row from the row's edges, so the
+ * mapping needs no mesh.
+ * The idea and the numbers follow HyperSpring's classic genie (Apache 2.0), which also showed the
+ * way to draw it: own EGL context, window pictures through a SurfaceTexture.
+ */
+internal class GenieLayer {
+    /** One frame of the genie, in screen pixels. */
+    class Frame {
+        /** The window's vertical span (left and right unused). */
+        val rect = RectF()
+        /** The middle of the full-size window. */
+        var centerX = 0f
+        val icon = RectF()
+        var fullHalf = 0f
+        var q = 0f
+        var lead = 1f
+        var lag = 1f
+        var flip = 0f
+        /** The full-size window's corner radius now; the shader scales it to each end of the genie. */
+        var radius = 0f
+        /** How far the height has grown, on the width's scale (icon width / screen width to 1). */
+        var heightScale = 1f
+        /** How much of the new content shows over the previous one (1 = only the new one). */
+        var fade = 1f
+        var iconMix = 0f
+        /** Where the icon is drawn: its own proportions, at the springs' middle and width. */
+        val iconBox = RectF()
+        /** The whole genie moved by this much (the home screen's page carrying it). */
+        var shiftX = 0f
+        var shiftY = 0f
+        /**
+         * How much the splash covers the window (an open with no window picture yet): the app's
+         * background [bg] (premultiplied RGBA) with the icon at its own size in [splashBox].
+         */
+        var splash = 0f
+        val bg = FloatArray(4)
+        val splashBox = RectF()
+    }
+
+    /** The run drawn on this layer (the genie's bookkeeping, genie thread). */
+    var owner: Any? = null
+
+    /** A window picture: a SurfaceTexture that hardware buffers are queued into. */
+    private class Picture(val texture: Int) {
+        val input = SurfaceTexture(texture)
+        val surface = Surface(input)
+        val matrix = FloatArray(16)
+        var filled = false
+
+        fun release() {
+            runCatching { surface.release() }
+            runCatching { input.release() }
+        }
+    }
+
+    private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var context: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var config: EGLConfig? = null
+    private var window: EGLSurface = EGL14.EGL_NO_SURFACE
+    private var control: SurfaceControl? = null
+    private var output: Surface? = null
+    private var program = 0
+    private var iconTexture = 0
+    private val pictures = arrayOfNulls<Picture>(2)
+    /** The picture shown, and the one it fades in over. */
+    private var current = 0
+    private var hasPrevious = false
+    private var hasIcon = false
+    private val tx = SurfaceControl.Transaction()
+    private var width = 0
+    private var height = 0
+    private val quad: FloatBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val uniforms = HashMap<String, Int>()
+
+    val valid get() = control?.isValid == true && window != EGL14.EGL_NO_SURFACE
+    val hasContent get() = pictures[current]?.filled == true
+    val iconShown get() = hasIcon
+
+    /** The EGL context, the program and the textures, made once (the genie thread, any time). */
+    fun warm(): Boolean {
+        if (context != EGL14.EGL_NO_CONTEXT) return true
+        return runCatching {
+            display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+            val version = IntArray(2)
+            check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize" }
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            val attrs = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_NONE
+            )
+            check(EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) && count[0] > 0) { "eglChooseConfig" }
+            config = configs[0]
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
+            // A tiny pbuffer to make the program and the textures before there is a layer.
+            val pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+            EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
+            program = link(VERTEX, FRAGMENT)
+            val names = IntArray(3)
+            GLES20.glGenTextures(3, names, 0)
+            texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, names[0])
+            texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, names[1])
+            texture(GLES20.GL_TEXTURE_2D, names[2])
+            pictures[0] = Picture(names[0])
+            pictures[1] = Picture(names[1])
+            iconTexture = names[2]
+            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            EGL14.eglDestroySurface(display, pbuffer)
+            true
+        }.getOrElse {
+            HookDiagnostics.event("AppLaunchMotion", "CALLBACK_ERROR", "OpenGL: $it", it)
+            destroy()
+            false
+        }
+    }
+
+    /** Hangs the layer under [root] (the launcher's window), hidden, sized [w] x [h]. */
+    fun attach(root: AttachedSurfaceControl, w: Int, h: Int): Boolean {
+        if (!warm()) return false
+        if (!valid || w != width || h != height) {
+            releaseLayer()
+            val sc = SurfaceControl.Builder()
+                .setName("ZrxGenie")
+                .setBufferSize(w, h)
+                .setFormat(PixelFormat.TRANSLUCENT)
+                .setOpaque(false)
+                .setHidden(true)
+                .build()
+            val surface = Surface(sc)
+            val egl = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+            if (egl == EGL14.EGL_NO_SURFACE) {
+                surface.release()
+                runCatching { tx.reparent(sc, null).apply(); sc.release() }
+                return false
+            }
+            control = sc
+            output = surface
+            window = egl
+            width = w
+            height = h
+            current()
+            // Never wait for the display: the frame clock is the genie thread's Choreographer.
+            EGL14.eglSwapInterval(display, 0)
+        }
+        // The launcher's window may have a new surface since the last animation.
+        val sc = control ?: return false
+        val reparent = root.buildReparentTransaction(sc) ?: return false
+        reparent.setLayer(sc, Int.MAX_VALUE).apply()
+        return true
+    }
+
+    /** Puts the layer under a genie attached after it (a close still flying under the next open). */
+    fun lower() {
+        control?.let { sc -> if (sc.isValid) tx.setLayer(sc, Int.MAX_VALUE - 1).apply() }
+    }
+
+    /** Puts the layer back on top. */
+    fun raise() {
+        control?.let { sc -> if (sc.isValid) tx.setLayer(sc, Int.MAX_VALUE).apply() }
+    }
+
+    /** Queues [buffer] into the picture the next [setContent] shows (any thread). */
+    private fun queue(picture: Picture, buffer: HardwareBuffer, space: ColorSpace?): Boolean = runCatching {
+        attachAndQueue!!.invoke(picture.surface, buffer, space ?: ColorSpace.get(ColorSpace.Named.SRGB))
+        true
+    }.getOrElse {
+        HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "window picture: $it")
+        false
+    }
+
+    /**
+     * Shows [buffer] as the window's content. With [fadeIn] the old content stays as the one it
+     * fades in over ([Frame.fade]).
+     */
+    fun setContent(buffer: HardwareBuffer?, space: ColorSpace?, fadeIn: Boolean): Boolean {
+        if (buffer == null || !valid) return false
+        val next = 1 - current
+        val picture = pictures[next] ?: return false
+        if (!queue(picture, buffer, space)) return false
+        return runCatching {
+            current()
+            picture.input.updateTexImage()
+            picture.input.getTransformMatrix(picture.matrix)
+            picture.filled = true
+            hasPrevious = fadeIn && pictures[current]?.filled == true
+            current = next
+            true
+        }.getOrElse {
+            HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "window texture: $it")
+            false
+        }
+    }
+
+    fun setIcon(bitmap: Bitmap?) {
+        hasIcon = false
+        if (bitmap == null || bitmap.isRecycled || !valid) return
+        runCatching {
+            current()
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, iconTexture)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+            hasIcon = true
+        }.onFailure { HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "icon texture: $it") }
+    }
+
+    /** Draws [f] and sends it to SurfaceFlinger. */
+    fun draw(f: Frame): Boolean = runCatching {
+        current()
+        GLES20.glViewport(0, 0, width, height)
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        GLES20.glEnable(GLES20.GL_BLEND)
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glUseProgram(program)
+        val shown = pictures[current]!!
+        val under = pictures[1 - current]!!
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, shown.texture)
+        GLES20.glUniform1i(at("content"), 0)
+        GLES20.glUniformMatrix4fv(at("contentM"), 1, false, shown.matrix, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, under.texture)
+        GLES20.glUniform1i(at("previous"), 1)
+        GLES20.glUniformMatrix4fv(at("previousM"), 1, false, under.matrix, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, iconTexture)
+        GLES20.glUniform1i(at("icon"), 2)
+        GLES20.glUniform2f(at("buf"), width.toFloat(), height.toFloat())
+        GLES20.glUniform2f(at("span"), f.rect.top, f.rect.bottom)
+        GLES20.glUniform4f(at("iconRect"), f.icon.left, f.icon.top, f.icon.right, f.icon.bottom)
+        GLES20.glUniform4f(at("iconBox"), f.iconBox.left, f.iconBox.top, f.iconBox.right, f.iconBox.bottom)
+        GLES20.glUniform1f(at("centerX"), f.centerX)
+        GLES20.glUniform1f(at("fullHalf"), f.fullHalf)
+        GLES20.glUniform1f(at("q"), f.q)
+        GLES20.glUniform1f(at("lead"), f.lead)
+        GLES20.glUniform1f(at("lag"), f.lag)
+        GLES20.glUniform1f(at("flip"), f.flip)
+        GLES20.glUniform1f(at("radius"), f.radius)
+        GLES20.glUniform1f(at("heightScale"), f.heightScale)
+        GLES20.glUniform1f(at("fade"), if (hasPrevious) f.fade else 1f)
+        GLES20.glUniform1f(at("iconMix"), if (hasIcon) f.iconMix else 0f)
+        GLES20.glUniform1f(at("hasContent"), if (hasContent) 1f else 0f)
+        GLES20.glUniform2f(at("shift"), f.shiftX, f.shiftY)
+        GLES20.glUniform1f(at("splash"), f.splash)
+        GLES20.glUniform4f(at("bg"), f.bg[0], f.bg[1], f.bg[2], f.bg[3])
+        GLES20.glUniform4f(at("splashBox"), f.splashBox.left, f.splashBox.top, f.splashBox.right, f.splashBox.bottom)
+        GLES20.glUniform1f(at("splashIcon"), if (hasIcon) 1f else 0f)
+        // Only the genie's bounding box is drawn: the rows' edges sampled on the CPU, plus a margin.
+        var left = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        for (i in 0..16) {
+            val (l, r) = edges(f, i / 16f)
+            left = min(left, l)
+            right = max(right, r)
+        }
+        val x0 = max(0f, left - 4f + f.shiftX)
+        val x1 = min(width.toFloat(), right + 4f + f.shiftX)
+        val y0 = max(0f, f.rect.top - 2f + f.shiftY)
+        val y1 = min(height.toFloat(), f.rect.bottom + 2f + f.shiftY)
+        if (x1 > x0 && y1 > y0) {
+            quad.position(0)
+            quad.put(x0).put(y0).put(x1).put(y0).put(x0).put(y1).put(x1).put(y1)
+            quad.position(0)
+            val pos = GLES20.glGetAttribLocation(program, "pos")
+            GLES20.glEnableVertexAttribArray(pos)
+            GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        }
+        check(EGL14.eglSwapBuffers(display, window)) { "eglSwapBuffers ${EGL14.eglGetError()}" }
+        true
+    }.getOrElse {
+        HookDiagnostics.event("AppLaunchMotion", "CALLBACK_ERROR", "genie frame: $it", it)
+        false
+    }
+
+    /** The same edges the shader finds, for the bounding box. */
+    private fun edges(f: Frame, s: Float): Pair<Float, Float> {
+        val n = s + (1f - 2f * s) * f.flip
+        val qq = max(f.q, 0.0001f)
+        val env = smoothstep(0f, 0.12f, qq)
+        val k = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * env
+        val iconCx = (f.icon.left + f.icon.right) / 2f
+        val c = iconCx + (f.centerX - iconCx) * k
+        val iconHalf = (f.icon.right - f.icon.left) / 2f
+        val h = iconHalf + (f.fullHalf - iconHalf) * k
+        return (c - h) to (c + h)
+    }
+
+    private fun smoothstep(a: Float, b: Float, x: Float): Float {
+        val t = ((x - a) / (b - a)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    fun show(alpha: Float = 1f) {
+        val sc = control ?: return
+        if (sc.isValid) tx.setAlpha(sc, alpha).setVisibility(sc, true).apply()
+    }
+
+    /** Hides the layer and leaves it clear, so that the next show starts from nothing. */
+    fun hide() {
+        control?.let { sc -> if (sc.isValid) tx.setVisibility(sc, false).apply() }
+        pictures.forEach { it?.filled = false }
+        hasPrevious = false
+        hasIcon = false
+        if (!valid) return
+        runCatching {
+            current()
+            GLES20.glClearColor(0f, 0f, 0f, 0f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            EGL14.eglSwapBuffers(display, window)
+        }
+    }
+
+    private fun current() {
+        check(EGL14.eglMakeCurrent(display, window, window, context)) { "eglMakeCurrent ${EGL14.eglGetError()}" }
+    }
+
+    private fun at(name: String) = uniforms.getOrPut(name) { GLES20.glGetUniformLocation(program, name) }
+
+    private fun texture(target: Int, name: Int) {
+        GLES20.glBindTexture(target, name)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, if (target == GLES20.GL_TEXTURE_2D) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    }
+
+    private fun link(vertex: String, fragment: String): Int {
+        fun compile(type: Int, source: String): Int {
+            val shader = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(shader, source)
+            GLES20.glCompileShader(shader)
+            val ok = IntArray(1)
+            GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, ok, 0)
+            check(ok[0] != 0) { "shader: ${GLES20.glGetShaderInfoLog(shader)}" }
+            return shader
+        }
+        val id = GLES20.glCreateProgram()
+        GLES20.glAttachShader(id, compile(GLES20.GL_VERTEX_SHADER, vertex))
+        GLES20.glAttachShader(id, compile(GLES20.GL_FRAGMENT_SHADER, fragment))
+        GLES20.glLinkProgram(id)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, ok, 0)
+        check(ok[0] != 0) { "program: ${GLES20.glGetProgramInfoLog(id)}" }
+        return id
+    }
+
+    private fun releaseLayer() {
+        if (window != EGL14.EGL_NO_SURFACE) {
+            runCatching {
+                EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                EGL14.eglDestroySurface(display, window)
+            }
+        }
+        window = EGL14.EGL_NO_SURFACE
+        runCatching { output?.release() }
+        output = null
+        control?.let { sc -> runCatching { if (sc.isValid) { tx.reparent(sc, null).apply(); sc.release() } } }
+        control = null
+        width = 0
+        height = 0
+    }
+
+    private fun destroy() {
+        releaseLayer()
+        pictures.forEach { it?.release() }
+        pictures[0] = null
+        pictures[1] = null
+        runCatching { if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context) }
+        context = EGL14.EGL_NO_CONTEXT
+        uniforms.clear()
+    }
+
+    private companion object {
+        /** Surface.attachAndQueueBufferWithColorSpace: a hardware buffer straight into a queue, no copy. */
+        val attachAndQueue: Method? by lazy {
+            runCatching { Surface::class.java.getMethod("attachAndQueueBufferWithColorSpace", HardwareBuffer::class.java, ColorSpace::class.java) }
+                .onFailure { HookDiagnostics.event("AppLaunchMotion", "UNSUPPORTED_SIGNATURE", "Surface.attachAndQueueBufferWithColorSpace: $it") }
+                .getOrNull()
+        }
+
+        const val VERTEX = """
+attribute vec2 pos;
+uniform vec2 buf;
+void main() {
+    gl_Position = vec4(pos.x / buf.x * 2.0 - 1.0, 1.0 - pos.y / buf.y * 2.0, 0.0, 1.0);
+}
+"""
+
+        const val FRAGMENT = """#extension GL_OES_EGL_image_external : require
+precision highp float;
+uniform samplerExternalOES content;
+uniform samplerExternalOES previous;
+uniform sampler2D icon;
+uniform mat4 contentM;
+uniform mat4 previousM;
+uniform vec2 buf;
+uniform vec2 span;
+uniform vec4 iconRect;
+uniform vec4 iconBox;
+uniform float centerX;
+uniform float fullHalf;
+uniform float q;
+uniform float lead;
+uniform float lag;
+uniform float flip;
+uniform float radius;
+uniform float heightScale;
+uniform float fade;
+uniform float iconMix;
+uniform float hasContent;
+uniform vec2 shift;
+uniform float splash;
+uniform vec4 bg;
+uniform vec4 splashBox;
+uniform float splashIcon;
+
+vec2 edges(float s) {
+    float n = mix(s, 1.0 - s, flip);
+    float qq = max(q, 0.0001);
+    float env = smoothstep(0.0, 0.12, qq);
+    float k = mix(qq, pow(qq, mix(lead, lag, n)), env);
+    float c = mix((iconRect.x + iconRect.z) * 0.5, centerX, k);
+    float h = mix((iconRect.z - iconRect.x) * 0.5, fullHalf, k);
+    return vec2(c - h, c + h);
+}
+
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, buf.y - gl_FragCoord.y) - shift;
+    float top = span.x;
+    float hgt = max(span.y - span.x, 1.0);
+    float s = clamp((p.y - top) / hgt, 0.0, 1.0);
+    vec2 e = edges(s);
+    vec2 slope = edges(clamp(s + 1.0 / hgt, 0.0, 1.0)) - e;
+    float wE = max(e.y - e.x, 1.0);
+    float u = clamp((p.x - e.x) / wE, 0.0, 1.0);
+    float dx = min((p.x - e.x) * inversesqrt(1.0 + slope.x * slope.x), (e.y - p.x) * inversesqrt(1.0 + slope.y * slope.y));
+    float dy = min(p.y - top, span.y - p.y);
+    // Each end's corners are a window as wide as that end: the end at the icon is narrow.
+    vec2 eEnd = edges(p.y - top < span.y - p.y ? 0.0 : 1.0);
+    float rad = radius * min((eEnd.y - eEnd.x) / (2.0 * fullHalf), heightScale);
+    rad = min(rad, min(wE * 0.5, hgt * 0.5));
+    float d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);
+    float a = clamp(d + 0.5, 0.0, 1.0);
+    if (a <= 0.0) discard;
+    vec4 col = vec4(0.0);
+    if (hasContent > 0.5) {
+        vec4 tc = vec4(u, 1.0 - s, 0.0, 1.0);
+        col = texture2D(content, (contentM * tc).xy);
+        if (fade < 1.0) col = mix(texture2D(previous, (previousM * tc).xy), col, fade);
+    }
+    if (splash > 0.0) {
+        // The app's background with its icon at the icon's own size in the middle.
+        vec2 su = (p - splashBox.xy) / max(splashBox.zw - splashBox.xy, vec2(1.0));
+        vec2 si = step(vec2(0.0), su) * step(su, vec2(1.0));
+        vec4 ic = texture2D(icon, clamp(su, 0.0, 1.0)) * (si.x * si.y * splashIcon);
+        col = mix(col, ic + bg * (1.0 - ic.a), splash);
+    }
+    if (iconMix > 0.0) {
+        // The icon keeps its proportions; the rest of the genie fades out around it.
+        vec2 iu = (p - iconBox.xy) / max(iconBox.zw - iconBox.xy, vec2(1.0));
+        vec2 inside = step(vec2(0.0), iu) * step(iu, vec2(1.0));
+        col = mix(col, texture2D(icon, clamp(iu, 0.0, 1.0)) * (inside.x * inside.y), iconMix);
+    }
+    gl_FragColor = col * a;
+}
+"""
+    }
+}

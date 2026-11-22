@@ -1,0 +1,1471 @@
+package zrx.zeroxware
+
+import android.app.Activity
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorSpace
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.BitmapDrawable
+import android.hardware.HardwareBuffer
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Parcel
+import android.os.Process
+import android.view.AttachedSurfaceControl
+import android.view.Choreographer
+import android.view.RoundedCorner
+import android.view.SurfaceControl
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.lang.ref.WeakReference
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * App open and close as a genie, like ColorOS 16 and iOS: the window pours out of the icon, its
+ * far end running ahead while its end at the icon stays narrow, and goes back into the icon the
+ * same way. Plus the length of vivo's app open and close animations.
+ *
+ * vivo's launcher draws no frame of these animations: it hands the start and end rects and the
+ * springs to SurfaceFlinger (`AnimationServer`, [LauncherNames.animationServer]), which moves the
+ * app's leash on its side and answers with a handle. Ending, cancelling, reversing an open into a
+ * close and the recents gesture taking the window over are further calls with that handle, and
+ * SurfaceFlinger reports the end through the transition's callback binder. All of that stays
+ * vivo's. SurfaceFlinger can only move, scale and crop the window, not bend it (its deform shader
+ * has fixed shapes, and bending it from here each frame runs out of step with its own clock), so
+ * the genie is drawn here, the way HyperSpring draws it on HyperOS:
+ *
+ * - [GenieLayer], a layer of the launcher's window above all it draws, shows the window bent; the
+ *   real windows (vivo's stand-in, the app's leash) are hidden meanwhile, and vivo's icon over the
+ *   window (`IconAnimData`, drawn by SurfaceFlinger) is switched off.
+ * - Its timing is vivo's own: the springs are solved here frame by frame from the parameters vivo
+ *   sent. Its shape keeps to the screen: every edge goes between the icon's and the screen's.
+ * - The content is vivo's stand-in (its snapshot buffer) at the start of an open, then captures of
+ *   the app's leash; a close captures the window once. The icon is vivo's icon picture.
+ * - An open hands over to the real window when it fills the screen; a close lands on the icon and
+ *   keeps it until the launcher shows its own icon again. The recents gesture, a cancel or anything
+ *   unexpected give the real window back at once.
+ */
+internal object AppLaunchMotion {
+    const val SETTING = "zeroxware_app_genie"
+    /** 0: dock icons only, as on ColorOS; 1: every home screen icon. */
+    const val SETTING_SCOPE = "zeroxware_app_genie_scope"
+    /** How much the window bends, percent. */
+    const val SETTING_STRENGTH = "zeroxware_app_genie_strength"
+    const val STRENGTH_DEFAULT = 100
+    val STRENGTHS = 25..200
+    /** Length of vivo's app open and close animations, percent of vivo's own. */
+    const val SETTING_DURATION = "zeroxware_app_anim_duration"
+    const val DURATION_DEFAULT = 100
+    val DURATIONS = 50..200
+
+    private const val TAG = "AppLaunchMotion"
+    /** `Transition.a` of an icon transition (vivo's `WIN_TOF_ICON`). */
+    private const val TYPE_ICON = 1
+    private const val ACTIVITY_HOME = 2
+    /** Icons whose centre sits below this share of the screen height are in the dock. */
+    private const val DOCK_LINE = 0.8f
+    /** Genie intensity at 100 %, and how far the far end leads and the near end lags per unit of it. */
+    private const val INTENSITY = 2.2f
+    private const val LEAD = 0.35f
+    private const val LAG = 0.6f
+    /** A closing window's far end leads less, so it shrinks more in proportion. */
+    private const val CLOSE_RISE = 0.35f
+    /** Below this growth the shape turns into the icon's rect. */
+    private const val NEAR_ICON = 0.12f
+    /**
+     * The genie's height grows as its width to this power: wide before tall on the way out, short
+     * before narrow on the way back, as HyperOS's window in HyperSpring's video.
+     */
+    private const val TALL_LAG = 1.6f
+    /**
+     * The first leg starts at the genie's first frame, on the icon, and its clock speeds up from 0
+     * to real time over this long (vivo's time): the window leaves the icon instead of showing up
+     * a fifth of the way out.
+     */
+    private const val EASE_IN_MS = 40f
+    /** Icon height (share of the screen) between which the funnel turns from narrowing down to up. */
+    private const val FLIP_LO = 0.4f
+    private const val FLIP_HI = 0.6f
+    /** Width growth over which the genie turns from icon to app: early in an open, late in a close. */
+    private const val OPEN_MIX_START = 0.12f
+    private const val OPEN_MIX_END = 0.02f
+    private const val CLOSE_MIX_START = 0.18f
+    private const val CLOSE_MIX_END = 0.05f
+    /**
+     * An open with no picture of the window yet (a cold start) shows a splash: the app's background
+     * with the icon at its own size in the middle. The background fills in over this much growth.
+     */
+    private const val SPLASH_FILL = 0.1f
+    /** A reversed animation blends the open and close shapes over this long. */
+    private const val TURN_MS = 150f
+    /** A new capture fades in over the old content over this long. */
+    private const val CONTENT_FADE_MS = 110f
+    /** Once its slowest edge has come this far an open looks done: the real window fades in over the genie. */
+    private const val SETTLED = 0.985f
+    /** After that the genie stays under the real window until SurfaceFlinger ends, plus this. */
+    private const val HANDOVER_TAIL_MS = 40L
+    private const val HANDOVER_LONGEST_MS = 600L
+    /** SurfaceFlinger's frame of the same vsync is this far ahead of the genie's (measured on the X300). */
+    private const val SF_LEAD_MS = 8f
+    /** vivo's morph picture is the icon's if it came this recently. */
+    private const val PICTURE_FRESH_MS = 3000L
+    /** Under this growth a closing window has landed on the icon. */
+    private const val LANDED = 0.02f
+    /** A landed close keeps the icon this long after SurfaceFlinger ends, until the launcher draws its own. */
+    private const val LAND_HOLD_MS = 60L
+    /** A close SurfaceFlinger ended before the genie landed waits for it at most this long. */
+    private const val LAND_WAIT_MS = 220L
+    private const val CAPTURE_EVERY_MS = 110L
+    /** The first capture of a new app window waits this long after vivo swaps it in. */
+    private const val FIRST_CAPTURE_DELAY_MS = 80L
+    /** vivo's call to SurfaceFlinger waits at most this long for the genie's first frame. */
+    private const val FIRST_FRAME_WAIT_MS = 40L
+    /** Captures while the window grows are made at this scale: it moves, and they come often. */
+    private const val CAPTURE_SCALE = 0.5f
+    /** Upper bound on a run, at duration scale 1. */
+    private const val LONGEST_MS = 3000f
+    /** vivo's END_LAST_APP_WINDOW, END_WINDOW_ANIM and CANCEL_ANIMATION to SurfaceFlinger. */
+    private val ENDING_EVENTS = setOf(1, 2, 3)
+    private const val EVENT_CANCEL = 3
+    /**
+     * An open SurfaceFlinger lets go of before the genie handed it over (recents, a cancel): whoever
+     * takes the window shows it a few frames later, and the genie's last frame stays under it this long.
+     */
+    private const val LET_GO_HOLD_MS = 50L
+    /**
+     * vivo breaks an animation to start the next one from where the window is (a tap on the icon
+     * while it closes, home while it opens): the genie keeps its last frame this long for the next
+     * transition to go on from, then gives the window back.
+     */
+    private const val BREAK_WAIT_MS = 150L
+    /** A circle's inset along the diagonal of its corner, per unit of radius (1 - 1/sqrt 2). */
+    private const val DIAGONAL_INSET = 0.2929f
+    private const val CLEAR_WINDOWS_KEPT = 8
+    /** Where the window's alpha is in what upSlideInterrupt returns. */
+    private val INTERRUPT_ALPHAS = listOf(5, 15)
+    /** The callback binder's onAnimationFinished. */
+    private const val CALLBACK_FINISHED = 1
+    /** Runs whose springs and SurfaceFlinger's progress go to the log, to check the genie keeps step. */
+    private const val TRACED_RUNS = 6
+
+    private val installed = AtomicBoolean(false)
+    private val announced = AtomicBoolean(false)
+    private val traced = AtomicInteger(0)
+
+    // ---------------------------------------------------------------------------------------
+    // Springs
+
+    /** A damped spring: natural frequency (rad/s), damping ratio, start delay (ms). */
+    private class Spring(val omega: Float, val zeta: Float, val delayMs: Float) {
+        /** Distance from the goal after [t] seconds when it starts [d0] away moving at [v0]. */
+        fun displacement(d0: Float, v0: Float, t: Float): Float {
+            if (t <= 0f) return d0
+            val w = omega
+            return when {
+                zeta < 0.999f -> {
+                    val wd = w * sqrt(1f - zeta * zeta)
+                    exp(-zeta * w * t) * (d0 * cos(wd * t) + (v0 + zeta * w * d0) / wd * sin(wd * t))
+                }
+                zeta <= 1.001f -> exp(-w * t) * (d0 + (v0 + w * d0) * t)
+                else -> {
+                    val root = sqrt(zeta * zeta - 1f)
+                    val r1 = -w * (zeta - root)
+                    val r2 = -w * (zeta + root)
+                    val a = (v0 - r2 * d0) / (r1 - r2)
+                    a * exp(r1 * t) + (d0 - a) * exp(r2 * t)
+                }
+            }
+        }
+
+        override fun toString() = "w=%.1f z=%.2f d=%.0f".format(omega, zeta, delayMs)
+
+        companion object {
+            val DEFAULT = Spring(2f * PI.toFloat() / 0.42f, 1f, 0f)
+
+            /**
+             * vivo's spring channel (`u.o` / `u.u`, fields a..n). The launcher describes a spring by
+             * a length and a bounce b (damping ratio 1 / (1 + b), `launcherCommon.util.e1`); model 2
+             * and up send the length as the time to the first overshoot instead of the time to
+             * settle within 0.1 %. Older channels carry a damping ratio and a stiffness (e, f).
+             */
+            fun of(channel: Any?, delayOverride: Float? = null): Spring {
+                channel ?: return DEFAULT
+                return runCatching {
+                    fun get(name: String) = field(channel.javaClass, name).get(channel)
+                    val delay = delayOverride ?: (get("d") as Int).toFloat()
+                    val model = get("i") as Int
+                    val length = get("j") as Float
+                    val bounce = get("k") as Float
+                    if (length > 0f) {
+                        val zeta = (if (bounce == -1f) 0f else 1f / (bounce + 1f)).coerceIn(0.05f, 4f)
+                        val omega = when {
+                            zeta >= 1f -> 2f * PI.toFloat() / (ln(2f) * length)
+                            model >= 2 -> PI.toFloat() / (length * sqrt(1f - zeta * zeta))
+                            else -> ln(zeta / (sqrt(1f - zeta * zeta) * 0.001f)) / (zeta * length)
+                        }
+                        if (omega.isFinite() && omega > 0f) return Spring(omega, zeta, delay)
+                    }
+                    val damping = get("e") as Float
+                    val stiffness = get("f") as Float
+                    if (stiffness > 0f && damping > 0f) Spring(sqrt(stiffness), damping.coerceIn(0.05f, 4f), delay) else DEFAULT
+                }.getOrDefault(DEFAULT)
+            }
+        }
+    }
+
+    /**
+     * A channel's path interpolator (`u.u.n`, cubic Bézier x1, y1, x2, y2): SurfaceFlinger runs the
+     * spring from 0 to 1 and shows the property at the curve's value for it. vivo's close bends the
+     * height with (0.4, 0, 0.6, 1), so the window stays tall at first and then folds down fast.
+     */
+    private class Curve(private val x1: Float, private val y1: Float, private val x2: Float, private val y2: Float) {
+        private fun bezier(t: Float, a: Float, b: Float): Float {
+            val u = 1f - t
+            return 3f * u * u * t * a + 3f * u * t * t * b + t * t * t
+        }
+
+        private fun slope(t: Float, a: Float, b: Float): Float {
+            val u = 1f - t
+            return 3f * u * u * a + 6f * u * t * (b - a) + 3f * t * t * (1f - b)
+        }
+
+        /** The curve at [x]; past either end it goes on straight, so a spring's overshoot stays one. */
+        fun at(x: Float): Float {
+            if (x <= 0f) return x * slope(0f, y1, y2).let { dy -> dy / max(slope(0f, x1, x2), 1e-3f) }
+            if (x >= 1f) return 1f + (x - 1f) * slope(1f, y1, y2).let { dy -> dy / max(slope(1f, x1, x2), 1e-3f) }
+            var t = x
+            repeat(8) {
+                val dx = slope(t, x1, x2)
+                if (abs(dx) < 1e-4f) return@repeat
+                t = (t - (bezier(t, x1, x2) - x) / dx).coerceIn(0f, 1f)
+            }
+            return bezier(t, y1, y2)
+        }
+
+        companion object {
+            fun of(channel: Any?): Curve? = runCatching {
+                val points = field(channel!!.javaClass, "n").get(channel) as? FloatArray ?: return null
+                if (points.size < 4) return null
+                val (x1, y1, x2, y2) = points.toList()
+                if (abs(x1) < 1e-3f && abs(y1) < 1e-3f && abs(x2 - 1f) < 1e-3f && abs(y2 - 1f) < 1e-3f) null
+                else Curve(x1.coerceIn(0f, 1f), y1, x2.coerceIn(0f, 1f), y2)
+            }.getOrNull()
+        }
+
+        override fun toString() = "curve($x1,$y1,$x2,$y2)"
+    }
+
+    /**
+     * One of the window's properties, 0 at the icon and 1 at the full rect, driven by a spring and
+     * shown through its curve.
+     */
+    private class Channel(var spring: Spring, var curve: Curve?, start: Float) {
+        /** What shows. */
+        var value = start
+        /** The spring's own value and speed. */
+        private var raw = start
+        var speed = 0f
+        private var from = start
+        private var v0 = 0f
+        private var delayed = true
+
+        /** Goes on from [other]'s value and speed, as a new leg with this one's spring and curve. */
+        fun continueFrom(other: Channel) {
+            value = other.value
+            speed = other.speed
+            turn(null, curve)
+        }
+
+        /** Starts a new leg from what shows now, keeping its speed. */
+        fun turn(next: Spring?, nextCurve: Curve?) {
+            from = value
+            raw = value
+            v0 = speed
+            delayed = false
+            next?.let { spring = it }
+            curve = nextCurve
+        }
+
+        fun at(goal: Float, ms: Float) {
+            val t = (ms - if (delayed) spring.delayMs else 0f) / 1000f
+            if (t <= 0f) {
+                raw = from
+                speed = v0
+            } else {
+                val d = spring.displacement(from - goal, v0, t)
+                raw = goal + d
+                speed = (spring.displacement(from - goal, v0, t + 0.001f) - d) / 0.001f
+            }
+            val span = goal - from
+            val curve = curve
+            value = if (curve == null || abs(span) < 1e-4f) raw else from + span * curve.at((raw - from) / span)
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // A run: one window's genie, from vivo's start call to the hand-over.
+
+    private class Run(
+        /** The layer this genie is drawn on. */
+        val layer: GenieLayer,
+        val icon: RectF,
+        val full: RectF,
+        @Volatile var open: Boolean,
+        val scale: Float,
+        val intensity: Float,
+        val flip: Float,
+        val cx: Channel,
+        val cy: Channel,
+        val w: Channel,
+        val h: Channel,
+        val r: Channel?,
+        val radiusIcon: Float,
+        val radiusFull: Float,
+        val iconBitmap: Bitmap?,
+        /** The window's first picture: vivo's stand-in (not ours to close) or a capture (ours). */
+        val content: WindowShots.Shot?,
+        val bounds: Rect,
+        /** The app's background (ARGB), for the splash of an open with no window picture yet. */
+        val background: Int,
+        val springs: String
+    ) {
+        val frame = GenieLayer.Frame()
+        @Volatile var handle = -1
+        /** The app's leashes (SurfaceFlinger keeps them transparent while the genie shows them). */
+        val targets = CopyOnWriteArrayList<SurfaceControl>()
+        val started = System.nanoTime()
+        var legStart = started
+        /** The first leg's clock eases in ([EASE_IN_MS]); a reversed leg goes on at full speed. */
+        var easing = true
+        var dir = if (open) 0f else 1f
+        var turnFrom = dir
+        var turnStart = 0L
+        var frames = 0
+        /** SurfaceFlinger no longer animates the window (recents took it, a cancel): it is ours to show. */
+        @Volatile var released = false
+        /** SurfaceFlinger let go of the open before the hand-over: the genie keeps its last frame. */
+        @Volatile var interrupted = false
+        /** When vivo broke this animation to start the next one from where the window is (0: never). */
+        @Volatile var broken = 0L
+        /** The next transition went on from this genie: it took its layer and its window. */
+        @Volatile var continued = false
+        /** The broken genie this one goes on from. */
+        var from: Run? = null
+        /** Who let go of the window (for the trace). */
+        @Volatile var letGo = ""
+        /** How far the home screen's page has carried the window (vivo's offset, px). */
+        @Volatile var shiftX = 0f
+        @Volatile var shiftY = 0f
+        /** How long the start call was held: preparing + waiting for the genie's first frame (ms). */
+        var heldMs = ""
+        /** The open asked SurfaceFlinger to fade the real window in over the genie. */
+        var handedOver = false
+        var handedOverAt = 0L
+        @Volatile var sfEnded = false
+        var sfEndedAt = 0L
+        var contentFadeStart = 0L
+        /** When the first window picture came, if the genie started without one. */
+        var revealStart = 0L
+        var captureDue = 0L
+        var capturing = false
+        var captures = 0
+        var captureMs = 0L
+        var handOverMs = -1L
+        var landedAtMs = -1L
+        var iconSource = ""
+        var reversals = 0
+        var finished = false
+        val trace: StringBuilder? = if (traced.getAndIncrement() < TRACED_RUNS) StringBuilder() else null
+        /** Counted down once the genie's first frame went out (or it never will). */
+        val shown = CountDownLatch(1)
+        val channels get() = listOfNotNull(cx, cy, w, h, r)
+    }
+
+    /** The latest genie: the transition vivo started last. */
+    @Volatile private var active: Run? = null
+    /**
+     * A close the next transition came over (another app opened while it flew): it goes on to its
+     * icon on the other layer, under the new genie, as vivo's window would. Its window is clear, so
+     * dropping it would leave nothing there, and its icon stays hidden until SurfaceFlinger ends.
+     */
+    @Volatile private var leaving: Run? = null
+    /** The genie vivo broke last (see [BREAK_WAIT_MS]). */
+    @Volatile private var brokenRun: Run? = null
+    /** The latest transitions whose window the genie made clear (their handles). */
+    private val clearWindows = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
+    /** The last open the genie finished before SurfaceFlinger did: its window shows when SurfaceFlinger ends. */
+    @Volatile private var lastOpen: Run? = null
+    private val preparing = ThreadLocal<Run?>()
+    /** Two layers: the latest genie and a close still flying under it. */
+    private val layers = listOf(GenieLayer(), GenieLayer())
+    private val tx = SurfaceControl.Transaction()
+    private var choreographer: Choreographer? = null
+    private var framePosted = false
+    private val thread by lazy { HandlerThread("ZrxGenie", Process.THREAD_PRIORITY_DISPLAY).apply { start() } }
+    private val handler by lazy { Handler(thread.looper) }
+    private val shotThread by lazy { HandlerThread("ZrxGenieShot", Process.THREAD_PRIORITY_DISPLAY).apply { start() } }
+    private val shotHandler by lazy { Handler(shotThread.looper) }
+    private val frameCallback = Choreographer.FrameCallback { frameNanos ->
+        framePosted = false
+        leaving?.let { step(it, frameNanos) }
+        active?.let { step(it, frameNanos) }
+    }
+    @Volatile private var home: WeakReference<Activity>? = null
+    private val callbacks = ConcurrentHashMap.newKeySet<Class<*>>()
+    /** SurfaceFlinger's progress of a handle (`getProgress`), read for the trace only. */
+    private var progressOf: Method? = null
+    /** updateTargetAlpha(handle, alpha): fades the animated window to [alpha] on vivo's alpha spring. */
+    private var targetAlpha: Method? = null
+    /** The last picture vivo put on its flying icon (IconWindow.updateBuffer), and when. */
+    @Volatile private var morphPicture: Bitmap? = null
+    @Volatile private var morphPictureAt = 0L
+
+    // ---------------------------------------------------------------------------------------
+    // Hooks
+
+    fun install(loader: ClassLoader) {
+        if (!installed.compareAndSet(false, true)) return
+        val int = Int::class.javaPrimitiveType!!
+        val transaction = SurfaceControl.Transaction::class.java
+        val server = HookDiagnostics.findClass(LauncherNames.animationServer(loader), false, loader)
+        val statics = server.declaredMethods.filter { Modifier.isStatic(it.modifiers) }
+        fun method(name: String, returns: Class<*>, vararg params: Class<*>) =
+            statics.firstOrNull { it.name == name && it.returnType == returns && it.parameterTypes.contentEquals(params) }
+        val starts = listOfNotNull(method("m", int, Any::class.java), method("n", int, Any::class.java))
+        val event = method("a", Void.TYPE, int, int)
+        val interrupt = method("o", java.util.ArrayList::class.java, int)
+        val retarget = method("q", Void.TYPE, int, RectF::class.java)
+        // updateOffset: (handle, dx, dy) from where the home screen's page scroll began; the window
+        // rides along with the page it closes onto.
+        val float = Float::class.javaPrimitiveType!!
+        val offset = method("h", Void.TYPE, int, float, float)
+        progressOf = method("c", Float::class.javaPrimitiveType!!, int)
+        targetAlpha = method("p", Void.TYPE, int, Float::class.javaPrimitiveType!!)
+        // replaceAppWindow / updateWindowLeashs: (handle, app leashes, transaction). An open starts
+        // on the stand-in alone; the app's leash arrives here once the app has a window.
+        val swaps = listOfNotNull(
+            method("d", Void.TYPE, int, java.util.ArrayList::class.java, transaction),
+            method("r", Void.TYPE, int, java.util.ArrayList::class.java, transaction)
+        )
+        // reverseAppWindow / reverseAppWindow(spring set) / reverseVAppWindow: (handle, isOpenWindow, params...).
+        val reverses = statics.filter {
+            it.name in setOf("e", "f", "g") && it.returnType == Boolean::class.javaPrimitiveType &&
+                it.parameterTypes.size >= 3 && it.parameterTypes[0] == int && it.parameterTypes[1] == Boolean::class.javaPrimitiveType
+        }
+        if (starts.size != 2) {
+            HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "${server.name}: starts=${starts.size}")
+            return
+        }
+        // The length works on its own; the genie needs every call that ends, turns or shows a window.
+        val genie = event != null && interrupt != null && reverses.isNotEmpty() && swaps.size == 2 && targetAlpha != null
+        if (!genie) HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "${server.name}: event=${event != null} interrupt=${interrupt != null} reverses=${reverses.size} swaps=${swaps.size} alpha=${targetAlpha != null}")
+        starts.forEach {
+            HookBridge.hookMethod(it, object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    val transition = param.args[0] ?: return
+                    val scale = stretch(transition)
+                    preparing.set(null)
+                    if (!genie) return
+                    val asked = System.nanoTime()
+                    val run = runCatching { prepare(transition, scale) }.getOrElse {
+                        HookDiagnostics.event(TAG, "CALLBACK_ERROR", "prepare: $it", it)
+                        null
+                    } ?: return
+                    preparing.set(run)
+                    // The genie starts now and is on screen before SurfaceFlinger gets the
+                    // transition: from SurfaceFlinger's first frame on the real window is clear.
+                    val prepared = System.nanoTime()
+                    post { begin(run) }
+                    run.shown.await(FIRST_FRAME_WAIT_MS, TimeUnit.MILLISECONDS)
+                    run.heldMs = "${(prepared - asked) / 1_000_000L}+${(System.nanoTime() - prepared) / 1_000_000L}"
+                }
+
+                override fun afterSafe(param: MethodHookParam) {
+                    val run = preparing.get() ?: return
+                    preparing.set(null)
+                    val handle = param.result as? Int ?: -1
+                    run.handle = handle
+                    if (handle < 0) {
+                        post { finish(run, why = "no handle") }
+                        return
+                    }
+                    synchronized(clearWindows) {
+                        clearWindows += handle
+                        if (clearWindows.size > CLEAR_WINDOWS_KEPT) clearWindows.remove(clearWindows.first())
+                    }
+                }
+            })
+        }
+        if (!genie) return
+        hookHome(loader)
+        hookPicture(loader)
+        HookBridge.hookMethod(event!!, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val handle = param.args[0] as Int
+                val what = param.args[1] as Int
+                if (what !in ENDING_EVENTS) return
+                val run = runOf(handle) ?: return
+                // A broken genie waits for the next transition (or gives the window back itself).
+                if (run.broken != 0L) return
+                // SurfaceFlinger stopped animating the window: an open's window shows from here on.
+                val why = if (what == EVENT_CANCEL) "cancel" else "ended by vivo ($what)"
+                if (run.open || what == EVENT_CANCEL) release(run, why)
+                post { if (alive(run)) finish(run, why) }
+            }
+        })
+        HookBridge.hookMethod(interrupt!!, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val handle = param.args[0] as Int
+                // The recents gesture has taken the window over: it moves it itself, visible. Its
+                // spring starts from the state SurfaceFlinger hands back (rect, radius, alpha at
+                // 0..5 and again at 10..15: `VivoSfAnimaHelper.startBreakAnimForSFAnim`), whose
+                // alpha is the genie's 0: it would fade the window in.
+                // Whatever became of the genie by now (SurfaceFlinger may have let go first).
+                if (handle !in clearWindows) return
+                @Suppress("UNCHECKED_CAST")
+                (param.result as? java.util.ArrayList<Any?>)?.let { state ->
+                    INTERRUPT_ALPHAS.filter { it < state.size }.forEach { state[it] = 1f }
+                }
+                val run = runOf(handle) ?: return
+                if (alive(run) && !run.released && !fromRecents()) {
+                    // vivo breaks the animation to start the next one from where the window is: the
+                    // genie stops on its frame, and the next transition goes on from it.
+                    run.broken = System.nanoTime()
+                    brokenRun = run
+                    run.trace?.append(" | broken at ${(run.broken - run.started) / 1_000_000L} ms")
+                    handler.postDelayed({
+                        runCatching {
+                            if (alive(run) && !run.continued) {
+                                release(run, "break")
+                                finish(run, why = "broken, nothing went on")
+                            }
+                        }
+                    }, BREAK_WAIT_MS)
+                    return
+                }
+                release(run, "recents")
+                post { if (alive(run)) finish(run, why = "recents") }
+            }
+        })
+        offset?.let {
+            HookBridge.hookMethod(it, object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    val run = runOf(param.args[0] as Int) ?: return
+                    run.shiftX = param.args[1] as Float
+                    run.shiftY = param.args[2] as Float
+                }
+            })
+        } ?: HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "${server.name}: no updateOffset, the genie stays put while the page scrolls")
+        retarget?.let {
+            HookBridge.hookMethod(it, object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    val handle = param.args[0] as Int
+                    val rect = RectF(param.args[1] as? RectF ?: return)
+                    post {
+                        val run = live(handle)?.takeIf { r -> !r.open } ?: return@post
+                        if (!rect.isEmpty) run.icon.set(rect)
+                    }
+                }
+            })
+        }
+        swaps.forEach {
+            HookBridge.hookMethod(it, object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    val handle = param.args[0] as Int
+                    val run = live(handle) ?: return
+                    // SurfaceFlinger animates the new window with the transition's alpha (none):
+                    // it only has to be captured.
+                    val leashes = (param.args[1] as? List<*>).orEmpty().filterIsInstance<SurfaceControl>()
+                    leashes.filter { l -> l !in run.targets }.forEach { l -> run.targets += l }
+                    if (run.released) showTargets(run)
+                    // The app's first frame is still being drawn: a capture now makes SurfaceFlinger
+                    // wait for it, and the screen stalls.
+                    post { if (run.open && alive(run)) run.captureDue = System.nanoTime() + FIRST_CAPTURE_DELAY_MS * 1_000_000L }
+                }
+            })
+        }
+        reverses.forEach {
+            HookBridge.hookMethod(it, object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    val handle = param.args[0] as Int
+                    val run = live(handle)?.takeIf { r -> !r.released } ?: return
+                    // The reversed leg keeps the window as transparent as the first one.
+                    runCatching { clearReverseAlpha(param.args) }.onFailure {
+                        HookDiagnostics.event(TAG, "NOT_APPLIED", "reverse alpha: $it")
+                        release(run, "reverse alpha")
+                    }
+                }
+
+                override fun afterSafe(param: MethodHookParam) {
+                    if (param.result != true) return
+                    val handle = param.args[0] as Int
+                    val open = param.args[1] as Boolean
+                    val leg = runCatching { reverseLeg(param.args) }.getOrNull()
+                    post { reverse(handle, open, leg) }
+                }
+            })
+        }
+    }
+
+    /**
+     * IconWindow.updateBuffer (`u.f.q(Bitmap, SurfaceControl, String, isIcon, ...)`): the picture
+     * vivo flies for the icon, glass included ([GlassIconMaterial] puts it there). Kept as a copy,
+     * since vivo recycles its pictures.
+     */
+    private fun hookPicture(loader: ClassLoader) {
+        runCatching {
+            val window = HookDiagnostics.findClass(LauncherNames.pick(loader, "u.f", "v.f", "u.f"), false, loader)
+            HookBridge.hookAllMethods(window, "q", object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    if (param.args.size < 4 || param.args[3] != true || !SettingCache.on(SETTING)) return
+                    val picture = param.args[0] as? Bitmap ?: return
+                    if (picture.isRecycled) return
+                    // A software copy: the genie uploads it to its own texture.
+                    morphPicture = picture.copy(Bitmap.Config.ARGB_8888, false) ?: return
+                    morphPictureAt = System.nanoTime()
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "IconWindow picture: $it") }
+    }
+
+    /** Zeroes the alpha a reverse call sends, before it goes to SurfaceFlinger. */
+    private fun clearReverseAlpha(args: Array<Any?>) {
+        val third = args[2]
+        if (third is FloatArray) {
+            // reverseAppWindow(handle, open, springs, delays, start, target, startRadius, targetRadius, startAlpha, targetAlpha)
+            args[8] = 0f
+            args[9] = 0f
+            return
+        }
+        third ?: return
+        // reverseVAppWindow's `u.t`: the alpha channel is its `u.u` named "alpha" (start b, end c).
+        val alpha = generateSequence(third.javaClass as Class<*>) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .mapNotNull { f -> runCatching { f.isAccessible = true; f.get(third) }.getOrNull() }
+            .firstOrNull { value -> runCatching { field(value.javaClass, "a").get(value) == "alpha" }.getOrDefault(false) }
+            ?: error("no alpha channel in ${third.javaClass.name}")
+        field(alpha.javaClass, "b").setFloat(alpha, 0f)
+        field(alpha.javaClass, "c").setFloat(alpha, 0f)
+    }
+
+    /** The launcher's activity: its window is where the genie's layer hangs. */
+    private fun hookHome(loader: ClassLoader) {
+        runCatching {
+            HookBridge.hookAllMethods(ShakeToFall.lifecycle(loader), "onResume", object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    ShakeToFall.launcher(param)?.let { home = WeakReference(it) }
+                    // The OpenGL context and the program, before the first animation needs them.
+                    if (SettingCache.on(SETTING)) handler.post { layers.forEach { it.warm() } }
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher lifecycle: $it") }
+    }
+
+    /**
+     * SurfaceFlinger's callback binder of a transition (`Transition.e`, `u.j`): code 1 is
+     * onAnimationFinished(handle, canceled, interrupted, ...). Hooked once per class.
+     */
+    private fun hookCallback(binder: Any?) {
+        val type = binder?.javaClass ?: return
+        if (!callbacks.add(type)) return
+        runCatching {
+            HookBridge.hookAllMethods(type, "onTransact", object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    if (param.args[0] as Int != CALLBACK_FINISHED) return
+                    val data = param.args[1] as? Parcel ?: return
+                    val at = data.dataPosition()
+                    val handle: Int
+                    val canceled: Boolean
+                    val interrupted: Boolean
+                    try {
+                        handle = data.readInt()
+                        canceled = data.readBoolean()
+                        interrupted = data.readBoolean()
+                    } finally {
+                        data.setDataPosition(at)
+                    }
+                    val run = runOf(handle) ?: return
+                    if (run.broken != 0L) return
+                    val why = "sf canceled=$canceled interrupted=$interrupted"
+                    if (run.open || canceled || interrupted) release(run, why)
+                    post {
+                        if (!alive(run)) return@post
+                        if (canceled || interrupted) finish(run, why) else sfEnd(run)
+                    }
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "callback ${type.name}: $it") }
+    }
+
+    /** The run of [handle]: the genie's, or the open it finished before SurfaceFlinger ended. */
+    private fun runOf(handle: Int) = live(handle) ?: lastOpen?.takeIf { it.handle == handle && !it.released }
+
+    /** The genie of [handle], if it is still drawn. */
+    private fun live(handle: Int) = active?.takeIf { it.handle == handle } ?: leaving?.takeIf { it.handle == handle }
+
+    private fun alive(run: Run) = active === run || leaving === run
+
+    /** The recents gesture takes the window over (VivoSfAnimaHelper), rather than vivo's next transition. */
+    private fun fromRecents() = Thread.currentThread().stackTrace.any { it.className.contains("VivoSfAnimaHelper") }
+
+    /** The genie vivo just broke, if the transition starting now goes on from it. */
+    private fun brokenNow(): Run? = brokenRun?.takeIf {
+        it.broken != 0L && !it.continued && alive(it) && (System.nanoTime() - it.broken) / 1_000_000L < BREAK_WAIT_MS
+    }
+
+    private fun post(block: () -> Unit) {
+        handler.post {
+            runCatching(block).onFailure {
+                HookDiagnostics.event(TAG, "CALLBACK_ERROR", it.toString(), it)
+                listOfNotNull(leaving, active).forEach { run ->
+                    if (run.open) release(run, "error")
+                    finish(run, why = "error")
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Start
+
+    /** Stretches a transition by the length setting. Returns the duration scale it now has. */
+    private fun stretch(transition: Any): Float {
+        val base = baseOf(transition) ?: return 1f
+        val scale = field(base, "f")
+        val vivo = scale.getFloat(transition)
+        val percent = SettingCache.int(SETTING_DURATION, DURATION_DEFAULT).coerceIn(DURATIONS)
+        if (percent == DURATION_DEFAULT || vivo <= 0f) return vivo
+        scale.setFloat(transition, vivo * percent / 100f)
+        return vivo * percent / 100f
+    }
+
+    private fun baseOf(transition: Any) = generateSequence(transition.javaClass as Class<*>) { it.superclass }
+        .firstOrNull { it.name == "apptransition.sfanim.Transition" }
+
+    /**
+     * A transition about to go to SurfaceFlinger: decides whether it gets the genie and gathers
+     * what the genie needs. Changes the transition (vivo's icon off) only once all of it is there.
+     */
+    private fun prepare(transition: Any, scale: Float): Run? {
+        if (!SettingCache.on(SETTING)) return null
+        val chain = generateSequence(transition.javaClass as Class<*>) { it.superclass }.toList()
+        val base = chain.firstOrNull { it.name == "apptransition.sfanim.Transition" } ?: return null
+        val window = chain.firstOrNull { owner -> owner.declaredFields.any { it.name == "q" } } ?: return null
+        if (field(base, "a").getInt(transition) != TYPE_ICON) return null
+        val open = field(base, "d").getBoolean(transition)
+        if (scale <= 0f) return null
+        val rects = field(window, "q").get(transition) ?: return null
+        val start = field(rects.javaClass, "a").get(rects) as? RectF ?: return null
+        val target = field(rects.javaClass, "b").get(rects) as? RectF ?: return null
+        // A transition vivo started from a broken one begins where that window was, not at the
+        // icon or the screen: it goes on from that genie, between the same icon and screen.
+        val from = brokenNow()
+        val icon = RectF(if (open) from?.icon ?: start else target)
+        val full = RectF(if (open) target else from?.full ?: start)
+        if (icon.isEmpty || full.isEmpty) return null
+        if (SettingCache.int(SETTING_SCOPE, 0) == 0 && icon.centerY() < full.top + full.height() * DOCK_LINE) return null
+        val activity = home?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return null
+        val root = activity.window?.decorView?.rootSurfaceControl ?: return null
+        val bounds = Rect(activity.windowManager.currentWindowMetrics.bounds)
+        if (bounds.isEmpty) return null
+
+        // vivo's stand-in windows (`Transition.h`, `u.a`: layer in `a`, its snapshot in a weak ref).
+        val standIns = (field(base, "h").get(transition) as? List<*>).orEmpty().filterNotNull()
+        val apps = (field(base, "g").get(transition) as? List<*>).orEmpty().filterNotNull()
+            .filter { target -> target.javaClass.getField("activityType").getInt(target) != ACTIVITY_HOME }
+        val targets = apps.mapNotNull { target ->
+            val leash = target.javaClass.getField("leash").get(target) ?: return@mapNotNull null
+            leash.javaClass.getMethod("getSurfaceControl").invoke(leash) as? SurfaceControl
+        }
+        val content = if (open) standIns.firstNotNullOfOrNull { standInPicture(it) }
+        else targets.firstNotNullOfOrNull { WindowShots.capture(it, bounds, 1f) } ?: return null
+
+        val iconData = iconData(transition)
+        val picture = morphPicture?.takeIf { (System.nanoTime() - morphPictureAt) / 1_000_000L < PICTURE_FRESH_MS && !it.isRecycled }
+        val iconBitmap = picture ?: iconPicture(iconData, activity)
+        if (content == null && iconBitmap == null) return null
+        // The window's alpha channel (`WindowVTransition.r`, start b, end c): SurfaceFlinger keeps
+        // the real window transparent the whole way, on each of its frames.
+        val alpha = runCatching { field(window, "r").get(transition) }.getOrNull()
+            ?.takeIf { runCatching { field(it.javaClass, "a").get(it) == "alpha" }.getOrDefault(false) } ?: return null
+        val layer = from?.layer ?: attachLayer(root, bounds) ?: run {
+            content?.closeIfOwned()
+            return null
+        }
+        // From here on the genie takes the window: vivo's icon over it goes, the window goes clear
+        // from SurfaceFlinger's first frame (no delay, no progress the fade waits for: an open or a
+        // close otherwise shows the window at full alpha until then).
+        field(alpha.javaClass, "b").setFloat(alpha, 0f)
+        field(alpha.javaClass, "c").setFloat(alpha, 0f)
+        field(alpha.javaClass, "d").setInt(alpha, 0)
+        runCatching {
+            field(window, "l").setFloat(transition, -1f)
+            field(window, "m").setFloat(transition, -1f)
+            field(window, "n").setBoolean(transition, false)
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "alpha start: $it") }
+        hideIcon(iconData)
+
+        fun channel(name: String) = runCatching { field(rects.javaClass, name).get(rects) }.getOrNull()
+        val startAt = if (open) 0f else 1f
+        val radiusData = runCatching { field(window, "s").get(transition) }.getOrNull()
+        val radius = radiusData?.let { runCatching { field(it.javaClass, "b").getFloat(it) to field(it.javaClass, "c").getFloat(it) }.getOrNull() }
+        // The full-size window ends as the screen shows it: its corners are the display's, never rounder.
+        val corner = displayCorner(activity)
+        val radiusFull = from?.radiusFull ?: (radius?.let { if (open) it.second else it.first } ?: 0f).let { if (corner > 0f) min(it, corner) else it }
+        // At the icon the window lands on the icon's picture: its corners are no rounder than the
+        // picture's own (vivo's icons are squircles, flatter than vivo's round corner there).
+        val pictureRadius = iconBitmap?.let { bitmap -> pictureCorner(bitmap)?.let { it * full.width() / bitmap.width } }
+        val vivoRadiusIcon = radius?.let { if (open) it.first else it.second } ?: 0f
+        val radiusIcon = from?.radiusIcon ?: pictureRadius?.let { if (vivoRadiusIcon > 0f) min(it, vivoRadiusIcon) else it } ?: vivoRadiusIcon
+        val strength = SettingCache.int(SETTING_STRENGTH, STRENGTH_DEFAULT).coerceIn(STRENGTHS) / 100f
+        val iconY = (icon.centerY() - full.top) / max(1f, full.height())
+        fun channelOf(data: Any?) = Channel(Spring.of(data), Curve.of(data), startAt)
+        val cx = channelOf(channel("c"))
+        val cy = channelOf(channel("d"))
+        val w = channelOf(channel("e"))
+        val h = channelOf(channel("f"))
+        val r = radiusData?.let { channelOf(it) }
+        from?.let { prev ->
+            listOf(cx to prev.cx, cy to prev.cy, w to prev.w, h to prev.h).forEach { (next, old) -> next.continueFrom(old) }
+            prev.r?.let { old -> r?.continueFrom(old) }
+        }
+        val run = Run(
+            layer = layer,
+            icon = icon,
+            full = full,
+            open = open,
+            scale = scale,
+            intensity = INTENSITY * strength,
+            flip = smooth((FLIP_HI - iconY) / (FLIP_HI - FLIP_LO)),
+            cx = cx,
+            cy = cy,
+            w = w,
+            h = h,
+            r = r,
+            radiusIcon = radiusIcon,
+            radiusFull = radiusFull,
+            iconBitmap = iconBitmap ?: from?.iconBitmap,
+            content = content,
+            bounds = bounds,
+            background = apps.firstNotNullOfOrNull { taskBackground(it) } ?: themeBackground(activity),
+            springs = "cx ${cx.spring} ${cx.curve} cy ${cy.spring} ${cy.curve} w ${w.spring} ${w.curve} h ${h.spring} ${h.curve} " +
+                "r ${r?.spring} ${radius?.first}..${radius?.second} corner $corner picture $pictureRadius" +
+                (from?.let { " | goes on from #${it.handle} at w=%.3f".format(it.w.value) } ?: "")
+        )
+        run.from = from
+        run.iconSource = if (picture != null) "morph ${picture.width}x${picture.height}" else "data ${iconBitmap?.width}x${iconBitmap?.height}"
+        run.targets += targets
+        hookCallback(runCatching { field(base, "e").get(transition) }.getOrNull())
+        return run
+    }
+
+    /** The springs and rects of a reversed leg, from the reverse call's arguments. */
+    private class Leg(val springs: List<Spring?>, val curves: List<Curve?>, val start: RectF?, val target: RectF?)
+
+    private fun reverseLeg(args: Array<Any?>): Leg? {
+        val third = args[2]
+        if (third is FloatArray) {
+            // reverseAppWindow(handle, open, springParams[24], delays, startRect, targetRect, ...):
+            // per channel (centX, centY, width, height) a damping ratio at i and a stiffness at i + 6.
+            val delays = args[3] as? LongArray
+            val springs = (0..3).map { i ->
+                val damping = third.getOrNull(i) ?: return@map null
+                val stiffness = third.getOrNull(i + 6) ?: return@map null
+                if (damping <= 0f || stiffness <= 0f) null
+                else Spring(sqrt(stiffness), damping.coerceIn(0.05f, 4f), if (i == 3) (delays?.getOrNull(1) ?: 0L).toFloat() else 0f)
+            }
+            return Leg(springs, emptyList(), args[4] as? RectF, args[5] as? RectF)
+        }
+        third ?: return null
+        // A spring set (`u.k` / `u.t`): its rect holder has the rects at a, b and the channels at c..f.
+        val holder = generateSequence(third.javaClass as Class<*>) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .mapNotNull { f -> runCatching { f.isAccessible = true; f.get(third) }.getOrNull() }
+            .firstOrNull { value ->
+                val names = value.javaClass.declaredFields.filter { it.type == RectF::class.java }.map { it.name }
+                "a" in names && "b" in names
+            } ?: return null
+        fun get(name: String) = runCatching { field(holder.javaClass, name).get(holder) }.getOrNull()
+        val channels = listOf("c", "d", "e", "f").map { get(it) }
+        return Leg(channels.map { it?.let { channel -> Spring.of(channel) } }, channels.map { Curve.of(it) }, get("a") as? RectF, get("b") as? RectF)
+    }
+
+    /** The stand-in's picture (`u.a`: the HardwareBuffer it shows, held in a weak reference). */
+    private fun standInPicture(standIn: Any): WindowShots.Shot? = runCatching {
+        val ref = generateSequence(standIn.javaClass as Class<*>) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .firstOrNull { WeakReference::class.java.isAssignableFrom(it.type) }
+            ?.apply { isAccessible = true }?.get(standIn) as? WeakReference<*>
+        val buffer = ref?.get() as? HardwareBuffer ?: return null
+        if (buffer.isClosed) return null
+        WindowShots.Shot(buffer, null, owned = false)
+    }.getOrNull()
+
+    /**
+     * vivo's icon over the window: the transition's `IconAnimData` (`u.q` in 17.0.0.422, the only
+     * field type with the icon's layer, buffer and rect).
+     */
+    private fun iconData(transition: Any): Any? = runCatching {
+        generateSequence(transition.javaClass as Class<*>) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .firstOrNull { holder ->
+                val types = holder.type.declaredFields.map { it.type.name }
+                RectF::class.java.name in types && SurfaceControl::class.java.name in types && "android.graphics.GraphicBuffer" in types
+            }
+            ?.apply { isAccessible = true }?.get(transition)
+    }.getOrNull()
+
+    /**
+     * Switches vivo's icon over the window off (its isShow, `a`). Its layer (IconWindow) stays
+     * where the launcher hung it, clear, at the top left corner: SurfaceFlinger no longer moves it.
+     * [GlassIconMaterial] may have given it a blur, which would show there as a frosted square.
+     */
+    private fun hideIcon(data: Any?) {
+        runCatching {
+            data ?: return
+            field(data.javaClass, "a").setBoolean(data, false)
+            generateSequence(data.javaClass as Class<*>) { it.superclass }
+                .flatMap { it.declaredFields.asSequence() }
+                .filter { it.type == SurfaceControl::class.java }
+                .mapNotNull { f -> f.isAccessible = true; f.get(data) as? SurfaceControl }
+                .forEach { GlassIconMaterial.clearMorphBlur(it) }
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "vivo's icon stays over the window: $it") }
+    }
+
+    /**
+     * The icon's picture: vivo's icon buffer when it sends one, else the launcher's floating icon
+     * view, which SurfaceFlinger draws by its drawing id (the data's long fields).
+     */
+    private fun iconPicture(data: Any?, activity: Activity): Bitmap? = runCatching {
+        data ?: return null
+        val fields = generateSequence(data.javaClass as Class<*>) { it.superclass }.flatMap { it.declaredFields.asSequence() }.toList()
+        fields.firstOrNull { it.type.name == "android.graphics.GraphicBuffer" }?.let { f ->
+            f.isAccessible = true
+            f.get(data)?.let { graphic ->
+                val buffer = HardwareBuffer::class.java.getMethod("createFromGraphicBuffer", graphic.javaClass).invoke(null, graphic) as? HardwareBuffer
+                buffer?.let { b ->
+                    val picture = Bitmap.wrapHardwareBuffer(b, null)?.let { hw -> hw.copy(Bitmap.Config.ARGB_8888, false).also { hw.recycle() } }
+                    b.close()
+                    picture?.let { return it }
+                }
+            }
+        }
+        val ids = fields.filter { it.type == Long::class.javaPrimitiveType }.mapNotNull { f ->
+            f.isAccessible = true
+            f.getLong(data).takeIf { it != Long.MIN_VALUE && it != 0L && it != -1L }
+        }.toSet()
+        if (ids.isEmpty()) return null
+        val view = findView(activity.window.decorView) { it.uniqueDrawingId in ids } ?: return null
+        pictureOf(view)
+    }.getOrNull()
+
+    private fun findView(view: View, match: (View) -> Boolean): View? {
+        if (match(view)) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findView(view.getChildAt(i), match)?.let { return it }
+        return null
+    }
+
+    private fun pictureOf(view: View): Bitmap? {
+        val image = view as? ImageView ?: findView(view) { it is ImageView && it.drawable != null } as? ImageView
+        val drawable = image?.drawable
+        if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
+        val source: View = image ?: view
+        val w = if (drawable != null && drawable.intrinsicWidth > 0) drawable.intrinsicWidth else source.width
+        val h = if (drawable != null && drawable.intrinsicHeight > 0) drawable.intrinsicHeight else source.height
+        if (w <= 0 || h <= 0) return null
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        if (drawable != null) {
+            val old = Rect(drawable.bounds)
+            drawable.setBounds(0, 0, w, h)
+            drawable.draw(canvas)
+            drawable.bounds = old
+        } else {
+            source.draw(canvas)
+        }
+        return bitmap
+    }
+
+    /**
+     * Picks the new genie's layer and creates or re-hangs it on the genie thread, waiting a little
+     * for it: not the layer of a close that keeps flying under the new genie ([begin]).
+     */
+    private fun attachLayer(root: AttachedSurfaceControl, bounds: Rect): GenieLayer? {
+        var chosen: GenieLayer? = null
+        val done = CountDownLatch(1)
+        handler.post {
+            val keep = active?.takeIf { flies(it) }?.layer ?: leaving?.layer
+            val layer = layers.firstOrNull { it !== keep && it.owner == null } ?: layers.first { it !== keep }
+            val ok = runCatching { layer.attach(root, bounds.width(), bounds.height()) }.getOrElse {
+                HookDiagnostics.event(TAG, "CALLBACK_ERROR", "layer: $it", it)
+                false
+            }
+            if (ok) chosen = layer
+            done.countDown()
+        }
+        val ready = done.await(150, TimeUnit.MILLISECONDS)
+        return if (ready) chosen else null
+    }
+
+    /** A close still on its way to the icon: it keeps flying when the next transition starts. */
+    private fun flies(run: Run) = !run.open && !run.released && !run.finished
+
+    /** The app's background as its task describes it (what its splash screen shows), if opaque. */
+    private fun taskBackground(target: Any): Int? = runCatching {
+        val info = target.javaClass.getField("taskInfo").get(target) ?: return null
+        val description = field(info.javaClass, "taskDescription").get(info) ?: return null
+        val color = description.javaClass.getMethod("getBackgroundColor").invoke(description) as Int
+        color.takeIf { Color.alpha(it) == 255 }
+    }.getOrNull()
+
+    private fun themeBackground(activity: Activity): Int {
+        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        return if (night) Color.BLACK else Color.WHITE
+    }
+
+    /**
+     * The corner of an icon picture (px of the picture): the radius of a circle cutting the corner
+     * as deep along the diagonal, measured from the plate's edges in its alpha.
+     */
+    private fun pictureCorner(bitmap: Bitmap): Float? = runCatching {
+        if (bitmap.isRecycled || bitmap.config == Bitmap.Config.HARDWARE) return null
+        val w = bitmap.width
+        val h = bitmap.height
+        fun solid(x: Int, y: Int) = Color.alpha(bitmap.getPixel(x, y)) >= 128
+        val left = (0 until w / 2).firstOrNull { solid(it, h / 2) } ?: return null
+        val top = (0 until h / 2).firstOrNull { solid(w / 2, it) } ?: return null
+        val inset = (0 until min(w, h) / 2).firstOrNull { solid(left + it, top + it) } ?: return null
+        (inset / DIAGONAL_INSET).takeIf { it > 0f }
+    }.getOrNull()
+
+    /** The display's smallest corner radius (px), 0 if it has none. */
+    private fun displayCorner(activity: Activity): Float = runCatching {
+        val display = activity.display ?: return 0f
+        listOf(RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT, RoundedCorner.POSITION_BOTTOM_LEFT, RoundedCorner.POSITION_BOTTOM_RIGHT)
+            .mapNotNull { display.getRoundedCorner(it)?.radius?.takeIf { r -> r > 0 } }
+            .minOrNull()?.toFloat() ?: 0f
+    }.getOrDefault(0f)
+
+    private val fields = ConcurrentHashMap<Pair<Class<*>, String>, Field>()
+    private fun field(owner: Class<*>, name: String): Field = fields.getOrPut(owner to name) {
+        generateSequence(owner) { it.superclass }
+            .firstNotNullOf { type -> runCatching { type.getDeclaredField(name) }.getOrNull() }
+            .apply { isAccessible = true }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Genie thread
+
+    private fun begin(run: Run) {
+        if (run.finished) return
+        run.from?.let { prev ->
+            // The broken genie's frame is still up: this one takes its layer and goes on from it.
+            run.layer.owner = run
+            prev.continued = true
+            // Its window is the new transition's now: it is never shown for it.
+            prev.released = true
+            if (brokenRun === prev) brokenRun = null
+            finish(prev, why = "went on in the next transition")
+            run.dir = prev.dir
+            run.turnFrom = prev.dir
+            run.turnStart = System.nanoTime()
+            run.easing = false
+            run.layer.raise()
+        }
+        active?.takeIf { it !== run }?.let { old ->
+            if (flies(old) && old.layer !== run.layer) {
+                // It goes on to its icon under the new genie, as vivo's window would.
+                leaving?.takeIf { it !== old }?.let { finish(it, why = "replaced") }
+                leaving = old
+                old.layer.lower()
+                old.trace?.append(" | under the next genie at ${(System.nanoTime() - old.started) / 1_000_000L} ms")
+            } else {
+                finish(old, why = "replaced")
+            }
+        }
+        leaving?.takeIf { it.layer === run.layer }?.let { finish(it, why = "replaced") }
+        active = run
+        val layer = run.layer
+        layer.owner = run
+        run.content?.let { shot ->
+            // Going on from a broken genie, its picture of the window fades into the new one.
+            val fade = run.from != null && layer.hasContent
+            if (layer.setContent(shot.buffer, shot.space, fadeIn = fade) && fade) run.contentFadeStart = System.nanoTime()
+            shot.closeIfOwned()
+        }
+        layer.setIcon(run.iconBitmap)
+        // An open's window may be there already (a warm start) or come through vivo's swap; a
+        // close has its capture already.
+        run.captureDue = if (run.open && run.targets.isNotEmpty()) System.nanoTime() + FIRST_CAPTURE_DELAY_MS * 1_000_000L else Long.MAX_VALUE
+        run.trace?.append(run.springs)
+        if (announced.compareAndSet(false, true)) HookDiagnostics.applied(TAG, "genie layer on icon transitions")
+        // The first frame goes out now, on the icon (or the full window): SurfaceFlinger already
+        // shows the window clear. The genie's clock starts here, a little behind SurfaceFlinger's.
+        run.legStart = System.nanoTime()
+        step(run, run.legStart)
+        if (!run.finished) layer.show()
+        run.shown.countDown()
+    }
+
+    private fun reverse(handle: Int, open: Boolean, leg: Leg?) {
+        val run = live(handle) ?: return
+        if (run.open == open || run.released) return
+        val now = System.nanoTime()
+        run.open = open
+        run.reversals++
+        // The rect at the icon may have moved (the launcher finds the icon again for a close).
+        val icon = if (open) leg?.start else leg?.target
+        if (icon != null && !icon.isEmpty) run.icon.set(icon)
+        val springs = leg?.springs.orEmpty()
+        val curves = leg?.curves.orEmpty()
+        listOf(run.cx, run.cy, run.w, run.h).forEachIndexed { i, channel -> channel.turn(springs.getOrNull(i), curves.getOrNull(i)) }
+        run.r?.turn(null, null)
+        run.legStart = now
+        run.easing = false
+        run.turnFrom = run.dir
+        run.turnStart = now
+        run.landedAtMs = -1L
+        run.sfEnded = false
+        // An open that was handing over turns into a close: vivo's reverse brought the alpha to 0 again.
+        run.handedOver = false
+        run.captureDue = if (open) 0L else Long.MAX_VALUE
+        run.trace?.append(" | reverse to ${if (open) "open" else "close"} at ${(now - run.started) / 1_000_000L} ms: ${springs.joinToString()}")
+        schedule()
+    }
+
+    private fun sfEnd(run: Run) {
+        if (run.sfEnded) return
+        run.sfEnded = true
+        run.sfEndedAt = System.nanoTime()
+        // SurfaceFlinger has let go of the window: an open's window must show whatever the genie does.
+        if (run.open) release(run, "sf end")
+        schedule()
+    }
+
+    private fun schedule() {
+        if (framePosted) return
+        val choreographer = choreographer ?: Choreographer.getInstance().also { choreographer = it }
+        framePosted = true
+        choreographer.postFrameCallback(frameCallback)
+    }
+
+    /** Draws a frame of [run]. Called by the frame callback, or right away (it then posts no second callback). */
+    private fun step(run: Run, frameNanos: Long) {
+        if (run.finished) return
+        // Broken: its last frame stays for the next transition to go on from.
+        if (run.broken != 0L) return
+        if (run.interrupted) {
+            finish(run, why = run.letGo)
+            return
+        }
+        val now = max(frameNanos, run.legStart)
+        val sinceLeg = (now - run.legStart) / 1_000_000f / run.scale
+        // A reversed leg starts with vivo's reverse call, in step with SurfaceFlinger.
+        val elapsed = if (run.easing) easeIn(sinceLeg) else sinceLeg + SF_LEAD_MS
+        val goal = if (run.open) 1f else 0f
+        run.channels.forEach { it.at(goal, elapsed) }
+        if (run.turnStart != 0L) {
+            val t = smooth((now - run.turnStart) / 1_000_000f / TURN_MS)
+            run.dir = run.turnFrom + ((if (run.open) 0f else 1f) - run.turnFrom) * t
+            if (t >= 1f) run.turnStart = 0L
+        }
+        val frame = run.frame
+        val layer = run.layer
+        val (least, most) = shape(run, frame)
+        frame.fade = if (run.contentFadeStart != 0L) smooth((now - run.contentFadeStart) / 1_000_000f / CONTENT_FADE_MS) else 1f
+        if (frame.fade >= 1f) run.contentFadeStart = 0L
+        // An open with no window picture yet shows the splash; the first capture fades in over it.
+        frame.splash = when {
+            !layer.hasContent -> 1f
+            run.revealStart != 0L -> {
+                val reveal = smooth((now - run.revealStart) / 1_000_000f / CONTENT_FADE_MS)
+                if (reveal >= 1f) run.revealStart = 0L
+                1f - reveal
+            }
+            else -> 0f
+        }
+        layer.draw(frame)
+        run.frames++
+        val sinceStart = (now - run.started) / 1_000_000L
+        run.trace?.let { trace ->
+            if (run.frames % 3 == 1 && !run.sfEnded && run.handle >= 0) {
+                val sf = progressOf?.let { m -> runCatching { m.invoke(null, run.handle) as Float }.getOrNull() }
+                trace.append(" | ${sinceStart}ms w=%.3f h=%.3f c=%.3f/%.3f sf=%s".format(run.w.value, run.h.value, run.cx.value, run.cy.value, sf?.let { "%.3f".format(it) }))
+            }
+        }
+        if (run.open && run.captureDue <= now && !run.capturing && !run.handedOver) capture(run, now)
+
+        if (run.open) {
+            if (!run.handedOver && (least >= SETTLED || run.released)) {
+                // The real window lies above the launcher's: vivo's alpha spring fades it in over
+                // the genie, which stays under it until SurfaceFlinger is done.
+                run.handedOver = true
+                run.handedOverAt = now
+                run.handOverMs = sinceStart
+                if (!run.released) runCatching { targetAlpha?.invoke(null, run.handle, 1f) }
+            }
+            if (run.handedOver) {
+                val since = (now - run.handedOverAt) / 1_000_000L
+                val sfDone = run.released && (!run.sfEnded || (now - run.sfEndedAt) / 1_000_000L >= HANDOVER_TAIL_MS)
+                if (sfDone || since >= HANDOVER_LONGEST_MS) {
+                    finish(run, why = if (sfDone) "opened" else "opened, sf still running")
+                    return
+                }
+            }
+        } else {
+            if (run.landedAtMs < 0 && most <= LANDED) run.landedAtMs = sinceStart
+            if (run.sfEnded) {
+                val since = (now - run.sfEndedAt) / 1_000_000L
+                if ((run.landedAtMs >= 0 && since >= LAND_HOLD_MS) || since >= LAND_WAIT_MS) {
+                    finish(run, why = "closed")
+                    return
+                }
+            }
+        }
+        if (sinceStart / run.scale > LONGEST_MS) {
+            finish(run, why = "timeout")
+            return
+        }
+        schedule()
+    }
+
+    /**
+     * The genie's shape for [run] now, into [out]. Returns how far its slowest edge has come from
+     * the icon toward the screen's (an open is done at 1) and how far its fastest one has (a close
+     * has landed at 0).
+     *
+     * vivo's width spring drives it all. vivo's own centre and height springs are left out: they
+     * run apart (the height leads on the way out, the centre on the way back), and the window they
+     * make goes past the top or the bottom of the screen for icons up there or in the dock. Here
+     * every edge goes between the icon's and the screen's, so it reaches the screen's edge as the
+     * spring settles and never goes past it.
+     */
+    private fun shape(run: Run, out: GenieLayer.Frame): Pair<Float, Float> {
+        val icon = run.icon
+        val full = run.full
+        val q = run.w.value.coerceIn(0f, 1f)
+        val tall = q.pow(TALL_LAG)
+        val g = run.intensity
+        val lead = 1f / (1f + LEAD * g)
+        val lag = 1f + LAG * g
+        // Height: the far end runs ahead, the end at the icon stays behind; both fade out near the
+        // icon, where the shape is the icon's rect.
+        val env = smooth(tall / NEAR_ICON)
+        val far = tall + (tall.pow(lead) - tall) * env * lerp(1f, CLOSE_RISE, run.dir)
+        val near = tall + (tall.pow(lag) - tall) * env
+        var top = lerp(icon.top, full.top, lerp(far, near, run.flip))
+        var bottom = lerp(icon.bottom, full.bottom, lerp(near, far, run.flip))
+        val shortest = max(8f, icon.height() * 0.5f)
+        if (bottom - top < shortest) {
+            val anchor = lerp(bottom - shortest, top, run.flip)
+            top = anchor
+            bottom = anchor + shortest
+        }
+        val width = lerp(icon.width(), full.width(), q)
+        val cx = lerp(icon.centerX(), full.centerX(), q)
+        val cy = lerp(icon.centerY(), full.centerY(), tall)
+        out.rect.set(cx - width / 2f, top, cx + width / 2f, bottom)
+        out.centerX = full.centerX()
+        out.icon.set(icon)
+        out.fullHalf = full.width() / 2f
+        out.q = q
+        out.lead = lead
+        out.lag = lag
+        out.flip = run.flip
+        // vivo's radius is the full-size window's: SurfaceFlinger scales it with the window, so at
+        // the icon it is the icon's own corner (305 of a 1216 px window is 51 px on a 203 px icon).
+        // The shader scales it by the width of each end (the end at the icon is much narrower than
+        // the window) and by how far the height has grown (it grows behind the width), mapped onto
+        // the width's scale: the corners never look too round for how narrow or short the genie is.
+        val grownY = ((bottom - top - icon.height()) / max(1f, full.height() - icon.height())).coerceIn(0f, 1f)
+        out.heightScale = lerp(icon.width() / max(1f, full.width()), 1f, grownY)
+        out.radius = lerp(run.radiusIcon, run.radiusFull, (run.r?.value ?: q).coerceIn(0f, 1f))
+        out.shiftX = run.shiftX
+        out.shiftY = run.shiftY
+        val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
+        val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
+        out.iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
+        val boxHalfW = width / 2f
+        val boxHalfH = boxHalfW * icon.height() / max(1f, icon.width())
+        out.iconBox.set(cx - boxHalfW, cy - boxHalfH, cx + boxHalfW, cy + boxHalfH)
+        // The splash: the icon at its own size in the middle, on the app's background filling in.
+        val midY = (top + bottom) / 2f
+        out.splashBox.set(cx - icon.width() / 2f, midY - icon.height() / 2f, cx + icon.width() / 2f, midY + icon.height() / 2f)
+        val fill = smooth(q / SPLASH_FILL)
+        val bg = run.background
+        out.bg[0] = Color.red(bg) / 255f * fill
+        out.bg[1] = Color.green(bg) / 255f * fill
+        out.bg[2] = Color.blue(bg) / 255f * fill
+        out.bg[3] = fill
+        // The row at the icon grows as q^lag (the shader's), the end at the icon as `near`.
+        val rowNear = q + (q.pow(lag) - q) * smooth(q / NEAR_ICON)
+        return min(near, rowNear) to max(q, far)
+    }
+
+    /** The first leg's clock: from standstill to real time over [EASE_IN_MS], then [EASE_IN_MS] / 2 behind. */
+    private fun easeIn(ms: Float) = if (ms < EASE_IN_MS) ms * ms / (2f * EASE_IN_MS) else ms - EASE_IN_MS / 2f
+
+    /** Asks for a capture of the app's window; it fades in over the content when it comes. */
+    private fun capture(run: Run, now: Long) {
+        val leash = run.targets.lastOrNull { it.isValid } ?: return
+        run.capturing = true
+        run.captureDue = now + CAPTURE_EVERY_MS * 1_000_000L
+        val asked = System.nanoTime()
+        // Small while the window is small; full size once it nearly fills the screen.
+        val scale = if (run.w.value < 0.75f) CAPTURE_SCALE else 1f
+        shotHandler.post {
+            val shot = runCatching { WindowShots.capture(leash, run.bounds, scale) }.getOrNull()
+            val took = (System.nanoTime() - asked) / 1_000_000L
+            post {
+                run.capturing = false
+                run.trace?.append(" | capture ${(asked - run.started) / 1_000_000L}ms took ${took}ms ${if (shot == null) "failed" else ""}")
+                if (shot == null) return@post
+                val first = !run.layer.hasContent
+                if (alive(run) && !run.handedOver && run.layer.setContent(shot.buffer, shot.space, fadeIn = !first)) {
+                    run.captures++
+                    run.captureMs = took
+                    run.contentFadeStart = System.nanoTime()
+                    // An open with no stand-in showed the splash so far: the window fades in over it.
+                    if (first) run.revealStart = run.contentFadeStart
+                }
+                shot.closeIfOwned()
+            }
+        }
+    }
+
+    /** Shows the app's leashes at full alpha, once SurfaceFlinger no longer animates them. */
+    private fun showTargets(run: Run) {
+        runCatching {
+            val show = SurfaceControl.Transaction()
+            run.targets.forEach { if (it.isValid) show.setAlpha(it, 1f) }
+            show.apply()
+        }
+    }
+
+    /** SurfaceFlinger let go of the window (end, cancel, recents): it shows as it is, from any thread. */
+    private fun release(run: Run, why: String) {
+        if (run.released) return
+        run.letGo = why
+        // From here on the genie draws no more frames: its last one stays under the window.
+        if (run.open && !run.handedOver) run.interrupted = true
+        run.released = true
+        showTargets(run)
+    }
+
+    /**
+     * Ends the genie of [run]. An open's window is shown (SurfaceFlinger fades it in, or it is set
+     * visible if SurfaceFlinger let go of it); a close's window stays clear: it is leaving.
+     */
+    private fun finish(run: Run, why: String) {
+        if (run.finished) return
+        run.finished = true
+        run.shown.countDown()
+        if (run.open && !run.released) {
+            if (!run.handedOver) runCatching { targetAlpha?.invoke(null, run.handle, 1f) }
+            // When SurfaceFlinger ends, the window shows whatever its alpha came to.
+            lastOpen = run
+        }
+        if (active === run) active = null
+        if (leaving === run) leaving = null
+        val layer = run.layer
+        if (layer.owner === run) {
+            if (!run.interrupted) {
+                layer.hide()
+                layer.owner = null
+            } else {
+                handler.postDelayed({
+                    if (layer.owner === run) {
+                        layer.hide()
+                        layer.owner = null
+                    }
+                }, LET_GO_HOLD_MS)
+            }
+        }
+        HookDiagnostics.event(TAG, "TRACE", "#${run.handle} ${if (run.open) "open" else "close"} $why: " +
+            "${run.frames} frames in ${(System.nanoTime() - run.started) / 1_000_000L} ms, hand-over at ${run.handOverMs} ms, " +
+            "landed at ${run.landedAtMs} ms, sf end ${if (run.sfEnded) (run.sfEndedAt - run.started) / 1_000_000L else -1} ms, " +
+            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}" +
+            (run.trace?.let { "\n$it" } ?: ""))
+    }
+
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+    /** Smoothstep of [x] clamped to 0..1. */
+    private fun smooth(x: Float): Float {
+        val t = x.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+}
+
+/** Captures of a window's layer through SurfaceFlinger (the launcher may read the frame buffer). */
+internal object WindowShots {
+    private val api by lazy {
+        runCatching {
+            val owner = listOf("android.window.ScreenCaptureInternal", "android.window.ScreenCapture")
+                .firstNotNullOf { runCatching { Class.forName(it) }.getOrNull() }
+            val args = Class.forName("${owner.name}\$LayerCaptureArgs")
+            val builder = Class.forName("${owner.name}\$LayerCaptureArgs\$Builder")
+            Api(
+                builder.getConstructor(SurfaceControl::class.java),
+                builder.getMethod("setChildrenOnly", Boolean::class.javaPrimitiveType),
+                builder.getMethod("setSourceCrop", Rect::class.java),
+                builder.getMethod("setFrameScale", Float::class.javaPrimitiveType),
+                builder.methods.first { it.name == "build" && args.isAssignableFrom(it.returnType) },
+                owner.getMethod("captureLayers", args)
+            )
+        }.onFailure { HookDiagnostics.event("AppLaunchMotion", "UNSUPPORTED_SIGNATURE", "layer capture: $it") }.getOrNull()
+    }
+
+    private class Api(
+        val builder: java.lang.reflect.Constructor<*>,
+        val childrenOnly: Method,
+        val crop: Method,
+        val scale: Method,
+        val build: Method,
+        val capture: Method
+    )
+
+    /** A window picture: a hardware buffer and its colour space. */
+    class Shot(val buffer: HardwareBuffer, val space: ColorSpace?, val owned: Boolean = true) {
+        fun closeIfOwned() {
+            if (owned) runCatching { buffer.close() }
+        }
+    }
+
+    /** The children of [leash] (the window under the animation's leash). */
+    fun capture(leash: SurfaceControl, bounds: Rect, scale: Float): Shot? {
+        val api = api ?: return null
+        if (!leash.isValid) return null
+        val builder = api.builder.newInstance(leash)
+        api.childrenOnly.invoke(builder, true)
+        api.crop.invoke(builder, Rect(0, 0, bounds.width(), bounds.height()))
+        api.scale.invoke(builder, scale)
+        val shot = api.capture.invoke(null, api.build.invoke(builder)) ?: return null
+        val buffer = shot.javaClass.getMethod("getHardwareBuffer").invoke(shot) as? HardwareBuffer ?: return null
+        val space = shot.javaClass.getMethod("getColorSpace").invoke(shot) as? ColorSpace
+        return Shot(buffer, space)
+    }
+}

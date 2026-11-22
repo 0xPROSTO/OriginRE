@@ -28,6 +28,10 @@ Apache License 2.0 (assets/licenses/Apache-2.0.txt)
   Backdrop
     Kyant, https://github.com/Kyant0
 
+  HyperSpring (the genie's shape when apps open and close: the funnel's
+  per-row edges, its lead and lag exponents and their constants)
+    olilio3, https://github.com/olilio3/HyperSpring
+
   Xposed Framework API
     rovo89. The module's compile-time stubs repeat the names and
     signatures of this API; the framework supplies the real classes.

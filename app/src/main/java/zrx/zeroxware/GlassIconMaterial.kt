@@ -242,6 +242,13 @@ internal object GlassIconMaterial {
         }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "Transaction.setBackgroundBlurRadius", it) }.getOrNull()
     }
 
+    /**
+     * Takes the blur off vivo's flying icon layer. The app genie flies the icon itself and leaves
+     * that layer to the launcher, which keeps it clear at the top left corner: its blur alone
+     * would show there as a frosted square.
+     */
+    fun clearMorphBlur(layer: SurfaceControl) = blurBehind(layer, 0)
+
     private fun blurBehind(layer: SurfaceControl, radius: Int) {
         val setter = blurRadiusSetter ?: return
         if (!layer.isValid) return

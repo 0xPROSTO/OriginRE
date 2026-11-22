@@ -57,6 +57,7 @@ object HookRouter {
                 guarded("IconJiggle") { IconJiggle.install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
                 guarded("GoogleFeed") { GoogleFeed.install(loader) }
+                guarded("AppLaunchMotion") { AppLaunchMotion.install(loader) }
                 if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }
         }
