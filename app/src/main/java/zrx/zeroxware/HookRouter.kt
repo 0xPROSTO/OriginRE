@@ -37,6 +37,7 @@ object HookRouter {
                 guarded("IslandPlayerHook") { IslandPlayerHook.install() }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installMixCard() }
                 guarded("SystemNotices") { SystemNotices.installClipboardListener(loader) }
+                guarded("VpnBadge") { VpnBadge.install(loader) }
             }
             PLUGIN -> {
                 guarded("Island") { Island.install(loader) }
