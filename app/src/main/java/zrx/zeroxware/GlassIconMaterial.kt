@@ -286,19 +286,26 @@ internal object GlassIconMaterial {
             return
         }
         val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        val picture = ((view as? TextView)?.compoundDrawables?.getOrNull(1) as? BitmapDrawable)?.bitmap
         runCatching {
             val request = PixelCopy.Request.Builder.ofWindow(view).setSourceRect(rect).setDestinationBitmap(bitmap).build()
             PixelCopy.request(request, copier) { result ->
                 runCatching {
-                    if (result.status == PixelCopy.SUCCESS) keep(view, bitmap, key)
+                    if (result.status == PixelCopy.SUCCESS) keep(view, bitmap, key, picture)
                     else HookDiagnostics.event(TAG, "SNAPSHOT", "copy failed: ${result.status}")
                 }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "keep the live glass copy", it) }
             }
         }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "copy the live glass", it) }
     }
 
-    /** Keeps an opaque copy; a see-through one would mean the material is not in the window's buffer. */
-    private fun keep(view: View, bitmap: Bitmap, key: String) {
+    /**
+     * Keeps an opaque copy; a see-through one would mean the material is not in the window's buffer.
+     * A touch can also come while the home screen is still blurred by an app closing (fast taps
+     * from app to app): such a copy is blurred, glyph included, and the morph would fly and land a
+     * blurred icon. It is told by its glyph edges, much softer than those of the picture the icon
+     * draws ([picture]), and the last copy taken at rest is kept instead.
+     */
+    private fun keep(view: View, bitmap: Bitmap, key: String, picture: Bitmap?) {
         val w = bitmap.width
         val h = bitmap.height
         val pixels = IntArray(w * h)
@@ -319,12 +326,63 @@ internal object GlassIconMaterial {
         }
         if (count == 0) return
         val opaque = alpha / count >= SNAPSHOT_OPAQUE
+        val glass = Color.rgb((red / count).toInt(), (green / count).toInt(), (blue / count).toInt())
+        val sharp = if (opaque) edges(pixels, w, h) else -1
+        val expected = if (opaque && picture != null) expectedEdges(picture, w, h, glass) else -1
+        val blurred = expected >= SNAPSHOT_MIN_EDGE && sharp < expected * SNAPSHOT_SHARP_SHARE
         HookDiagnostics.event(
             TAG, "SNAPSHOT",
-            "${w}x$h alpha=${alpha / count} rgb=${red / count},${green / count},${blue / count}" + if (opaque) "" else ", see-through: frost kept"
+            "${w}x$h alpha=${alpha / count} rgb=${red / count},${green / count},${blue / count} edges $sharp/$expected" + when {
+                !opaque -> ", see-through: frost kept"
+                blurred -> ", blurred: the last copy kept"
+                else -> ""
+            }
         )
-        if (opaque) snapshots[view] = Snapshot(bitmap, key) else snapshots.remove(view)
+        when {
+            !opaque -> snapshots.remove(view)
+            blurred -> Unit
+            else -> snapshots[view] = Snapshot(bitmap, key)
+        }
     }
+
+    /**
+     * How sharp the copy's content is: the step between neighbouring pixels that only 1 % of the
+     * middle half exceeds (the plate's rim and corners are outside it), in luminance levels.
+     */
+    private fun edges(pixels: IntArray, w: Int, h: Int): Int {
+        fun luma(p: Int) = (((p shr 16) and 0xff) * 77 + ((p shr 8) and 0xff) * 150 + (p and 0xff) * 29) shr 8
+        val counts = IntArray(256)
+        var n = 0
+        for (y in h / 4 until h - h / 4 - 1) for (x in w / 4 until w - w / 4 - 1) {
+            val l = luma(pixels[y * w + x])
+            counts[max(abs(luma(pixels[y * w + x + 1]) - l), abs(luma(pixels[(y + 1) * w + x]) - l))]++
+            n++
+        }
+        var left = n / 100
+        for (step in 255 downTo 0) {
+            left -= counts[step]
+            if (left < 0) return step
+        }
+        return 0
+    }
+
+    /** [edges] of the plate of [picture] at the copy's size over the [glass] colour: the copy at rest. */
+    private fun expectedEdges(picture: Bitmap, w: Int, h: Int, glass: Int): Int = runCatching {
+        if (picture.isRecycled) return -1
+        val plate = drawnPlate(picture) ?: return -1
+        val readable = if (picture.config == Bitmap.Config.HARDWARE) picture.copy(Bitmap.Config.ARGB_8888, false) else picture
+        val pw = picture.width
+        val ph = picture.height
+        val source = Rect((plate.left * pw).toInt(), (plate.top * ph).toInt(), (plate.right * pw).toInt(), (plate.bottom * ph).toInt())
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(out).apply {
+            drawColor(glass)
+            drawBitmap(readable, source, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        val pixels = IntArray(w * h)
+        out.getPixels(pixels, 0, w, 0, 0, w, h)
+        edges(pixels, w, h)
+    }.getOrDefault(-1)
 
     /** What a copy depends on: the icon's place and picture, night mode and the glass style. */
     private fun snapshotKey(view: View): String? {
@@ -523,6 +581,10 @@ internal object GlassIconMaterial {
     private const val SNAPSHOT_MIN_ALPHA = 20
     /** Mean alpha from which a copy of the window shows the glass rather than a see-through plate. */
     private const val SNAPSHOT_OPAQUE = 250
+    /** Below this the picture has no edges to compare with (see [keep]). */
+    private const val SNAPSHOT_MIN_EDGE = 24
+    /** Share of the picture's edge step a copy at rest keeps; a blurred one keeps far less. */
+    private const val SNAPSHOT_SHARP_SHARE = 0.5f
     /** Below this a pixel is anti-aliasing or shadow, not plate. */
     private const val FROST_EDGE_ALPHA = 8
     /** Dark enough that the blurred backdrop reads at about 0.6 of itself, as through the live glass. */

@@ -38,7 +38,9 @@ import kotlin.math.pow
  * [Frame.lead] (below 1: the far end runs ahead) to [Frame.lag] (above 1: the near end stays at
  * the icon). Its width and its middle both go with k, so each edge stays between the icon's and
  * the screen's and the near end leans toward an icon at a side. Near the icon the deformation
- * fades out (q below 0.12), so the genie leaves the icon and lands on it as the icon's rect. Every
+ * fades out (q below 0.12), so the genie leaves the icon and lands on it as the icon's rect. A
+ * close straightens the rows between the two ends ([Frame.tilt]) and foreshortens the content
+ * toward the narrow one ([Frame.perspective]): a card tilting into the icon, not a funnel. Every
  * pixel finds its row from its height and its place in the row from the row's edges, so the
  * mapping needs no mesh.
  * The idea and the numbers follow HyperSpring's classic genie (Apache 2.0), which also showed the
@@ -57,6 +59,13 @@ internal class GenieLayer {
         var lead = 1f
         var lag = 1f
         var flip = 0f
+        /**
+         * 0: each row grows with its own k (the funnel); 1: the rows between the two ends grow in
+         * step with them, so the sides are straight and the window tilts instead of bending.
+         */
+        var tilt = 0f
+        /** How much the content is foreshortened toward the narrower end, as a card tilted away. */
+        var perspective = 0f
         /** The full-size window's corner radius now; the shader scales it to each end of the genie. */
         var radius = 0f
         /** How far the height has grown, on the width's scale (icon width / screen width to 1). */
@@ -76,6 +85,29 @@ internal class GenieLayer {
         var splash = 0f
         val bg = FloatArray(4)
         val splashBox = RectF()
+
+        fun set(f: Frame) {
+            rect.set(f.rect)
+            centerX = f.centerX
+            icon.set(f.icon)
+            fullHalf = f.fullHalf
+            q = f.q
+            lead = f.lead
+            lag = f.lag
+            flip = f.flip
+            tilt = f.tilt
+            perspective = f.perspective
+            radius = f.radius
+            heightScale = f.heightScale
+            fade = f.fade
+            iconMix = f.iconMix
+            iconBox.set(f.iconBox)
+            shiftX = f.shiftX
+            shiftY = f.shiftY
+            splash = f.splash
+            f.bg.copyInto(bg)
+            splashBox.set(f.splashBox)
+        }
     }
 
     /** The run drawn on this layer (the genie's bookkeeping, genie thread). */
@@ -279,6 +311,8 @@ internal class GenieLayer {
         GLES20.glUniform1f(at("lead"), f.lead)
         GLES20.glUniform1f(at("lag"), f.lag)
         GLES20.glUniform1f(at("flip"), f.flip)
+        GLES20.glUniform1f(at("tilt"), f.tilt)
+        GLES20.glUniform1f(at("perspective"), f.perspective)
         GLES20.glUniform1f(at("radius"), f.radius)
         GLES20.glUniform1f(at("heightScale"), f.heightScale)
         GLES20.glUniform1f(at("fade"), if (hasPrevious) f.fade else 1f)
@@ -322,7 +356,9 @@ internal class GenieLayer {
         val n = s + (1f - 2f * s) * f.flip
         val qq = max(f.q, 0.0001f)
         val env = smoothstep(0f, 0.12f, qq)
-        val k = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * env
+        fun row(n: Float) = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * env
+        val bent = row(n)
+        val k = bent + (row(0f) + (row(1f) - row(0f)) * n - bent) * f.tilt
         val iconCx = (f.icon.left + f.icon.right) / 2f
         val c = iconCx + (f.centerX - iconCx) * k
         val iconHalf = (f.icon.right - f.icon.left) / 2f
@@ -448,6 +484,8 @@ uniform float q;
 uniform float lead;
 uniform float lag;
 uniform float flip;
+uniform float tilt;
+uniform float perspective;
 uniform float radius;
 uniform float heightScale;
 uniform float fade;
@@ -459,11 +497,15 @@ uniform vec4 bg;
 uniform vec4 splashBox;
 uniform float splashIcon;
 
+float row(float n, float qq, float env) {
+    return mix(qq, pow(qq, mix(lead, lag, n)), env);
+}
+
 vec2 edges(float s) {
     float n = mix(s, 1.0 - s, flip);
     float qq = max(q, 0.0001);
     float env = smoothstep(0.0, 0.12, qq);
-    float k = mix(qq, pow(qq, mix(lead, lag, n)), env);
+    float k = mix(row(n, qq, env), mix(row(0.0, qq, env), row(1.0, qq, env), n), tilt);
     float c = mix((iconRect.x + iconRect.z) * 0.5, centerX, k);
     float h = mix((iconRect.z - iconRect.x) * 0.5, fullHalf, k);
     return vec2(c - h, c + h);
@@ -489,7 +531,14 @@ void main() {
     if (a <= 0.0) discard;
     vec4 col = vec4(0.0);
     if (hasContent > 0.5) {
-        vec4 tc = vec4(u, 1.0 - s, 0.0, 1.0);
+        // A card tilted away: its rows lie evenly in depth, not on screen, so the content bunches
+        // up toward the narrower end (perspective-correct: v * width is linear in s).
+        vec2 eTop = edges(0.0);
+        vec2 eBottom = edges(1.0);
+        float wTop = max(eTop.y - eTop.x, 1.0);
+        float wBottom = max(eBottom.y - eBottom.x, 1.0);
+        float v = mix(s, s * wBottom / mix(wTop, wBottom, s), perspective);
+        vec4 tc = vec4(u, 1.0 - v, 0.0, 1.0);
         col = texture2D(content, (contentM * tc).xy);
         if (fade < 1.0) col = mix(texture2D(previous, (previousM * tc).xy), col, fade);
     }

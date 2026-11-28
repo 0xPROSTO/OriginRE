@@ -232,7 +232,7 @@ object FeatureCatalog {
                     "Icons without a monochrome layer are recoloured by the picture's lightness, as on OxygenOS. Colours follow the wallpaper: the home screen restarts itself once you leave it.")),
                 Group(Txt("Наборы значков", "Icon packs"), listOf(BlockOption("icon_packs"))),
                 Group(Txt("Открытие приложений", "App launch"), listOf(
-                    SwitchOption(AppLaunchMotion.SETTING, Txt("Джин", "Genie"), Txt("Окно вытекает из значка воронкой и так же втягивается обратно, как в ColorOS 16", "The window pours out of the icon like a funnel and is drawn back the same way, as on ColorOS 16")),
+                    SwitchOption(AppLaunchMotion.SETTING, Txt("Джин", "Genie"), Txt("Окно вытекает из значка воронкой, как в ColorOS 16, а закрываясь, наклоняется в него карточкой, как в iOS", "The window pours out of the icon like a funnel, as on ColorOS 16, and tilts back into it like a card on close, as on iOS")),
                     ChoiceOption(AppLaunchMotion.SETTING_SCOPE, Txt("Для каких значков", "Which icons"), null, "0", listOf(
                         Choice("0", Txt("Док", "Dock")), Choice("1", Txt("Все", "All"))
                     ), visible = { it.on(AppLaunchMotion.SETTING) }),
@@ -240,6 +240,22 @@ object FeatureCatalog {
                         visible = { it.on(AppLaunchMotion.SETTING) },
                         summary = Txt("Насколько дальний край окна обгоняет ближний к значку", "How far the window's far edge runs ahead of the edge near the icon"),
                         ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong")),
+                    SliderOption(AppLaunchMotion.SETTING_TILT, Txt("Закрытие", "Close"), AppLaunchMotion.TILT_DEFAULT, AppLaunchMotion.TILTS, "%",
+                        visible = { it.on(AppLaunchMotion.SETTING) },
+                        summary = Txt("0 % — окно втягивается воронкой, как в macOS; 100 % — наклоняется карточкой с прямыми краями, как в iOS", "0 % draws the window back as a funnel, as on macOS; 100 % tilts it like a card with straight sides, as on iOS"),
+                        ends = Txt("Воронка", "Funnel") to Txt("Карточка", "Card")),
+                    SliderOption(AppLaunchMotion.SETTING_PERSPECTIVE, Txt("Перспектива", "Perspective"), AppLaunchMotion.PERSPECTIVE_DEFAULT, AppLaunchMotion.PERSPECTIVES, "%",
+                        visible = { it.on(AppLaunchMotion.SETTING) && it.int(AppLaunchMotion.SETTING_TILT, AppLaunchMotion.TILT_DEFAULT) > 0 },
+                        summary = Txt("Насколько содержимое закрывающегося окна сжимается к узкому краю, как у карточки, наклонённой от вас", "How much a closing window's content bunches up toward its narrow end, like a card tilted away from you"),
+                        ends = Txt("Плоско", "Flat") to Txt("Глубоко", "Deep")),
+                    SliderOption(AppLaunchMotion.SETTING_HOLD, Txt("Наклон до значка", "Tilt to the icon"), AppLaunchMotion.HOLD_DEFAULT, AppLaunchMotion.HOLDS, "%",
+                        visible = { it.on(AppLaunchMotion.SETTING) && it.int(AppLaunchMotion.SETTING_TILT, AppLaunchMotion.TILT_DEFAULT) > 0 },
+                        summary = Txt("Сколько наклона окно сохраняет у самого значка: 0 % — выпрямляется заранее, 100 % — держит до посадки", "How much tilt the window keeps right at the icon: 0 % straightens it out early, 100 % keeps it until it lands"),
+                        ends = Txt("Выпрямляется", "Straightens") to Txt("Держит", "Keeps")),
+                    SliderOption(AppLaunchMotion.SETTING_THROW, Txt("Реакция на силу свайпа", "Swipe strength response"), AppLaunchMotion.THROW_DEFAULT, AppLaunchMotion.THROWS, "%",
+                        visible = { it.on(AppLaunchMotion.SETTING) },
+                        summary = Txt("Насколько скорость свайпа уносит окно, закрытое жестом, — и открытое приложение, и ещё открывающееся: 0 % — всегда с места, 100 % — как у vivo, 200 % — вдвое сильнее", "How far the swipe's speed carries a window closed by the gesture, an open app and one still opening alike: 0 % always starts from rest, 100 % is vivo's own, 200 % twice as hard"),
+                        ends = Txt("С места", "From rest") to Txt("Сильнее", "Harder")),
                     SliderOption(AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT, AppLaunchMotion.DURATIONS, "%",
                         summary = Txt("Открытие и закрытие приложений с рабочего стола; 100 % — как у vivo", "Opening and closing apps from the home screen; 100 % is vivo's own"),
                         ends = Txt("Быстрее", "Faster") to Txt("Медленнее", "Slower"))

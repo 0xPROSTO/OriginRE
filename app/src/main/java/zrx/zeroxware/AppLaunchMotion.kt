@@ -80,6 +80,31 @@ internal object AppLaunchMotion {
     const val SETTING_DURATION = "zeroxware_app_anim_duration"
     const val DURATION_DEFAULT = 100
     val DURATIONS = 50..200
+    /**
+     * How a close goes into the icon, percent: 0 bends it into a funnel like the open (macOS), 100
+     * tilts it like a card with straight sides (iOS; [GenieLayer.Frame.tilt]).
+     */
+    const val SETTING_TILT = "zeroxware_app_genie_tilt"
+    const val TILT_DEFAULT = 100
+    val TILTS = 0..100
+    /** How much a closing window's content bunches up toward its narrow end, percent ([GenieLayer.Frame.perspective]). */
+    const val SETTING_PERSPECTIVE = "zeroxware_app_genie_perspective"
+    const val PERSPECTIVE_DEFAULT = 70
+    val PERSPECTIVES = 0..100
+    /**
+     * How much of its tilt a close keeps down to the icon, percent: 0 straightens it out from 0.4 of
+     * the width's growth on ([CLOSE_CALM]), 100 keeps it until the last frames turn it into the icon.
+     */
+    const val SETTING_HOLD = "zeroxware_app_genie_hold"
+    const val HOLD_DEFAULT = 70
+    val HOLDS = 0..100
+    /**
+     * How much of the swipe's speed a close from the gesture keeps, percent (0: from rest), from an
+     * open app and from one still opening alike.
+     */
+    const val SETTING_THROW = "zeroxware_app_genie_throw"
+    const val THROW_DEFAULT = 100
+    val THROWS = 0..200
 
     private const val TAG = "AppLaunchMotion"
     /** `Transition.a` of an icon transition (vivo's `WIN_TOF_ICON`). */
@@ -100,6 +125,27 @@ internal object AppLaunchMotion {
      * before narrow on the way back, as HyperOS's window in HyperSpring's video.
      */
     private const val TALL_LAG = 1.6f
+    /**
+     * Below this width growth a close calms down: the funnel and the height's lag ease off to none
+     * at the icon, and the last frames are the window shrinking into it, as on iOS, not sucked in.
+     */
+    private const val CLOSE_CALM = 0.4f
+    /**
+     * A close lands once its width spring is this close to the icon: the spring's tail (from 0.05 on
+     * it takes ~100 ms) would otherwise creep the icon the last ~50 px into its place.
+     */
+    private const val LAND_EARLY = 0.03f
+    /**
+     * How much faster SurfaceFlinger's window rises after the recents gesture than vivo's centre-Y
+     * speed says. The launcher divides the finger's speed by a ratio from its config before sending
+     * it (`n.e.p0`), and on the X300 the stock window still leaves at ~3100–3400 px/s up for the
+     * −739 px/s it gets (Gmail in the grid and Chrome in the dock, fitted on screen recordings to
+     * within 14–21 px over the first ~140 ms): it hangs up there for ~60 ms before it comes down.
+     * Its sideways speed (`n.e.o0`) shows as sent.
+     */
+    private const val RISE = 4.4f
+    /** The fastest a thrown window's centre starts, px/s (vivo clamps the width's at 10 000). */
+    private const val FASTEST_CENTRE = 10_000f
     /**
      * The first leg starts at the genie's first frame, on the icon, and its clock speeds up from 0
      * to real time over this long (vivo's time): the window leaves the icon instead of showing up
@@ -136,8 +182,13 @@ internal object AppLaunchMotion {
     private const val LANDED = 0.02f
     /** A landed close keeps the icon this long after SurfaceFlinger ends, until the launcher draws its own. */
     private const val LAND_HOLD_MS = 60L
-    /** A close SurfaceFlinger ended before the genie landed waits for it at most this long. */
+    /** A close SurfaceFlinger ended before the genie landed waits for it at most this long... */
     private const val LAND_WAIT_MS = 220L
+    /**
+     * ...though not before this, at duration scale 1: vivo may end a close early (the next app,
+     * a cancel at 100–250 ms), and a swipe's genie lands at 400–550 ms.
+     */
+    private const val LAND_BY_MS = 650f
     private const val CAPTURE_EVERY_MS = 110L
     /** The first capture of a new app window waits this long after vivo swaps it in. */
     private const val FIRST_CAPTURE_DELAY_MS = 80L
@@ -161,11 +212,46 @@ internal object AppLaunchMotion {
      * transition to go on from, then gives the window back.
      */
     private const val BREAK_WAIT_MS = 150L
+    /**
+     * The recents gesture taking an open over holds the genie for the close it throws home: that
+     * comes 60–110 ms later on a quick swipe, up to ~350 ms while another close still flies (the
+     * genie goes with the card meanwhile). Held longer (the finger stays), the card shows.
+     */
+    private const val HOLD_WAIT_MS = 450L
+    /**
+     * A held genie gives its card back over this long when the finger stays (into the recents): the
+     * card comes in over the first [BACK_CARD_PART] of it, the genie, still on the card, fades over
+     * the last [BACK_GENIE_PART]. Whichever is on top, there is no see-through moment between them.
+     */
+    private const val BACK_MS = 220f
+    private const val BACK_CARD_PART = 0.55f
+    private const val BACK_GENIE_PART = 0.7f
+    /** The card's own updates stop this long before [reapplyCard] brings it in instead, ms. */
+    private const val CARD_QUIET_MS = 12L
+    /**
+     * The give-back fade waits for vivo's card to all but stand: a move under this between two of
+     * its updates, px, no update for [BACK_SETTLE_QUIET_MS], or [BACK_SETTLE_MS] at most.
+     */
+    private const val BACK_SETTLE_PX = 4f
+    private const val BACK_SETTLE_QUIET_MS = 40L
+    private const val BACK_SETTLE_MS = 300L
+    /**
+     * The given-back genie fits onto vivo's card over this long, ms; the fade may start
+     * [BACK_FIT_LEAD_MS] before that, while the genie is still opaque ([BACK_GENIE_PART]).
+     */
+    private const val BACK_FIT_MS = 180L
+    private const val BACK_FIT_LEAD_MS = 50L
     /** A circle's inset along the diagonal of its corner, per unit of radius (1 - 1/sqrt 2). */
     private const val DIAGONAL_INSET = 0.2929f
     private const val CLEAR_WINDOWS_KEPT = 8
     /** Where the window's alpha is in what upSlideInterrupt returns. */
     private val INTERRUPT_ALPHAS = listOf(5, 15)
+    /** applyCurrentTaskBounds(springProgress, angle, bounds, appBounds, insets, realInsets, radius, alpha, ...): the alpha. */
+    private const val CARD_ALPHA = 7
+    /** ... and the rect it puts the window in (`appBounds`, `setCurrentRect`). */
+    private const val CARD_RECT = 3
+    /** Where the rects (left, top, right, bottom) are in that state; the gesture's card starts from the second. */
+    private val INTERRUPT_RECTS = listOf(0, 10)
     /** The callback binder's onAnimationFinished. */
     private const val CALLBACK_FINISHED = 1
     /** Runs whose springs and SurfaceFlinger's progress go to the log, to check the genie keeps step. */
@@ -174,6 +260,7 @@ internal object AppLaunchMotion {
     private val installed = AtomicBoolean(false)
     private val announced = AtomicBoolean(false)
     private val traced = AtomicInteger(0)
+    private val skips = AtomicInteger(0)
 
     // ---------------------------------------------------------------------------------------
     // Springs
@@ -299,6 +386,18 @@ internal object AppLaunchMotion {
             turn(null, curve)
         }
 
+        /** Starts the first leg moving at [v] (per second, on the 0..1 scale). */
+        fun kick(v: Float) {
+            speed = v
+            v0 = v
+        }
+
+        /** Puts what shows at [v], keeping the speed: a new leg from there. */
+        fun moveTo(v: Float) {
+            value = v
+            turn(null, curve)
+        }
+
         /** Starts a new leg from what shows now, keeping its speed. */
         fun turn(next: Spring?, nextCurve: Curve?) {
             from = value
@@ -336,12 +435,22 @@ internal object AppLaunchMotion {
         @Volatile var open: Boolean,
         val scale: Float,
         val intensity: Float,
+        /** The close's tilt, perspective and how much tilt it keeps to the icon, 0..1 (settings). */
+        val tilt: Float,
+        val perspective: Float,
+        val hold: Float,
         val flip: Float,
         val cx: Channel,
         val cy: Channel,
         val w: Channel,
         val h: Channel,
         val r: Channel?,
+        /**
+         * The genie's place follows vivo's centre springs, as SurfaceFlinger's window (a close from the
+         * recents gesture, one it threw from a held open, and whatever goes on from them); otherwise
+         * it comes from the width alone.
+         */
+        val follow: Boolean,
         val radiusIcon: Float,
         val radiusFull: Float,
         val iconBitmap: Bitmap?,
@@ -372,6 +481,51 @@ internal object AppLaunchMotion {
         @Volatile var broken = 0L
         /** The next transition went on from this genie: it took its layer and its window. */
         @Volatile var continued = false
+        /** Broken by the recents gesture: the genie stands in for its card (see [cardHidden]). */
+        @Volatile var held = false
+        /** The gesture's card updates kept clear while it stood in (for the trace). */
+        @Volatile var cardCalls = 0
+        /** A transition was prepared to go on from it (it begins on the genie thread a little later). */
+        @Volatile var taken = false
+        /** Held, its card was given back ([giveBack]). */
+        @Volatile var givenBack = false
+        /**
+         * Given back with the finger still down: when the card starts coming in ([BACK_MS]; ahead
+         * of now while vivo still moves it, see [BACK_SETTLE_PX]), why, and whether it is all in.
+         */
+        @Volatile var backStart = 0L
+        var backWhy = ""
+        @Volatile var backDone = false
+        /** When it was given back with the finger still down: the genie fits onto the card from then ([BACK_FIT_MS]). */
+        @Volatile var backAsked = 0L
+        /** The card's last move between two of its updates, px (largest edge). */
+        @Volatile var cardStep = Float.MAX_VALUE
+        /**
+         * Held: the card's rect when the gesture took the genie (the genie's own, [handBack]) and
+         * where the card is now. The genie goes along ([onCard]).
+         */
+        @Volatile var cardFrom: RectF? = null
+        @Volatile var cardTo: RectF? = null
+        /**
+         * The card's first rect: vivo takes the genie's width and top ([handBack]) but the screen's
+         * proportions, so it is taller than a genie midway out. The genie goes along with the card
+         * from there, not stretched onto it (a jump of 60–90 px at its bottom as the swipe starts).
+         */
+        @Volatile var cardStart: RectF? = null
+        /** The held frame, moved onto the card. */
+        val moved = GenieLayer.Frame()
+        /** Going on from a genie moved onto the card: that move at this leg's start ([carry]), and the growth then. */
+        var carry: Move? = null
+        var carryQ0 = -1f
+        /**
+         * Thrown from the card ([throwFromCard]): the card's scale of the genie, shrinking to none
+         * about the genie's centre as it goes ([carry]); its centre is vivo's, on the screen.
+         */
+        var cardScaled = false
+        var cardScaleX = 1f
+        var cardScaleY = 1f
+        /** The move the last frame was drawn with. */
+        var shownMove: Move? = null
         /** The broken genie this one goes on from. */
         var from: Run? = null
         /** Who let go of the window (for the trace). */
@@ -396,6 +550,8 @@ internal object AppLaunchMotion {
         var handOverMs = -1L
         var landedAtMs = -1L
         var iconSource = ""
+        /** vivo's channels as sent (for the log). */
+        var motion = ""
         var reversals = 0
         var finished = false
         val trace: StringBuilder? = if (traced.getAndIncrement() < TRACED_RUNS) StringBuilder() else null
@@ -414,6 +570,23 @@ internal object AppLaunchMotion {
     @Volatile private var leaving: Run? = null
     /** The genie vivo broke last (see [BREAK_WAIT_MS]). */
     @Volatile private var brokenRun: Run? = null
+    /**
+     * The genie that stands in for the recents gesture's card: an open the gesture took over, then
+     * the close that goes on from it. The card stays clear meanwhile (`applyCurrentTaskBounds`).
+     */
+    @Volatile private var cardHidden: Run? = null
+    /** The task whose card is clear (the gesture processor's `mHandledTaskId`, once known). */
+    @Volatile private var cardTask: Int? = null
+    /** The gesture's last card update, to apply again with its own alpha when the card is given back. */
+    private class CardCall(val method: Method, val owner: Any, val args: Array<Any?>, val alpha: Float)
+    @Volatile private var lastCard: CardCall? = null
+    /** When vivo last moved the card (its own call, not [reapplyCard]). */
+    @Volatile private var lastCardAt = 0L
+    /** [reapplyCard] is calling vivo's card update: the hook leaves its alpha alone. Main thread. */
+    private var reapplying = false
+    /** The card's alpha is ours to clear (the gesture processor's method was found). */
+    @Volatile private var cardHooked = false
+    private val mainHandler by lazy { Handler(android.os.Looper.getMainLooper()) }
     /** The latest transitions whose window the genie made clear (their handles). */
     private val clearWindows = java.util.Collections.synchronizedSet(LinkedHashSet<Int>())
     /** The last open the genie finished before SurfaceFlinger did: its window shows when SurfaceFlinger ends. */
@@ -522,6 +695,7 @@ internal object AppLaunchMotion {
         if (!genie) return
         hookHome(loader)
         hookPicture(loader)
+        hookCard(loader)
         HookBridge.hookMethod(event!!, object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val handle = param.args[0] as Int
@@ -532,8 +706,19 @@ internal object AppLaunchMotion {
                 if (run.broken != 0L) return
                 // SurfaceFlinger stopped animating the window: an open's window shows from here on.
                 val why = if (what == EVENT_CANCEL) "cancel" else "ended by vivo ($what)"
-                if (run.open || what == EVENT_CANCEL) release(run, why)
-                post { if (alive(run)) finish(run, why) }
+                if (run.open) {
+                    release(run, why)
+                    post { if (alive(run)) finish(run, why) }
+                } else {
+                    // vivo ends a close before the genie lands: a hard swipe's window is in the icon
+                    // at ~150 ms, and the next app's start ends the last close. The genie still lands,
+                    // as after SurfaceFlinger's end ([LAND_WAIT_MS], [LAND_BY_MS]). A cancel comes when the
+                    // recents gesture starts on the next app (`a3.i3`, from the recents and remote
+                    // animation cancels) while this close still flies: the window is leaving all the
+                    // same, and showing it here left a plain rectangle where SurfaceFlinger stopped.
+                    run.trace?.append(" | $why at ${(System.nanoTime() - run.started) / 1_000_000L} ms")
+                    post { if (alive(run)) sfEnd(run) }
+                }
             }
         })
         HookBridge.hookMethod(interrupt!!, object : DiagnosticHook() {
@@ -546,11 +731,11 @@ internal object AppLaunchMotion {
                 // Whatever became of the genie by now (SurfaceFlinger may have let go first).
                 if (handle !in clearWindows) return
                 @Suppress("UNCHECKED_CAST")
-                (param.result as? java.util.ArrayList<Any?>)?.let { state ->
-                    INTERRUPT_ALPHAS.filter { it < state.size }.forEach { state[it] = 1f }
-                }
+                val state = param.result as? java.util.ArrayList<Any?>
+                state?.let { INTERRUPT_ALPHAS.filter { i -> i < it.size }.forEach { i -> it[i] = 1f } }
                 val run = runOf(handle) ?: return
-                if (alive(run) && !run.released && !fromRecents()) {
+                val recents = fromRecents()
+                if (alive(run) && !run.released && !recents) {
                     // vivo breaks the animation to start the next one from where the window is: the
                     // genie stops on its frame, and the next transition goes on from it.
                     run.broken = System.nanoTime()
@@ -564,6 +749,18 @@ internal object AppLaunchMotion {
                             }
                         }
                     }, BREAK_WAIT_MS)
+                    return
+                }
+                // The gesture's card starts from SurfaceFlinger's rect, and that is not where the genie
+                // is (vivo's height and centre run ahead of its width on the way out): a plain window
+                // would pop up around the genie. The card starts from the genie's rect and grows out of it.
+                if (recents && alive(run) && !run.released && run.frames > 0) state?.let { handBack(run, it) }
+                if (recents && cardHooked && run.open && alive(run) && !run.released && !run.handedOver && run.frames > 0) {
+                    // Even so the card is the plain window, in place of the genie. A quick swipe throws
+                    // it home 60–110 ms later: the genie keeps its frame with the card clear (its spring
+                    // starts clear too), and that close goes on from the genie back into the icon.
+                    state?.let { INTERRUPT_ALPHAS.filter { i -> i < it.size }.forEach { i -> it[i] = 0f } }
+                    hold(run)
                     return
                 }
                 release(run, "recents")
@@ -586,7 +783,9 @@ internal object AppLaunchMotion {
                     val rect = RectF(param.args[1] as? RectF ?: return)
                     post {
                         val run = live(handle)?.takeIf { r -> !r.open } ?: return@post
-                        if (!rect.isEmpty) run.icon.set(rect)
+                        if (rect.isEmpty) return@post
+                        run.trace?.append(" | retarget at ${(System.nanoTime() - run.started) / 1_000_000L} ms: ${rect.toShortString()}")
+                        run.icon.set(rect)
                     }
                 }
             })
@@ -635,6 +834,79 @@ internal object AppLaunchMotion {
      * vivo flies for the icon, glass included ([GlassIconMaterial] puts it there). Kept as a copy,
      * since vivo recycles its pictures.
      */
+    /**
+     * The recents gesture's card: `VivoOtherActivityGestureProcessor.applyCurrentTaskBounds` sets the
+     * taken-over window's rect, radius and alpha on each frame (`setTargetAlpha`), on the break
+     * spring and after it under the finger. While a genie stands in for it ([cardHidden]) its alpha is 0.
+     */
+    private fun hookCard(loader: ClassLoader) {
+        runCatching {
+            val type = HookDiagnostics.findClass("com.android.quickstep.gesture.otheractivity.VivoOtherActivityGestureProcessor", false, loader)
+            val f = Float::class.javaPrimitiveType!!
+            val rect = RectF::class.java
+            val apply = type.getDeclaredMethod("applyCurrentTaskBounds", f, f, rect, rect, rect, rect, f, f, f, Boolean::class.javaPrimitiveType!!, rect)
+            val taskOf = runCatching { field(type, "mHandledTaskId") }.getOrNull()
+            HookBridge.hookMethod(apply, object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    if (reapplying) return
+                    val run = cardHidden ?: return
+                    if (run.finished) {
+                        if (cardHidden === run) cardHidden = null
+                        return
+                    }
+                    val owner = param.thisObject ?: return
+                    // Only the card of the task the gesture took over.
+                    val task = taskOf?.let { runCatching { it.getInt(owner) }.getOrNull() }
+                    val latched = cardTask
+                    if (latched == null) cardTask = task else if (task != null && task != latched) return
+                    val alpha = param.args[CARD_ALPHA] as? Float ?: return
+                    lastCard = CardCall(param.method as Method, owner, Array(param.args.size) { i -> (param.args[i] as? RectF)?.let(::RectF) ?: param.args[i] }, alpha)
+                    lastCardAt = System.nanoTime()
+                    // Clear while the genie stands in for it; coming in while it is given back ([BACK_MS]).
+                    param.args[CARD_ALPHA] = if (run.backStart != 0L) alpha * backCard(run, lastCardAt) else 0f
+                    run.cardCalls++
+                    // The held genie goes where the card goes, on the next frame.
+                    if (run.held && !run.continued) {
+                        (param.args[CARD_RECT] as? RectF)?.takeIf { !it.isEmpty }?.let {
+                            if (run.cardStart == null) run.cardStart = RectF(it)
+                            run.cardTo?.let { last ->
+                                run.cardStep = maxOf(abs(it.left - last.left), abs(it.top - last.top), abs(it.right - last.right), abs(it.bottom - last.bottom))
+                            }
+                            run.cardTo = RectF(it)
+                        }
+                        post { schedule() }
+                    }
+                }
+            })
+            cardHooked = true
+            hookGestureEnd(type)
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "recents card: $it") }
+    }
+
+    /**
+     * `onGestureEndStartAnimation(..., GestureAnimationStrategy, ...)`: the gesture's end animation
+     * starts. Home (`HomeAnimationStrategy`) closes through a transition the held genie goes on into;
+     * anywhere else (back into the island, `mIsReturnToIsland`; a small window; ...) vivo moves the card
+     * on its own, so the card shows right now, before that, and the genie goes.
+     */
+    private fun hookGestureEnd(type: Class<*>) {
+        runCatching {
+            val end = type.declaredMethods.first { it.name == "onGestureEndStartAnimation" }
+            val strategyAt = end.parameterTypes.indexOfFirst { it.simpleName == "GestureAnimationStrategy" }
+            val island = runCatching { field(type, "mIsReturnToIsland") }.getOrNull()
+            HookBridge.hookMethod(end, object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    val run = cardHidden?.takeIf { it.held && !it.continued && !it.finished } ?: return
+                    val strategy = param.args.getOrNull(strategyAt)
+                    val home = strategy != null && generateSequence(strategy.javaClass as Class<*>) { it.superclass }.any { it.simpleName == "HomeAnimationStrategy" }
+                    val toIsland = island?.let { runCatching { it.getBoolean(param.thisObject) }.getOrNull() } == true
+                    if (home && !toIsland) return
+                    giveBack(run, why = if (toIsland) "to the island" else "to ${strategy?.javaClass?.simpleName}", now = true)
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "gesture end: $it") }
+    }
+
     private fun hookPicture(loader: ClassLoader) {
         runCatching {
             val window = HookDiagnostics.findClass(LauncherNames.pick(loader, "u.f", "v.f", "u.f"), false, loader)
@@ -710,10 +982,15 @@ internal object AppLaunchMotion {
                     val run = runOf(handle) ?: return
                     if (run.broken != 0L) return
                     val why = "sf canceled=$canceled interrupted=$interrupted"
-                    if (run.open || canceled || interrupted) release(run, why)
+                    // A canceled close (vivo's cancel, see the event hook) keeps its window clear and
+                    // its genie landing: shown, the window stood still as a plain rectangle where
+                    // SurfaceFlinger stopped, and the genie vanished mid-flight.
+                    val stop = interrupted || canceled && run.open
+                    if (run.open || stop) release(run, why)
+                    if (canceled && !stop) run.trace?.append(" | $why at ${(System.nanoTime() - run.started) / 1_000_000L} ms")
                     post {
                         if (!alive(run)) return@post
-                        if (canceled || interrupted) finish(run, why) else sfEnd(run)
+                        if (stop) finish(run, why) else sfEnd(run)
                     }
                 }
             })
@@ -732,8 +1009,128 @@ internal object AppLaunchMotion {
     private fun fromRecents() = Thread.currentThread().stackTrace.any { it.className.contains("VivoSfAnimaHelper") }
 
     /** The genie vivo just broke, if the transition starting now goes on from it. */
-    private fun brokenNow(): Run? = brokenRun?.takeIf {
-        it.broken != 0L && !it.continued && alive(it) && (System.nanoTime() - it.broken) / 1_000_000L < BREAK_WAIT_MS
+    private fun brokenNow(open: Boolean): Run? = brokenRun?.takeIf {
+        // A held open goes on only into the close the gesture throws home.
+        it.broken != 0L && !it.continued && alive(it) && !(it.held && open) &&
+            (System.nanoTime() - it.broken) / 1_000_000L < if (it.held) HOLD_WAIT_MS else BREAK_WAIT_MS
+    }
+
+    /** The recents gesture took [run] over: the genie keeps its frame and stands in for the card. */
+    private fun hold(run: Run) {
+        run.broken = System.nanoTime()
+        run.held = true
+        brokenRun = run
+        cardTask = null
+        lastCard = null
+        cardHidden = run
+        // The card starts from the genie's rect ([handBack]): the genie moves as it does from there.
+        run.cardFrom = RectF(run.frame.rect).apply { offset(run.frame.shiftX, run.frame.shiftY) }.takeIf { !it.isEmpty }
+        run.cardStart = null
+        run.trace?.append(" | held by recents at ${(run.broken - run.started) / 1_000_000L} ms")
+        handler.postDelayed({ runCatching { holdOver(run, late = false) } }, HOLD_WAIT_MS)
+        post { schedule() }
+    }
+
+    /** The hold's time is up: the card comes back, unless a close is about to go on from the genie. */
+    private fun holdOver(run: Run, late: Boolean) {
+        if (!alive(run) || run.continued) return
+        if (run.taken && !late) {
+            run.trace?.append(" | close on its way")
+            handler.postDelayed({ runCatching { holdOver(run, late = true) } }, HOLD_WAIT_MS)
+            return
+        }
+        giveBack(run)
+    }
+
+    /**
+     * No close comes for the held genie (the finger stays, or the gesture ends elsewhere): the card
+     * shows where it is, the genie goes. [now]: on the main thread, before vivo animates the card on.
+     */
+    private fun giveBack(run: Run, why: String = "recents, held", now: Boolean = false) {
+        if (run.givenBack) {
+            // The gesture ends while the card comes in: it shows at once, before vivo animates it on.
+            if (now && run.backStart != 0L) completeBack(run, sync = true)
+            return
+        }
+        run.givenBack = true
+        if (brokenRun === run) brokenRun = null
+        if (!now && lastCard != null && run.cardFrom != null && alive(run)) {
+            // The finger stays (into the recents): the card comes in under or over the genie, which
+            // goes along with it and fades out ([BACK_MS]), instead of their shapes swapping in one frame.
+            // vivo is usually still moving the card into the recents then, and the genie follows a
+            // frame behind: the fade waits until the card all but stands ([onCard]), or no longer
+            // than [BACK_SETTLE_MS], so the two do not show side by side.
+            run.backWhy = why
+            run.backAsked = System.nanoTime()
+            run.backStart = run.backAsked + BACK_SETTLE_MS * 1_000_000L
+            run.trace?.append(" | card back after ${run.cardCalls} updates ($why), fading")
+            post { schedule() }
+            return
+        }
+        if (cardHidden === run) cardHidden = null
+        // The gesture may not move the card again (the finger is still): its last update goes again,
+        // with its own alpha.
+        lastCard?.let { call ->
+            lastCard = null
+            val back = {
+                runCatching {
+                    call.args[CARD_ALPHA] = call.alpha
+                    call.method.invoke(call.owner, *call.args)
+                }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "card back: $it") }
+            }
+            if (now) back() else mainHandler.post { back() }
+        }
+        run.trace?.append(" | card back after ${run.cardCalls} updates ($why)")
+        val end = {
+            if (alive(run) && !run.continued) {
+                release(run, "recents")
+                finish(run, why = why)
+            }
+        }
+        if (now) post(end) else end()
+    }
+
+    /** How far the given-back card has come in ([BACK_MS]): over the first part of it. */
+    private fun backCard(run: Run, now: Long) = smooth((now - run.backStart) / 1_000_000f / BACK_MS / BACK_CARD_PART)
+
+    /** How much of the genie still shows over the given-back card: it fades over the last part. */
+    private fun backGenie(run: Run, now: Long) = 1f - smooth(((now - run.backStart) / 1_000_000f / BACK_MS - (1f - BACK_GENIE_PART)) / BACK_GENIE_PART)
+
+    /** vivo's last card update again, at [share] of its own alpha (main thread). */
+    private fun reapplyCard(share: Float, card: CardCall? = lastCard) {
+        val call = card ?: return
+        reapplying = true
+        try {
+            call.args[CARD_ALPHA] = call.alpha * share
+            call.method.invoke(call.owner, *call.args)
+        } catch (e: Throwable) {
+            HookDiagnostics.event(TAG, "NOT_APPLIED", "card back: $e")
+        } finally {
+            reapplying = false
+        }
+    }
+
+    /**
+     * The card is all in: it shows at its own alpha, the genie goes. [sync]: on the main thread
+     * (the gesture ends, vivo animates the card on right after); otherwise on the genie thread.
+     */
+    private fun completeBack(run: Run, sync: Boolean) {
+        if (run.backDone) return
+        run.backDone = true
+        if (cardHidden === run) cardHidden = null
+        val back = {
+            reapplyCard(1f)
+            lastCard = null
+        }
+        if (sync) back() else mainHandler.post { back() }
+        run.trace?.append(" | card in at ${(System.nanoTime() - run.started) / 1_000_000L} ms")
+        val end = {
+            if (alive(run) && !run.continued) {
+                release(run, "recents")
+                finish(run, why = run.backWhy)
+            }
+        }
+        if (sync) post(end) else end()
     }
 
     private fun post(block: () -> Unit) {
@@ -769,26 +1166,33 @@ internal object AppLaunchMotion {
      * A transition about to go to SurfaceFlinger: decides whether it gets the genie and gathers
      * what the genie needs. Changes the transition (vivo's icon off) only once all of it is there.
      */
+    /** Logs why a transition gets no genie (counted: the log drops repeated lines). */
+    private fun skip(why: String): Run? {
+        HookDiagnostics.event(TAG, "TRACE", "no genie #${skips.incrementAndGet()}: $why")
+        return null
+    }
+
     private fun prepare(transition: Any, scale: Float): Run? {
         if (!SettingCache.on(SETTING)) return null
         val chain = generateSequence(transition.javaClass as Class<*>) { it.superclass }.toList()
-        val base = chain.firstOrNull { it.name == "apptransition.sfanim.Transition" } ?: return null
-        val window = chain.firstOrNull { owner -> owner.declaredFields.any { it.name == "q" } } ?: return null
-        if (field(base, "a").getInt(transition) != TYPE_ICON) return null
+        val base = chain.firstOrNull { it.name == "apptransition.sfanim.Transition" } ?: return skip("not a Transition: ${transition.javaClass.name}")
+        val window = chain.firstOrNull { owner -> owner.declaredFields.any { it.name == "q" } } ?: return skip("no window rects: ${transition.javaClass.name}")
+        val type = field(base, "a").getInt(transition)
+        if (type != TYPE_ICON) return skip("type $type ${transition.javaClass.simpleName} open=${field(base, "d").getBoolean(transition)}")
         val open = field(base, "d").getBoolean(transition)
-        if (scale <= 0f) return null
+        if (scale <= 0f) return skip("no length")
         val rects = field(window, "q").get(transition) ?: return null
         val start = field(rects.javaClass, "a").get(rects) as? RectF ?: return null
         val target = field(rects.javaClass, "b").get(rects) as? RectF ?: return null
         // A transition vivo started from a broken one begins where that window was, not at the
         // icon or the screen: it goes on from that genie, between the same icon and screen.
-        val from = brokenNow()
+        val from = brokenNow(open)
         val icon = RectF(if (open) from?.icon ?: start else target)
         val full = RectF(if (open) target else from?.full ?: start)
-        if (icon.isEmpty || full.isEmpty) return null
+        if (icon.isEmpty || full.isEmpty) return skip("empty rect icon=$icon full=$full")
         if (SettingCache.int(SETTING_SCOPE, 0) == 0 && icon.centerY() < full.top + full.height() * DOCK_LINE) return null
-        val activity = home?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return null
-        val root = activity.window?.decorView?.rootSurfaceControl ?: return null
+        val activity = home?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return skip("no launcher activity")
+        val root = activity.window?.decorView?.rootSurfaceControl ?: return skip("no root surface")
         val bounds = Rect(activity.windowManager.currentWindowMetrics.bounds)
         if (bounds.isEmpty) return null
 
@@ -801,16 +1205,16 @@ internal object AppLaunchMotion {
             leash.javaClass.getMethod("getSurfaceControl").invoke(leash) as? SurfaceControl
         }
         val content = if (open) standIns.firstNotNullOfOrNull { standInPicture(it) }
-        else targets.firstNotNullOfOrNull { WindowShots.capture(it, bounds, 1f) } ?: return null
+        else targets.firstNotNullOfOrNull { WindowShots.capture(it, bounds, 1f) } ?: return skip("close: no capture of ${targets.size} targets")
 
         val iconData = iconData(transition)
         val picture = morphPicture?.takeIf { (System.nanoTime() - morphPictureAt) / 1_000_000L < PICTURE_FRESH_MS && !it.isRecycled }
         val iconBitmap = picture ?: iconPicture(iconData, activity)
-        if (content == null && iconBitmap == null) return null
+        if (content == null && iconBitmap == null) return skip("no picture")
         // The window's alpha channel (`WindowVTransition.r`, start b, end c): SurfaceFlinger keeps
         // the real window transparent the whole way, on each of its frames.
         val alpha = runCatching { field(window, "r").get(transition) }.getOrNull()
-            ?.takeIf { runCatching { field(it.javaClass, "a").get(it) == "alpha" }.getOrDefault(false) } ?: return null
+            ?.takeIf { runCatching { field(it.javaClass, "a").get(it) == "alpha" }.getOrDefault(false) } ?: return skip("no alpha channel")
         val layer = from?.layer ?: attachLayer(root, bounds) ?: run {
             content?.closeIfOwned()
             return null
@@ -848,9 +1252,41 @@ internal object AppLaunchMotion {
         val w = channelOf(channel("e"))
         val h = channelOf(channel("f"))
         val r = radiusData?.let { channelOf(it) }
+        // Each channel's start, end and start speed (`u.o` b, c, h): a close from the recents gesture
+        // starts with the finger's speed.
+        val motion = listOf("c", "d", "e", "f").joinToString(" ") { name ->
+            channel(name)?.let { data ->
+                runCatching { "%s %.3f..%.3f v%.3f".format(name, field(data.javaClass, "b").getFloat(data), field(data.javaClass, "c").getFloat(data), field(data.javaClass, "h").getFloat(data)) }
+                    .getOrDefault("$name ?")
+            } ?: "$name -"
+        }
         from?.let { prev ->
             listOf(cx to prev.cx, cy to prev.cy, w to prev.w, h to prev.h).forEach { (next, old) -> next.continueFrom(old) }
             prev.r?.let { old -> r?.continueFrom(old) }
+            // Held, it went with the card: its own springs' speed is long gone.
+            if (prev.held) (listOf(cx, cy, w, h) + listOfNotNull(r)).forEach { it.kick(0f) }
+        }
+        // A close from the recents gesture starts at the finger's speed: vivo sends each channel's in
+        // px/s (`u.o.h`), and SurfaceFlinger keeps the window going at it. The width's (~−6000 px/s
+        // on a hard swipe on the X300) shrinks the window to the icon's size in ~200 ms; the centre's
+        // (up, −700…−2300 px/s, and sideways toward the icon) keep it up and moving on its own
+        // springs, which bring it down to the icon in ~400 ms, as the home screen zooms in.
+        fun speedOf(name: String) = channel(name)?.let { data -> runCatching { field(data.javaClass, "h").getFloat(data) }.getOrNull() } ?: 0f
+        val widthSpeed = speedOf("e")
+        val gesture = !open && from == null && widthSpeed != 0f
+        // The gesture took the open over and threw the card home: the close goes on from the card
+        // with the same throw ([throwFromCard]). Its centre is on the screen as the card's; its width
+        // is the genie's at the card's scale, so the finger's speed is the genie's divided by it.
+        val thrown = !open && from?.held == true && widthSpeed != 0f
+        if (gesture || thrown) {
+            val share = SettingCache.int(SETTING_THROW, THROW_DEFAULT).coerceIn(THROWS) / 100f
+            val scale = if (!thrown) 1f else (from?.cardStart ?: from?.cardFrom)?.let { a -> from?.cardTo?.let { b -> b.width() / max(1f, a.width()) } } ?: 1f
+            fun kick(channel: Channel, speed: Float, span: Float) {
+                if (abs(span) > 1f) channel.kick(speed * share / span)
+            }
+            kick(w, widthSpeed / max(0.2f, scale), full.width() - icon.width())
+            kick(cx, speedOf("c").coerceIn(-FASTEST_CENTRE, FASTEST_CENTRE), full.centerX() - icon.centerX())
+            kick(cy, (speedOf("d") * RISE).coerceIn(-FASTEST_CENTRE, FASTEST_CENTRE), full.centerY() - icon.centerY())
         }
         val run = Run(
             layer = layer,
@@ -859,12 +1295,16 @@ internal object AppLaunchMotion {
             open = open,
             scale = scale,
             intensity = INTENSITY * strength,
+            tilt = SettingCache.int(SETTING_TILT, TILT_DEFAULT).coerceIn(TILTS) / 100f,
+            perspective = SettingCache.int(SETTING_PERSPECTIVE, PERSPECTIVE_DEFAULT).coerceIn(PERSPECTIVES) / 100f,
+            hold = SettingCache.int(SETTING_HOLD, HOLD_DEFAULT).coerceIn(HOLDS) / 100f,
             flip = smooth((FLIP_HI - iconY) / (FLIP_HI - FLIP_LO)),
             cx = cx,
             cy = cy,
             w = w,
             h = h,
             r = r,
+            follow = gesture || thrown || from?.follow == true,
             radiusIcon = radiusIcon,
             radiusFull = radiusFull,
             iconBitmap = iconBitmap ?: from?.iconBitmap,
@@ -876,6 +1316,10 @@ internal object AppLaunchMotion {
                 (from?.let { " | goes on from #${it.handle} at w=%.3f".format(it.w.value) } ?: "")
         )
         run.from = from
+        from?.taken = true
+        // A thrown window is moving already: its clock runs from the first frame, with no ease-in.
+        if (gesture) run.easing = false
+        run.motion = "$motion start $start target $target"
         run.iconSource = if (picture != null) "morph ${picture.width}x${picture.height}" else "data ${iconBitmap?.width}x${iconBitmap?.height}"
         run.targets += targets
         hookCallback(runCatching { field(base, "e").get(transition) }.getOrNull())
@@ -1088,11 +1532,19 @@ internal object AppLaunchMotion {
             // Its window is the new transition's now: it is never shown for it.
             prev.released = true
             if (brokenRun === prev) brokenRun = null
+            // The close the gesture threw home: the card stays clear while it flies.
+            if (cardHidden === prev) cardHidden = if (run.open) null else run
+            // It starts where the genie was drawn: moved onto the card, if it was held.
+            val held = (prev.cardStart ?: prev.cardFrom)?.let { from -> prev.cardTo?.let { to -> Move.of(from, to) } }?.takeIf { prev.held }
+            run.carry = held?.let { prev.shownMove?.then(it) ?: it } ?: prev.shownMove
+            run.carryQ0 = -1f
+            run.carry?.let { run.trace?.append(" | carried $it") }
             finish(prev, why = "went on in the next transition")
             run.dir = prev.dir
             run.turnFrom = prev.dir
             run.turnStart = System.nanoTime()
             run.easing = false
+            if (run.follow && !run.open && prev.held) throwFromCard(run, prev)
             run.layer.raise()
         }
         active?.takeIf { it !== run }?.let { old ->
@@ -1149,6 +1601,10 @@ internal object AppLaunchMotion {
         run.turnStart = now
         run.landedAtMs = -1L
         run.sfEnded = false
+        // Still on the way off the card: it comes back onto the new leg's way from where it is.
+        run.carry = run.shownMove
+        run.carryQ0 = -1f
+        run.cardScaled = false
         // An open that was handing over turns into a close: vivo's reverse brought the alpha to 0 again.
         run.handedOver = false
         run.captureDue = if (open) 0L else Long.MAX_VALUE
@@ -1175,8 +1631,17 @@ internal object AppLaunchMotion {
     /** Draws a frame of [run]. Called by the frame callback, or right away (it then posts no second callback). */
     private fun step(run: Run, frameNanos: Long) {
         if (run.finished) return
-        // Broken: its last frame stays for the next transition to go on from.
-        if (run.broken != 0L) return
+        // Broken: its last frame stays for the next transition to go on from (held by the recents
+        // gesture, it goes where the gesture's card is).
+        if (run.broken != 0L) {
+            if (run.held && !run.continued && run.cardFrom != null) {
+                // No new captures: once the gesture runs, an app may show less for a while (Chrome's
+                // page goes for ~100–200 ms). The picture that is fading in still does.
+                onCard(run)
+                schedule()
+            }
+            return
+        }
         if (run.interrupted) {
             finish(run, why = run.letGo)
             return
@@ -1195,25 +1660,18 @@ internal object AppLaunchMotion {
         val frame = run.frame
         val layer = run.layer
         val (least, most) = shape(run, frame)
-        frame.fade = if (run.contentFadeStart != 0L) smooth((now - run.contentFadeStart) / 1_000_000f / CONTENT_FADE_MS) else 1f
-        if (frame.fade >= 1f) run.contentFadeStart = 0L
-        // An open with no window picture yet shows the splash; the first capture fades in over it.
-        frame.splash = when {
-            !layer.hasContent -> 1f
-            run.revealStart != 0L -> {
-                val reveal = smooth((now - run.revealStart) / 1_000_000f / CONTENT_FADE_MS)
-                if (reveal >= 1f) run.revealStart = 0L
-                1f - reveal
-            }
-            else -> 0f
-        }
+        carry(run, frame)
+        pictures(run, frame, now)
         layer.draw(frame)
         run.frames++
         val sinceStart = (now - run.started) / 1_000_000L
         run.trace?.let { trace ->
-            if (run.frames % 3 == 1 && !run.sfEnded && run.handle >= 0) {
-                val sf = progressOf?.let { m -> runCatching { m.invoke(null, run.handle) as Float }.getOrNull() }
-                trace.append(" | ${sinceStart}ms w=%.3f h=%.3f c=%.3f/%.3f sf=%s".format(run.w.value, run.h.value, run.cx.value, run.cy.value, sf?.let { "%.3f".format(it) }))
+            // Every frame, to the landing: the first goes out before vivo returns the handle, and a
+            // close flies on after SurfaceFlinger's end. Neither has SurfaceFlinger's progress.
+            run.let {
+                val sf = progressOf?.takeIf { run.handle >= 0 && !run.sfEnded }?.let { m -> runCatching { m.invoke(null, run.handle) as Float }.getOrNull() }
+                trace.append(" | ${sinceStart}ms w=%.3f h=%.3f c=%.3f/%.3f s=%.0f/%.0f y=%.0f..%.0f x=%.0f..%.0f sf=%s".format(run.w.value, run.h.value, run.cx.value, run.cy.value, frame.shiftX, frame.shiftY,
+                    frame.rect.top + frame.shiftY, frame.rect.bottom + frame.shiftY, frame.rect.left + frame.shiftX, frame.rect.right + frame.shiftX, sf?.let { "%.3f".format(it) }))
             }
         }
         if (run.open && run.captureDue <= now && !run.capturing && !run.handedOver) capture(run, now)
@@ -1239,7 +1697,7 @@ internal object AppLaunchMotion {
             if (run.landedAtMs < 0 && most <= LANDED) run.landedAtMs = sinceStart
             if (run.sfEnded) {
                 val since = (now - run.sfEndedAt) / 1_000_000L
-                if ((run.landedAtMs >= 0 && since >= LAND_HOLD_MS) || since >= LAND_WAIT_MS) {
+                if ((run.landedAtMs >= 0 && since >= LAND_HOLD_MS) || (since >= LAND_WAIT_MS && sinceStart / run.scale >= LAND_BY_MS)) {
                     finish(run, why = "closed")
                     return
                 }
@@ -1257,36 +1715,49 @@ internal object AppLaunchMotion {
      * the icon toward the screen's (an open is done at 1) and how far its fastest one has (a close
      * has landed at 0).
      *
-     * vivo's width spring drives it all. vivo's own centre and height springs are left out: they
-     * run apart (the height leads on the way out, the centre on the way back), and the window they
-     * make goes past the top or the bottom of the screen for icons up there or in the dock. Here
-     * every edge goes between the icon's and the screen's, so it reaches the screen's edge as the
-     * spring settles and never goes past it.
+     * vivo's width spring drives the shape. vivo's own height spring is left out, and so is its
+     * centre, except after the recents gesture: they run apart (the height leads on the way out, the
+     * centre on the way back), and the window they make goes past the top or the bottom of the
+     * screen for icons up there or in the dock. Here every edge goes between the icon's and the
+     * screen's, so it reaches the screen's edge as the spring settles and never goes past it.
+     *
+     * A close from the gesture is moved to vivo's centre ([Run.follow]), as SurfaceFlinger's window
+     * is: thrown, its width is at the icon's size in ~200 ms while the centre, up with the finger,
+     * comes down to the icon in ~400 ms, as the home screen zooms in. Tying the place to the width
+     * would make the whole close faster the harder the swipe and pull it down as the finger goes up.
      */
     private fun shape(run: Run, out: GenieLayer.Frame): Pair<Float, Float> {
         val icon = run.icon
         val full = run.full
-        val q = run.w.value.coerceIn(0f, 1f)
-        val tall = q.pow(TALL_LAG)
-        val g = run.intensity
-        val lead = 1f / (1f + LEAD * g)
-        val lag = 1f + LAG * g
-        // Height: the far end runs ahead, the end at the icon stays behind; both fade out near the
-        // icon, where the shape is the icon's rect.
-        val env = smooth(tall / NEAR_ICON)
-        val far = tall + (tall.pow(lead) - tall) * env * lerp(1f, CLOSE_RISE, run.dir)
-        val near = tall + (tall.pow(lag) - tall) * env
-        var top = lerp(icon.top, full.top, lerp(far, near, run.flip))
-        var bottom = lerp(icon.bottom, full.bottom, lerp(near, far, run.flip))
-        val shortest = max(8f, icon.height() * 0.5f)
-        if (bottom - top < shortest) {
-            val anchor = lerp(bottom - shortest, top, run.flip)
-            top = anchor
-            bottom = anchor + shortest
-        }
+        val q = grown(run, run.w.value)
+        val span = span(run, q)
+        val tall = span.tall
+        val lead = span.lead
+        val lag = span.lag
+        val far = span.far
+        val near = span.near
+        val top = span.top
+        val bottom = span.bottom
         val width = lerp(icon.width(), full.width(), q)
         val cx = lerp(icon.centerX(), full.centerX(), q)
         val cy = lerp(icon.centerY(), full.centerY(), tall)
+        // After the gesture the shape goes where SurfaceFlinger's window centre is, on the screen.
+        var placeX = 0f
+        var placeY = 0f
+        var away = 0f
+        if (run.follow) {
+            val screen = run.bounds
+            val mid = (top + bottom) / 2f
+            placeX = lerp(icon.centerX(), full.centerX(), run.cx.value) - cx
+            placeY = lerp(icon.centerY(), full.centerY(), run.cy.value) - mid
+            // It stays on the screen as it shows: at the card's scale, if thrown from it ([carry]).
+            val left = if (run.cardScaled) carryLeft(run, q) else 0f
+            val halfW = width / 2f * (1f + (run.cardScaleX - 1f) * left)
+            val halfH = (bottom - top) / 2f * (1f + (run.cardScaleY - 1f) * left)
+            placeX = max(screen.left + halfW - cx, min(screen.right - halfW - cx, placeX))
+            placeY = max(screen.top + halfH - mid, min(screen.bottom - halfH - mid, placeY))
+            away = max(abs(run.cx.value), abs(run.cy.value))
+        }
         out.rect.set(cx - width / 2f, top, cx + width / 2f, bottom)
         out.centerX = full.centerX()
         out.icon.set(icon)
@@ -1295,6 +1766,9 @@ internal object AppLaunchMotion {
         out.lead = lead
         out.lag = lag
         out.flip = run.flip
+        // A close tilts like a card instead of pouring back as a funnel (settings).
+        out.tilt = run.tilt * run.dir
+        out.perspective = run.perspective * run.tilt * run.dir
         // vivo's radius is the full-size window's: SurfaceFlinger scales it with the window, so at
         // the icon it is the icon's own corner (305 of a 1216 px window is 51 px on a 203 px icon).
         // The shader scales it by the width of each end (the end at the icon is much narrower than
@@ -1303,8 +1777,8 @@ internal object AppLaunchMotion {
         val grownY = ((bottom - top - icon.height()) / max(1f, full.height() - icon.height())).coerceIn(0f, 1f)
         out.heightScale = lerp(icon.width() / max(1f, full.width()), 1f, grownY)
         out.radius = lerp(run.radiusIcon, run.radiusFull, (run.r?.value ?: q).coerceIn(0f, 1f))
-        out.shiftX = run.shiftX
-        out.shiftY = run.shiftY
+        out.shiftX = run.shiftX + placeX
+        out.shiftY = run.shiftY + placeY
         val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
         val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
         out.iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
@@ -1322,7 +1796,234 @@ internal object AppLaunchMotion {
         out.bg[3] = fill
         // The row at the icon grows as q^lag (the shader's), the end at the icon as `near`.
         val rowNear = q + (q.pow(lag) - q) * smooth(q / NEAR_ICON)
-        return min(near, rowNear) to max(q, far)
+        return min(near, rowNear) to max(max(q, far), away)
+    }
+
+    /** On the screen: x → sx·x + bx, y → sy·y + by. */
+    private class Move(val sx: Float, val sy: Float, val bx: Float, val by: Float) {
+        /** [weight] of the way from staying put to this. */
+        fun part(weight: Float) = Move(1f + (sx - 1f) * weight, 1f + (sy - 1f) * weight, bx * weight, by * weight)
+
+        /** This, then [next]. */
+        fun then(next: Move) = Move(next.sx * sx, next.sy * sy, next.sx * bx + next.bx, next.sy * by + next.by)
+
+        override fun toString() = "%.2f×%.2f%+.0f%+.0f".format(sx, sy, bx, by)
+
+        companion object {
+            /** Puts the rect [from] onto [to], each axis on its own. */
+            fun of(from: RectF, to: RectF): Move {
+                val kx = to.width() / max(1f, from.width())
+                val ky = to.height() / max(1f, from.height())
+                return Move(kx, ky, to.left - from.left * kx, to.top - from.top * ky)
+            }
+        }
+    }
+
+    /** How much of the new window picture shows over the previous one, and of the splash over it. */
+    private fun pictures(run: Run, frame: GenieLayer.Frame, now: Long) {
+        frame.fade = if (run.contentFadeStart != 0L) smooth((now - run.contentFadeStart) / 1_000_000f / CONTENT_FADE_MS) else 1f
+        if (frame.fade >= 1f) run.contentFadeStart = 0L
+        // An open with no window picture yet shows the splash; the first capture fades in over it.
+        frame.splash = when {
+            !run.layer.hasContent -> 1f
+            run.revealStart != 0L -> {
+                val reveal = smooth((now - run.revealStart) / 1_000_000f / CONTENT_FADE_MS)
+                if (reveal >= 1f) run.revealStart = 0L
+                1f - reveal
+            }
+            else -> 0f
+        }
+    }
+
+    /**
+     * The held genie on the gesture's card: its frame moved from the rect it was held at to the
+     * card's. Its pictures go on fading (captures still come).
+     */
+    private fun onCard(run: Run) {
+        val from = run.cardStart ?: run.cardFrom ?: return
+        val to = run.cardTo ?: from
+        pictures(run, run.frame, System.nanoTime())
+        var move = Move.of(from, to)
+        val fit = if (run.backAsked != 0L) smooth((System.nanoTime() - run.backAsked) / 1_000_000f / BACK_FIT_MS) else 0f
+        val held = run.frame
+        if (fit > 0f) {
+            // Given back: the genie keeps its own proportions on the card ([Run.cardStart]), a few
+            // per cent shorter than vivo's card, and still bends toward the icon (narrower at that
+            // end); their pictures would show side by side as one fades into the other. It first
+            // straightens into the full window's rect and fits onto the card (no close can go on
+            // from it any more), its picture stretching with it as the card's does.
+            val box = RectF(
+                held.centerX - held.fullHalf + held.shiftX, held.rect.top + held.shiftY,
+                held.centerX + held.fullHalf + held.shiftX, held.rect.bottom + held.shiftY
+            )
+            val exact = Move.of(box, to)
+            move = Move(
+                move.sx + (exact.sx - move.sx) * fit, move.sy + (exact.sy - move.sy) * fit,
+                move.bx + (exact.bx - move.bx) * fit, move.by + (exact.by - move.by) * fit
+            )
+        }
+        moveFrame(held, run.moved, move)
+        if (fit > 0f) run.moved.apply {
+            q += (1f - q) * fit
+            lead += (1f - lead) * fit
+            lag += (1f - lag) * fit
+            perspective *= 1f - fit
+        }
+        run.layer.draw(run.moved)
+        if (run.backStart != 0L && !run.backDone) {
+            // Giving the card back: the genie fades on it, the card comes in (with the finger still,
+            // vivo sends no updates: its last one goes again at the alpha so far).
+            val now = System.nanoTime()
+            val fitted = (now - run.backAsked) / 1_000_000L >= BACK_FIT_MS - BACK_FIT_LEAD_MS
+            val settled = run.cardStep < BACK_SETTLE_PX || (now - lastCardAt) / 1_000_000L >= BACK_SETTLE_QUIET_MS
+            if (run.backStart > now && fitted && settled) {
+                run.backStart = now
+                run.trace?.append(" | fade from ${(now - run.started) / 1_000_000L} ms (card step %.1f px)".format(run.cardStep))
+            }
+            run.layer.show(backGenie(run, now))
+            if ((now - lastCardAt) / 1_000_000L >= CARD_QUIET_MS) {
+                val share = backCard(run, now)
+                mainHandler.post { if (!run.backDone) reapplyCard(share) }
+            }
+            if ((now - run.backStart) / 1_000_000f >= BACK_MS) completeBack(run, sync = false)
+        }
+        run.trace?.let { trace ->
+            val m = run.moved
+            trace.append(" | card ${(System.nanoTime() - run.started) / 1_000_000L}ms y=%.0f..%.0f x=%.0f..%.0f".format(m.rect.top + m.shiftY, m.rect.bottom + m.shiftY, m.rect.left + m.shiftX, m.rect.right + m.shiftX))
+        }
+    }
+
+    /**
+     * A genie that goes on from one moved onto the gesture's card starts there and comes back onto
+     * its own way as it goes: moved in proportion to how much growth is left to its goal (all of it
+     * at its first frame, none at the icon or the screen).
+     */
+    private fun carry(run: Run, frame: GenieLayer.Frame) {
+        if (run.cardScaled) {
+            // Thrown from the card: its scale shrinks to none about the genie's centre.
+            val left = carryLeft(run, frame.q)
+            if (left <= 0f) {
+                run.cardScaled = false
+                run.shownMove = null
+                return
+            }
+            val sx = 1f + (run.cardScaleX - 1f) * left
+            val sy = 1f + (run.cardScaleY - 1f) * left
+            val cx = frame.rect.centerX() + frame.shiftX
+            val cy = frame.rect.centerY() + frame.shiftY
+            val move = Move(sx, sy, cx * (1f - sx), cy * (1f - sy))
+            run.shownMove = move
+            moveFrame(frame, frame, move)
+            return
+        }
+        val carry = run.carry ?: return
+        val left = carryLeft(run, frame.q)
+        if (left <= 0f) {
+            run.carry = null
+            run.shownMove = null
+            return
+        }
+        val move = carry.part(left)
+        run.shownMove = move
+        moveFrame(frame, frame, move)
+    }
+
+    /**
+     * A close thrown from a held open goes on from the card as vivo's goes on from an open app's
+     * ([Run.follow]): its centre starts where the card's is on the screen (vivo's centre channels,
+     * keeping the finger's speed: up and along the swipe, then down into the icon), and the genie
+     * is at the card's scale there, coming back to its own about its centre as it shrinks ([carry]).
+     * Coming back onto its own way instead (the card's move faded out with the growth, as an
+     * unthrown one does) pulled a card dragged up straight down, ~350 px over the close, and the
+     * throw upward never showed.
+     */
+    private fun throwFromCard(run: Run, prev: Run) {
+        val icon = run.icon
+        val full = run.full
+        // What showed last: the genie on the card.
+        val shown = if (prev.cardFrom != null && prev.moved.rect.width() > 0f) prev.moved else prev.frame
+        val centreX = shown.rect.centerX() + shown.shiftX
+        val centreY = shown.rect.centerY() + shown.shiftY
+        val q = grown(run, run.w.value)
+        val span = span(run, q)
+        val width = lerp(icon.width(), full.width(), q)
+        run.cardScaleX = shown.rect.width() / max(1f, width)
+        run.cardScaleY = shown.rect.height() / max(1f, span.bottom - span.top)
+        run.cardScaled = true
+        run.carry = null
+        run.carryQ0 = -1f
+        fun at(channel: Channel, place: Float, from: Float, to: Float) {
+            if (abs(to - from) > 1f) channel.moveTo((place - from) / (to - from))
+        }
+        at(run.cx, centreX, icon.centerX(), full.centerX())
+        at(run.cy, centreY, icon.centerY(), full.centerY())
+        run.trace?.append(" | thrown from the card at %.0f/%.0f ×%.2f/%.2f: centre %.3f/%.3f v%.2f/%.2f".format(
+            centreX, centreY, run.cardScaleX, run.cardScaleY, run.cx.value, run.cy.value, run.cx.speed, run.cy.speed))
+    }
+
+    /** How much of the way from the carried leg's start to its goal is left ([carry]): 1 at its first frame, 0 there. */
+    private fun carryLeft(run: Run, q: Float): Float {
+        val goal = if (run.open) 1f else 0f
+        if (run.carryQ0 < 0f) run.carryQ0 = q
+        val span = abs(run.carryQ0 - goal)
+        return if (span < 1e-3f) 0f else (abs(q - goal) / span).coerceIn(0f, 1f)
+    }
+
+    /**
+     * [src] moved by [move] into [out] (may be the same). The shader's shape lies in the frame's own
+     * space, put on the screen by the shift: the space is scaled, the shift scaled and moved.
+     */
+    private fun moveFrame(src: GenieLayer.Frame, out: GenieLayer.Frame, move: Move) {
+        if (out !== src) out.set(src)
+        val sx = move.sx
+        val sy = move.sy
+        fun RectF.scaled() = set(left * sx, top * sy, right * sx, bottom * sy)
+        out.rect.scaled()
+        out.icon.scaled()
+        out.iconBox.scaled()
+        out.splashBox.scaled()
+        out.centerX *= sx
+        out.fullHalf *= sx
+        out.radius *= min(sx, sy)
+        out.shiftX = out.shiftX * sx + move.bx
+        out.shiftY = out.shiftY * sy + move.by
+    }
+
+    /** The genie's height for a width growth [q]: how tall it has grown, the funnel's powers, its ends. */
+    private class Span(val tall: Float, val lead: Float, val lag: Float, val far: Float, val near: Float, val top: Float, val bottom: Float)
+
+    /** How far a width spring at [value] has grown: a close lands [LAND_EARLY] before the spring does. */
+    private fun grown(run: Run, value: Float): Float {
+        val early = LAND_EARLY * run.dir
+        return ((value - early) / (1f - early)).coerceIn(0f, 1f)
+    }
+
+    private fun span(run: Run, q: Float): Span {
+        val icon = run.icon
+        val full = run.full
+        // 1 while it opens; a close's deformation fades out on its way into the icon ([CLOSE_CALM]):
+        // the height's lag always, the ends' powers as far as the tilt is not held ([SETTING_HOLD]).
+        val settle = smooth(q / CLOSE_CALM)
+        val calm = lerp(1f, settle, run.dir)
+        val ends = lerp(1f, lerp(settle, 1f, run.hold * run.tilt), run.dir)
+        val tall = q.pow(1f + (TALL_LAG - 1f) * calm)
+        val g = run.intensity
+        val lead = 1f + (1f / (1f + LEAD * g) - 1f) * ends
+        val lag = 1f + LAG * g * ends
+        // Height: the far end runs ahead, the end at the icon stays behind; both fade out near the
+        // icon, where the shape is the icon's rect.
+        val env = smooth(tall / NEAR_ICON)
+        val far = tall + (tall.pow(lead) - tall) * env * lerp(1f, CLOSE_RISE, run.dir)
+        val near = tall + (tall.pow(lag) - tall) * env
+        var top = lerp(icon.top, full.top, lerp(far, near, run.flip))
+        var bottom = lerp(icon.bottom, full.bottom, lerp(near, far, run.flip))
+        val shortest = max(8f, icon.height() * 0.5f)
+        if (bottom - top < shortest) {
+            val anchor = lerp(bottom - shortest, top, run.flip)
+            top = anchor
+            bottom = anchor + shortest
+        }
+        return Span(tall, lead, lag, far, near, top, bottom)
     }
 
     /** The first leg's clock: from standstill to real time over [EASE_IN_MS], then [EASE_IN_MS] / 2 behind. */
@@ -1350,6 +2051,8 @@ internal object AppLaunchMotion {
                     run.contentFadeStart = System.nanoTime()
                     // An open with no stand-in showed the splash so far: the window fades in over it.
                     if (first) run.revealStart = run.contentFadeStart
+                    // A held genie draws no frames of its own: this one fades in all the same.
+                    schedule()
                 }
                 shot.closeIfOwned()
             }
@@ -1363,6 +2066,20 @@ internal object AppLaunchMotion {
             run.targets.forEach { if (it.isValid) show.setAlpha(it, 1f) }
             show.apply()
         }
+    }
+
+    /** Puts the genie's rect, as it shows now, into the state vivo hands the recents gesture. */
+    private fun handBack(run: Run, state: java.util.ArrayList<Any?>) {
+        val frame = run.frame
+        val rect = RectF(frame.rect).apply { offset(frame.shiftX, frame.shiftY) }
+        if (rect.isEmpty) return
+        INTERRUPT_RECTS.filter { it + 3 < state.size && state[it] is Float }.forEach { i ->
+            state[i] = rect.left
+            state[i + 1] = rect.top
+            state[i + 2] = rect.right
+            state[i + 3] = rect.bottom
+        }
+        run.trace?.append(" | recents from ${rect.toShortString()}")
     }
 
     /** SurfaceFlinger let go of the window (end, cancel, recents): it shows as it is, from any thread. */
@@ -1390,6 +2107,13 @@ internal object AppLaunchMotion {
         }
         if (active === run) active = null
         if (leaving === run) leaving = null
+        if (cardHidden === run) cardHidden = null
+        if (run.backStart != 0L && !run.backDone) {
+            // Ended while its card came in (the next transition took over): the card shows in full.
+            run.backDone = true
+            val call = lastCard
+            mainHandler.post { if (lastCard === call) reapplyCard(1f, call) }
+        }
         val layer = run.layer
         if (layer.owner === run) {
             if (!run.interrupted) {
@@ -1407,7 +2131,7 @@ internal object AppLaunchMotion {
         HookDiagnostics.event(TAG, "TRACE", "#${run.handle} ${if (run.open) "open" else "close"} $why: " +
             "${run.frames} frames in ${(System.nanoTime() - run.started) / 1_000_000L} ms, hand-over at ${run.handOverMs} ms, " +
             "landed at ${run.landedAtMs} ms, sf end ${if (run.sfEnded) (run.sfEndedAt - run.started) / 1_000_000L else -1} ms, " +
-            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}" +
+            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}, ${run.motion}" +
             (run.trace?.let { "\n$it" } ?: ""))
     }
 
