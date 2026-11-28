@@ -90,12 +90,17 @@ object PlayerLyrics {
     }
 
     fun install(loader: ClassLoader) {
-        val sessions = SESSION_CONTROLLERS.firstNotNullOfOrNull { names ->
-            names.map { name ->
-                val type = runCatching { Class.forName(name, false, loader) }.getOrNull() ?: return@firstNotNullOfOrNull null
-                val field = type.declaredFields.firstOrNull { it.type == MediaController::class.java } ?: return@firstNotNullOfOrNull null
+        val found = SESSION_CONTROLLERS.map { names ->
+            names.mapNotNull { name ->
+                val type = runCatching { Class.forName(name, false, loader) }.getOrNull() ?: return@mapNotNull null
+                val field = type.declaredFields.firstOrNull { it.type == MediaController::class.java } ?: return@mapNotNull null
                 type to field.apply { isAccessible = true }
-            }.toMap().takeIf { set -> set.keys.map { it.superclass }.distinct().size == 1 }
+            }.toMap().takeIf { set -> set.isNotEmpty() && set.keys.map { it.superclass }.distinct().size == 1 }
+        }
+        // A whole generation first; one controller of a generation still serves the apps it takes.
+        val sessions = found.firstOrNull { it != null && it.size == SESSION_CONTROLLERS.first().size } ?: found.firstNotNullOfOrNull { it }
+        if (sessions != null && sessions.size < SESSION_CONTROLLERS.first().size) {
+            HookDiagnostics.event("PlayerLyrics", "NOT_APPLIED", "only ${sessions.keys.map { it.name }} of ${SESSION_CONTROLLERS.flatten()}")
         }
         val base = sessions?.keys?.first()?.superclass
         if (sessions == null || base == null) {
