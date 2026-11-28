@@ -44,5 +44,5 @@ internal object LauncherNames {
     fun spanYGetter(loader: ClassLoader?) = pick(loader, "m9", "l9", "p9")
 
     /** The launcher's bridge to SurfaceFlinger's app window animations (log tag "AnimationServer"). */
-    fun animationServer(loader: ClassLoader?) = pick(loader, "v.m", "v.m", "u.m")
+    fun animationServer(loader: ClassLoader?) = pick(loader, "u.m", "v.m", "u.m")
 }

@@ -254,8 +254,17 @@ internal object AppLaunchMotion {
     private val INTERRUPT_RECTS = listOf(0, 10)
     /** The callback binder's onAnimationFinished. */
     private const val CALLBACK_FINISHED = 1
-    /** Runs whose springs and SurfaceFlinger's progress go to the log, to check the genie keeps step. */
+    /**
+     * Runs whose springs and SurfaceFlinger's progress go to the log, to check the genie keeps step,
+     * while [SETTING_TRACE] is 1 (`settings put global zeroxware_app_genie_trace 1`): each traced frame
+     * asks SurfaceFlinger for its progress.
+     */
     private const val TRACED_RUNS = 6
+    private const val SETTING_TRACE = "zeroxware_app_genie_trace"
+    /** A broken genie whose timers never ended it goes after this long. */
+    private const val BROKEN_LONGEST_MS = 2000L
+    /** Idle layers give their buffers and window pictures back after this long. */
+    private const val TRIM_IDLE_MS = 15_000L
 
     private val installed = AtomicBoolean(false)
     private val announced = AtomicBoolean(false)
@@ -554,7 +563,10 @@ internal object AppLaunchMotion {
         var motion = ""
         var reversals = 0
         var finished = false
-        val trace: StringBuilder? = if (traced.getAndIncrement() < TRACED_RUNS) StringBuilder() else null
+        /** Written from vivo's, binder and main threads as well as the genie thread: a synchronized buffer. */
+        val trace: StringBuffer? = if (SettingCache.on(SETTING_TRACE) && traced.getAndIncrement() < TRACED_RUNS) StringBuffer() else null
+        /** The genie's rect on the screen as last drawn, published for vivo's threads ([handBack], [hold]). */
+        @Volatile var shownRect: RectF? = null
         /** Counted down once the genie's first frame went out (or it never will). */
         val shown = CountDownLatch(1)
         val channels get() = listOfNotNull(cx, cy, w, h, r)
@@ -592,6 +604,8 @@ internal object AppLaunchMotion {
     /** The last open the genie finished before SurfaceFlinger did: its window shows when SurfaceFlinger ends. */
     @Volatile private var lastOpen: Run? = null
     private val preparing = ThreadLocal<Run?>()
+    /** The reverse call on this thread had its alpha cleared (before → after of the same call). */
+    private val reverseCleared = ThreadLocal<Boolean>()
     /** Two layers: the latest genie and a close still flying under it. */
     private val layers = listOf(GenieLayer(), GenieLayer())
     private val tx = SurfaceControl.Transaction()
@@ -603,9 +617,13 @@ internal object AppLaunchMotion {
     private val shotHandler by lazy { Handler(shotThread.looper) }
     private val frameCallback = Choreographer.FrameCallback { frameNanos ->
         framePosted = false
-        leaving?.let { step(it, frameNanos) }
-        active?.let { step(it, frameNanos) }
+        // An exception here would end the genie thread and the launcher with it.
+        runCatching {
+            leaving?.let { step(it, frameNanos) }
+            active?.let { step(it, frameNanos) }
+        }.onFailure { failed(it) }
     }
+    private val trimLayers = Runnable { trim() }
     @Volatile private var home: WeakReference<Activity>? = null
     private val callbacks = ConcurrentHashMap.newKeySet<Class<*>>()
     /** SurfaceFlinger's progress of a handle (`getProgress`), read for the trace only. */
@@ -685,6 +703,8 @@ internal object AppLaunchMotion {
                         post { finish(run, why = "no handle") }
                         return
                     }
+                    // Ended before its handle was known (its first frame failed): the window fades in.
+                    if (run.finished && run.open && !run.released && !run.handedOver) runCatching { targetAlpha?.invoke(null, handle, 1f) }
                     synchronized(clearWindows) {
                         clearWindows += handle
                         if (clearWindows.size > CLEAR_WINDOWS_KEPT) clearWindows.remove(clearWindows.first())
@@ -740,15 +760,8 @@ internal object AppLaunchMotion {
                     // genie stops on its frame, and the next transition goes on from it.
                     run.broken = System.nanoTime()
                     brokenRun = run
+                    handler.postDelayed({ runCatching { breakOver(run, late = false) } }, BREAK_WAIT_MS)
                     run.trace?.append(" | broken at ${(run.broken - run.started) / 1_000_000L} ms")
-                    handler.postDelayed({
-                        runCatching {
-                            if (alive(run) && !run.continued) {
-                                release(run, "break")
-                                finish(run, why = "broken, nothing went on")
-                            }
-                        }
-                    }, BREAK_WAIT_MS)
                     return
                 }
                 // The gesture's card starts from SurfaceFlinger's rect, and that is not where the genie
@@ -809,21 +822,24 @@ internal object AppLaunchMotion {
         reverses.forEach {
             HookBridge.hookMethod(it, object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
+                    reverseCleared.set(false)
                     val handle = param.args[0] as Int
                     val run = live(handle)?.takeIf { r -> !r.released } ?: return
                     // The reversed leg keeps the window as transparent as the first one.
-                    runCatching { clearReverseAlpha(param.args) }.onFailure {
+                    runCatching { clearReverseAlpha(param.args) }.onSuccess { reverseCleared.set(true) }.onFailure {
                         HookDiagnostics.event(TAG, "NOT_APPLIED", "reverse alpha: $it")
                         release(run, "reverse alpha")
                     }
                 }
 
                 override fun afterSafe(param: MethodHookParam) {
+                    val cleared = reverseCleared.get() == true
+                    reverseCleared.set(false)
                     if (param.result != true) return
                     val handle = param.args[0] as Int
                     val open = param.args[1] as Boolean
                     val leg = runCatching { reverseLeg(param.args) }.getOrNull()
-                    post { reverse(handle, open, leg) }
+                    post { reverse(handle, open, leg, cleared) }
                 }
             })
         }
@@ -1024,11 +1040,22 @@ internal object AppLaunchMotion {
         lastCard = null
         cardHidden = run
         // The card starts from the genie's rect ([handBack]): the genie moves as it does from there.
-        run.cardFrom = RectF(run.frame.rect).apply { offset(run.frame.shiftX, run.frame.shiftY) }.takeIf { !it.isEmpty }
+        run.cardFrom = run.shownRect?.let(::RectF)?.takeIf { !it.isEmpty }
         run.cardStart = null
-        run.trace?.append(" | held by recents at ${(run.broken - run.started) / 1_000_000L} ms")
         handler.postDelayed({ runCatching { holdOver(run, late = false) } }, HOLD_WAIT_MS)
         post { schedule() }
+        run.trace?.append(" | held by recents at ${(run.broken - run.started) / 1_000_000L} ms")
+    }
+
+    /** The break's time is up: the window goes back, unless a transition is about to go on from the genie. */
+    private fun breakOver(run: Run, late: Boolean) {
+        if (!alive(run) || run.continued) return
+        if (run.taken && !late) {
+            handler.postDelayed({ runCatching { breakOver(run, late = true) } }, BREAK_WAIT_MS)
+            return
+        }
+        release(run, "break")
+        finish(run, why = "broken, nothing went on")
     }
 
     /** The hold's time is up: the card comes back, unless a close is about to go on from the genie. */
@@ -1134,15 +1161,27 @@ internal object AppLaunchMotion {
     }
 
     private fun post(block: () -> Unit) {
-        handler.post {
-            runCatching(block).onFailure {
-                HookDiagnostics.event(TAG, "CALLBACK_ERROR", it.toString(), it)
-                listOfNotNull(leaving, active).forEach { run ->
-                    if (run.open) release(run, "error")
-                    finish(run, why = "error")
-                }
+        handler.post { runCatching(block).onFailure { failed(it) } }
+    }
+
+    /** Something failed on the genie thread: the windows show, the genies go. */
+    private fun failed(error: Throwable) {
+        HookDiagnostics.event(TAG, "CALLBACK_ERROR", error.toString(), error)
+        listOfNotNull(leaving, active).forEach { run ->
+            runCatching {
+                if (run.open) release(run, "error")
+                finish(run, why = "error")
             }
         }
+    }
+
+    /** No genie for a while: the layers give their buffers and window pictures back (genie thread). */
+    private fun trim() {
+        if (active != null || leaving != null || brokenRun != null || cardHidden != null) {
+            handler.postDelayed(trimLayers, TRIM_IDLE_MS)
+            return
+        }
+        layers.forEach { if (it.owner == null) it.trim() }
     }
 
     // ---------------------------------------------------------------------------------------
@@ -1168,7 +1207,7 @@ internal object AppLaunchMotion {
      */
     /** Logs why a transition gets no genie (counted: the log drops repeated lines). */
     private fun skip(why: String): Run? {
-        HookDiagnostics.event(TAG, "TRACE", "no genie #${skips.incrementAndGet()}: $why")
+        HookDiagnostics.event(TAG, "TRACE", "no genie #${skips.incrementAndGet()}: $why", once = false)
         return null
     }
 
@@ -1214,7 +1253,10 @@ internal object AppLaunchMotion {
         // The window's alpha channel (`WindowVTransition.r`, start b, end c): SurfaceFlinger keeps
         // the real window transparent the whole way, on each of its frames.
         val alpha = runCatching { field(window, "r").get(transition) }.getOrNull()
-            ?.takeIf { runCatching { field(it.javaClass, "a").get(it) == "alpha" }.getOrDefault(false) } ?: return skip("no alpha channel")
+            ?.takeIf { runCatching { field(it.javaClass, "a").get(it) == "alpha" }.getOrDefault(false) } ?: run {
+                content?.closeIfOwned()
+                return skip("no alpha channel")
+            }
         val layer = from?.layer ?: attachLayer(root, bounds) ?: run {
             content?.closeIfOwned()
             return null
@@ -1322,6 +1364,8 @@ internal object AppLaunchMotion {
         run.motion = "$motion start $start target $target"
         run.iconSource = if (picture != null) "morph ${picture.width}x${picture.height}" else "data ${iconBitmap?.width}x${iconBitmap?.height}"
         run.targets += targets
+        // The morph picture is this transition's: the next one waits for vivo's own.
+        if (picture != null && morphPicture === picture) morphPicture = null
         hookCallback(runCatching { field(base, "e").get(transition) }.getOrNull())
         return run
     }
@@ -1524,7 +1568,10 @@ internal object AppLaunchMotion {
     // Genie thread
 
     private fun begin(run: Run) {
-        if (run.finished) return
+        if (run.finished) {
+            run.content?.closeIfOwned()
+            return
+        }
         run.from?.let { prev ->
             // The broken genie's frame is still up: this one takes its layer and goes on from it.
             run.layer.owner = run
@@ -1582,9 +1629,14 @@ internal object AppLaunchMotion {
         run.shown.countDown()
     }
 
-    private fun reverse(handle: Int, open: Boolean, leg: Leg?) {
-        val run = live(handle) ?: return
-        if (run.open == open || run.released) return
+    private fun reverse(handle: Int, open: Boolean, leg: Leg?, cleared: Boolean) {
+        val run = live(handle)?.takeIf { !it.released }
+        if (run == null) {
+            // The genie ended between the reverse call and now: its leg went to SurfaceFlinger clear.
+            if (cleared) runCatching { targetAlpha?.invoke(null, handle, 1f) }
+            return
+        }
+        if (run.open == open) return
         val now = System.nanoTime()
         run.open = open
         run.reversals++
@@ -1634,6 +1686,13 @@ internal object AppLaunchMotion {
         // Broken: its last frame stays for the next transition to go on from (held by the recents
         // gesture, it goes where the gesture's card is).
         if (run.broken != 0L) {
+            // Its timers end it; should they not have, it still goes.
+            if ((System.nanoTime() - run.broken) / 1_000_000L > BROKEN_LONGEST_MS && !run.continued) {
+                if (cardHidden === run) completeBack(run, sync = false)
+                release(run, "broken too long")
+                finish(run, why = "broken too long")
+                return
+            }
             if (run.held && !run.continued && run.cardFrom != null) {
                 // No new captures: once the gesture runs, an app may show less for a while (Chrome's
                 // page goes for ~100–200 ms). The picture that is fading in still does.
@@ -1662,7 +1721,14 @@ internal object AppLaunchMotion {
         val (least, most) = shape(run, frame)
         carry(run, frame)
         pictures(run, frame, now)
-        layer.draw(frame)
+        if (!layer.draw(frame)) {
+            // The window is clear at SurfaceFlinger: without the genie it must show. An open's
+            // window fades in as it ends ([finish]); a close's is shown where it is.
+            if (!run.open) release(run, "draw failed")
+            finish(run, why = "draw failed")
+            return
+        }
+        run.shownRect = RectF(frame.rect).apply { offset(frame.shiftX, frame.shiftY) }
         run.frames++
         val sinceStart = (now - run.started) / 1_000_000L
         run.trace?.let { trace ->
@@ -2070,8 +2136,7 @@ internal object AppLaunchMotion {
 
     /** Puts the genie's rect, as it shows now, into the state vivo hands the recents gesture. */
     private fun handBack(run: Run, state: java.util.ArrayList<Any?>) {
-        val frame = run.frame
-        val rect = RectF(frame.rect).apply { offset(frame.shiftX, frame.shiftY) }
+        val rect = run.shownRect ?: return
         if (rect.isEmpty) return
         INTERRUPT_RECTS.filter { it + 3 < state.size && state[it] is Float }.forEach { i ->
             state[i] = rect.left
@@ -2128,11 +2193,15 @@ internal object AppLaunchMotion {
                 }, LET_GO_HOLD_MS)
             }
         }
+        if (active == null && leaving == null) {
+            handler.removeCallbacks(trimLayers)
+            handler.postDelayed(trimLayers, TRIM_IDLE_MS)
+        }
         HookDiagnostics.event(TAG, "TRACE", "#${run.handle} ${if (run.open) "open" else "close"} $why: " +
             "${run.frames} frames in ${(System.nanoTime() - run.started) / 1_000_000L} ms, hand-over at ${run.handOverMs} ms, " +
             "landed at ${run.landedAtMs} ms, sf end ${if (run.sfEnded) (run.sfEndedAt - run.started) / 1_000_000L else -1} ms, " +
             "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}, ${run.motion}" +
-            (run.trace?.let { "\n$it" } ?: ""))
+            (run.trace?.let { "\n$it" } ?: ""), once = false)
     }
 
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t

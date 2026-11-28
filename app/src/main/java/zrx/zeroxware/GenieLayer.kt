@@ -391,6 +391,21 @@ internal class GenieLayer {
         }
     }
 
+    /**
+     * Gives the layer's buffers and the window pictures back while no genie needs them; the EGL
+     * context and the program stay, and the next [attach] makes the layer again.
+     */
+    fun trim() {
+        releaseLayer()
+        for (i in pictures.indices) {
+            val old = pictures[i] ?: continue
+            old.release()
+            pictures[i] = runCatching { Picture(old.texture) }.getOrNull()
+        }
+        hasPrevious = false
+        hasIcon = false
+    }
+
     private fun current() {
         check(EGL14.eglMakeCurrent(display, window, window, context)) { "eglMakeCurrent ${EGL14.eglGetError()}" }
     }

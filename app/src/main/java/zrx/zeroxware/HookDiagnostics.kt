@@ -92,9 +92,9 @@ object HookDiagnostics {
         }
     }
 
-    fun event(feature: String, stage: String, detail: String, error: Throwable? = null) {
-        val key = "$feature|$stage|$detail"
-        if (!seen.add(key)) return
+    /** [once]: a repeated line is dropped. Lines unique by design (traces, counters) pass false, so they are not kept in [seen]. */
+    fun event(feature: String, stage: String, detail: String, error: Throwable? = null, once: Boolean = true) {
+        if (once && !seen.add("$feature|$stage|$detail")) return
         val line = "time=${System.currentTimeMillis()} pid=${Process.myPid()} feature=$feature stage=$stage $detail"
         val important = error != null || stage in IMPORTANT
         if (!pending.offer(Record(line, error, important))) Log.e(TAG, "Diagnostics queue full: $line", error)
