@@ -36,6 +36,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
@@ -162,6 +163,11 @@ internal object AppLaunchMotion {
     private const val CLOSE_MIX_END = 0.04f
     /** A close's outline closes in on the icon's proportions from this width growth on, to the landing. */
     private const val CLOSE_SHAPE_START = 0.24f
+    /**
+     * A close after the gesture lets go of vivo's centre ([Run.follow]) once that is this close to the
+     * icon's (share of the screen's height, ~320 px on the X300).
+     */
+    private const val FOLLOW_LET_GO = 0.12f
     /**
      * An open with no picture of the window yet (a cold start) shows a splash: the app's background
      * with the icon at its own size in the middle. The background fills in over this much growth.
@@ -1793,6 +1799,7 @@ internal object AppLaunchMotion {
      * is: thrown, its width is at the icon's size in ~200 ms while the centre, up with the finger,
      * comes down to the icon in ~400 ms, as the home screen zooms in. Tying the place to the width
      * would make the whole close faster the harder the swipe and pull it down as the finger goes up.
+     * Only the last stretch of the centre's way is let go ([FOLLOW_LET_GO]): its slow tail.
      */
     private fun shape(run: Run, out: GenieLayer.Frame): Pair<Float, Float> {
         val icon = run.icon
@@ -1828,6 +1835,16 @@ internal object AppLaunchMotion {
             placeX = max(screen.left + halfW - cx, min(screen.right - halfW - cx, placeX))
             placeY = max(screen.top + halfH - mid, min(screen.bottom - halfH - mid, placeY))
             away = max(abs(run.cx.value), abs(run.cy.value))
+            // vivo's centre comes in slower than the width at the end: held to it, the genie landed
+            // at the icon's size 20–60 px off it (above a dock icon), went up as the centre lagged
+            // and dropped into place after the icon had come in. It lets go of the centre on its
+            // last stretch and lands on its own way, as the icon comes in. The stretch is measured on
+            // the screen: where the card's centre and the icon's are level, as for the top rows, the
+            // spring's value is many times the way left (10 for 25 px).
+            val toIcon = hypot((full.centerX() - icon.centerX()) * run.cx.value, (full.centerY() - icon.centerY()) * run.cy.value)
+            val keep = lerp(1f, smooth(toIcon / (screen.height() * FOLLOW_LET_GO)), run.dir)
+            placeX *= keep
+            placeY *= keep
         }
         // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
         // comes in, the outline's height closes in on the icon's proportions, reaching them as it
