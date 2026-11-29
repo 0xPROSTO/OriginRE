@@ -58,6 +58,11 @@ internal class GenieLayer {
         var q = 0f
         var lead = 1f
         var lag = 1f
+        /**
+         * How far the rows bend from the width's growth toward their powers, [lead] to [lag] (1: in
+         * full). At 0 every row grows as the width does: the rect between the icon's and the window's.
+         */
+        var bend = 1f
         var flip = 0f
         /**
          * 0: each row grows with its own k (the funnel); 1: the rows between the two ends grow in
@@ -100,6 +105,7 @@ internal class GenieLayer {
             q = f.q
             lead = f.lead
             lag = f.lag
+            bend = f.bend
             flip = f.flip
             tilt = f.tilt
             perspective = f.perspective
@@ -318,6 +324,7 @@ internal class GenieLayer {
         GLES20.glUniform1f(at("q"), f.q)
         GLES20.glUniform1f(at("lead"), f.lead)
         GLES20.glUniform1f(at("lag"), f.lag)
+        GLES20.glUniform1f(at("bend"), f.bend)
         GLES20.glUniform1f(at("flip"), f.flip)
         GLES20.glUniform1f(at("tilt"), f.tilt)
         GLES20.glUniform1f(at("perspective"), f.perspective)
@@ -363,8 +370,7 @@ internal class GenieLayer {
     private fun edges(f: Frame, s: Float): Pair<Float, Float> {
         val n = s + (1f - 2f * s) * f.flip
         val qq = max(f.q, 0.0001f)
-        val env = smoothstep(0f, 0.12f, qq)
-        fun row(n: Float) = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * env
+        fun row(n: Float) = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * f.bend
         val bent = row(n)
         val k = bent + (row(0f) + (row(1f) - row(0f)) * n - bent) * f.tilt
         val iconCx = (f.icon.left + f.icon.right) / 2f
@@ -372,11 +378,6 @@ internal class GenieLayer {
         val iconHalf = (f.icon.right - f.icon.left) / 2f
         val h = iconHalf + (f.fullHalf - iconHalf) * k
         return (c - h) to (c + h)
-    }
-
-    private fun smoothstep(a: Float, b: Float, x: Float): Float {
-        val t = ((x - a) / (b - a)).coerceIn(0f, 1f)
-        return t * t * (3f - 2f * t)
     }
 
     fun show(alpha: Float = 1f) {
@@ -507,6 +508,7 @@ uniform float fullHalf;
 uniform float q;
 uniform float lead;
 uniform float lag;
+uniform float bend;
 uniform float flip;
 uniform float tilt;
 uniform float perspective;
@@ -521,15 +523,14 @@ uniform vec4 bg;
 uniform vec4 splashBox;
 uniform float splashIcon;
 
-float row(float n, float qq, float env) {
-    return mix(qq, pow(qq, mix(lead, lag, n)), env);
+float row(float n, float qq) {
+    return mix(qq, pow(qq, mix(lead, lag, n)), bend);
 }
 
 vec2 edges(float s) {
     float n = mix(s, 1.0 - s, flip);
     float qq = max(q, 0.0001);
-    float env = smoothstep(0.0, 0.12, qq);
-    float k = mix(row(n, qq, env), mix(row(0.0, qq, env), row(1.0, qq, env), n), tilt);
+    float k = mix(row(n, qq), mix(row(0.0, qq), row(1.0, qq), n), tilt);
     float c = mix((iconRect.x + iconRect.z) * 0.5, centerX, k);
     float h = mix((iconRect.z - iconRect.x) * 0.5, fullHalf, k);
     return vec2(c - h, c + h);

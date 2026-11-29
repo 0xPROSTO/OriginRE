@@ -93,8 +93,9 @@ internal object AppLaunchMotion {
     const val PERSPECTIVE_DEFAULT = 70
     val PERSPECTIVES = 0..100
     /**
-     * How much of its tilt a close keeps down to the icon, percent: 0 straightens it out from 0.4 of
-     * the width's growth on ([CLOSE_CALM]), 100 keeps it until the last frames turn it into the icon.
+     * How much of its tilt a close keeps down to the icon, percent: 0 straightens it out early (its
+     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; its rows from 0.72, [CLOSE_BEND_HELD]),
+     * 100 keeps it until the last frames turn it into the icon.
      */
     const val SETTING_HOLD = "zeroxware_app_genie_hold"
     const val HOLD_DEFAULT = 70
@@ -121,6 +122,15 @@ internal object AppLaunchMotion {
     private const val CLOSE_RISE = 0.35f
     /** Below this growth the shape turns into the icon's rect. */
     private const val NEAR_ICON = 0.12f
+    /**
+     * A card tilting into the icon straightens evenly over the second half of its close: its rows
+     * unbend from this width growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per
+     * unit not held (0.3 at the default 70 %), down to the landing, as the growth to the power
+     * [CLOSE_BEND_POWER] (about the time left on vivo's width spring).
+     */
+    private const val CLOSE_BEND_HELD = 0.12f
+    private const val CLOSE_BEND_SPAN = 0.6f
+    private const val CLOSE_BEND_POWER = 0.6f
     /**
      * The genie's height grows as its width to this power: wide before tall on the way out, short
      * before narrow on the way back, as HyperOS's window in HyperSpring's video.
@@ -1819,6 +1829,12 @@ internal object AppLaunchMotion {
         val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
         val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
         val iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
+        // The rows' bend ([GenieLayer.Frame.bend]): an open's and a funnel's goes below [NEAR_ICON];
+        // a card's from much earlier, evenly, to the landing. Held to ~0.12 of growth (460–464), its
+        // tilt came off in the last ~60 ms, all of it as the icon came in.
+        val bendNear = smooth(q / NEAR_ICON)
+        val bendEven = min(1f, (q / (CLOSE_BEND_HELD + (1f - run.hold) * CLOSE_BEND_SPAN)).pow(CLOSE_BEND_POWER))
+        val bend = lerp(bendNear, lerp(bendNear, bendEven, run.tilt), run.dir)
         // After the gesture the shape goes where SurfaceFlinger's window centre is, on the screen.
         var placeX = 0f
         var placeY = 0f
@@ -1872,6 +1888,7 @@ internal object AppLaunchMotion {
         out.q = q
         out.lead = lead
         out.lag = lag
+        out.bend = bend
         out.flip = run.flip
         // A close tilts like a card instead of pouring back as a funnel (settings).
         out.tilt = run.tilt * run.dir
@@ -1901,7 +1918,7 @@ internal object AppLaunchMotion {
         out.bg[2] = Color.blue(bg) / 255f * fill
         out.bg[3] = fill
         // The row at the icon grows as q^lag (the shader's), the end at the icon as `near`.
-        val rowNear = q + (q.pow(lag) - q) * smooth(q / NEAR_ICON)
+        val rowNear = q + (q.pow(lag) - q) * bend
         return min(near, rowNear) to max(max(q, far), away)
     }
 
@@ -1973,6 +1990,7 @@ internal object AppLaunchMotion {
             q += (1f - q) * fit
             lead += (1f - lead) * fit
             lag += (1f - lag) * fit
+            bend += (1f - bend) * fit
             perspective *= 1f - fit
         }
         run.layer.draw(run.moved)
