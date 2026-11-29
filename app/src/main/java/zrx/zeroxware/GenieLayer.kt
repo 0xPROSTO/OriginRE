@@ -75,6 +75,12 @@ internal class GenieLayer {
         var iconMix = 0f
         /** Where the icon is drawn: its own proportions, at the springs' middle and width. */
         val iconBox = RectF()
+        /**
+         * 0: the icon is drawn in [iconBox] and the rest of the genie fades out around it (an open);
+         * 1: it lies on the genie's own outline as the content does, tilt and perspective included,
+         * so the window turns into it with nothing fading around it (a close).
+         */
+        var iconFit = 0f
         /** The whole genie moved by this much (the home screen's page carrying it). */
         var shiftX = 0f
         var shiftY = 0f
@@ -102,6 +108,7 @@ internal class GenieLayer {
             fade = f.fade
             iconMix = f.iconMix
             iconBox.set(f.iconBox)
+            iconFit = f.iconFit
             shiftX = f.shiftX
             shiftY = f.shiftY
             splash = f.splash
@@ -305,6 +312,7 @@ internal class GenieLayer {
         GLES20.glUniform2f(at("span"), f.rect.top, f.rect.bottom)
         GLES20.glUniform4f(at("iconRect"), f.icon.left, f.icon.top, f.icon.right, f.icon.bottom)
         GLES20.glUniform4f(at("iconBox"), f.iconBox.left, f.iconBox.top, f.iconBox.right, f.iconBox.bottom)
+        GLES20.glUniform1f(at("iconFit"), f.iconFit)
         GLES20.glUniform1f(at("centerX"), f.centerX)
         GLES20.glUniform1f(at("fullHalf"), f.fullHalf)
         GLES20.glUniform1f(at("q"), f.q)
@@ -493,6 +501,7 @@ uniform vec2 buf;
 uniform vec2 span;
 uniform vec4 iconRect;
 uniform vec4 iconBox;
+uniform float iconFit;
 uniform float centerX;
 uniform float fullHalf;
 uniform float q;
@@ -544,15 +553,15 @@ void main() {
     float d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);
     float a = clamp(d + 0.5, 0.0, 1.0);
     if (a <= 0.0) discard;
+    // A card tilted away: its rows lie evenly in depth, not on screen, so the content bunches up
+    // toward the narrower end (perspective-correct: v * width is linear in s).
+    vec2 eTop = edges(0.0);
+    vec2 eBottom = edges(1.0);
+    float wTop = max(eTop.y - eTop.x, 1.0);
+    float wBottom = max(eBottom.y - eBottom.x, 1.0);
+    float v = mix(s, s * wBottom / mix(wTop, wBottom, s), perspective);
     vec4 col = vec4(0.0);
     if (hasContent > 0.5) {
-        // A card tilted away: its rows lie evenly in depth, not on screen, so the content bunches
-        // up toward the narrower end (perspective-correct: v * width is linear in s).
-        vec2 eTop = edges(0.0);
-        vec2 eBottom = edges(1.0);
-        float wTop = max(eTop.y - eTop.x, 1.0);
-        float wBottom = max(eBottom.y - eBottom.x, 1.0);
-        float v = mix(s, s * wBottom / mix(wTop, wBottom, s), perspective);
         vec4 tc = vec4(u, 1.0 - v, 0.0, 1.0);
         col = texture2D(content, (contentM * tc).xy);
         if (fade < 1.0) col = mix(texture2D(previous, (previousM * tc).xy), col, fade);
@@ -565,10 +574,13 @@ void main() {
         col = mix(col, ic + bg * (1.0 - ic.a), splash);
     }
     if (iconMix > 0.0) {
-        // The icon keeps its proportions; the rest of the genie fades out around it.
+        // In its box the icon keeps its proportions and the rest of the genie fades out around it;
+        // fitted, it covers the outline as the content does.
         vec2 iu = (p - iconBox.xy) / max(iconBox.zw - iconBox.xy, vec2(1.0));
         vec2 inside = step(vec2(0.0), iu) * step(iu, vec2(1.0));
-        col = mix(col, texture2D(icon, clamp(iu, 0.0, 1.0)) * (inside.x * inside.y), iconMix);
+        vec4 boxed = texture2D(icon, clamp(iu, 0.0, 1.0)) * (inside.x * inside.y);
+        vec4 fitted = texture2D(icon, vec2(u, v));
+        col = mix(col, mix(boxed, fitted, iconFit), iconMix);
     }
     gl_FragColor = col * a;
 }

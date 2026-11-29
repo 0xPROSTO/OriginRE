@@ -158,8 +158,10 @@ internal object AppLaunchMotion {
     /** Width growth over which the genie turns from icon to app: early in an open, late in a close. */
     private const val OPEN_MIX_START = 0.12f
     private const val OPEN_MIX_END = 0.02f
-    private const val CLOSE_MIX_START = 0.18f
-    private const val CLOSE_MIX_END = 0.05f
+    private const val CLOSE_MIX_START = 0.2f
+    private const val CLOSE_MIX_END = 0.04f
+    /** A close's outline takes the icon's shape from this width growth on, ahead of the icon itself. */
+    private const val CLOSE_SHAPE_START = 0.26f
     /**
      * An open with no picture of the window yet (a cold start) shows a splash: the app's background
      * with the icon at its own size in the middle. The background fills in over this much growth.
@@ -1802,11 +1804,26 @@ internal object AppLaunchMotion {
         val lag = span.lag
         val far = span.far
         val near = span.near
-        val top = span.top
-        val bottom = span.bottom
+        var top = span.top
+        var bottom = span.bottom
         val width = lerp(icon.width(), full.width(), q)
         val cx = lerp(icon.centerX(), full.centerX(), q)
         val cy = lerp(icon.centerY(), full.centerY(), tall)
+        val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
+        val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
+        val iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
+        // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
+        // comes in, the outline takes the icon's shape, a little ahead of it so the icon shows
+        // hardly stretched. Its height closes in on the icon's proportions about its own middle, so
+        // it neither drops nor turns square before the icon shows, and the tilt flattens out: on a
+        // card still bent toward the icon the icon looked like a bucket.
+        val morph = (1f - smooth((q - mixEnd) / (CLOSE_SHAPE_START - mixEnd))) * run.dir
+        if (morph > 0f) {
+            val mid = (top + bottom) / 2f
+            val half = width / 2f * icon.height() / max(1f, icon.width())
+            top = lerp(top, mid - half, morph)
+            bottom = lerp(bottom, mid + half, morph)
+        }
         // After the gesture the shape goes where SurfaceFlinger's window centre is, on the screen.
         var placeX = 0f
         var placeY = 0f
@@ -1829,12 +1846,12 @@ internal object AppLaunchMotion {
         out.icon.set(icon)
         out.fullHalf = full.width() / 2f
         out.q = q
-        out.lead = lead
-        out.lag = lag
+        out.lead = lerp(lead, 1f, morph)
+        out.lag = lerp(lag, 1f, morph)
         out.flip = run.flip
         // A close tilts like a card instead of pouring back as a funnel (settings).
         out.tilt = run.tilt * run.dir
-        out.perspective = run.perspective * run.tilt * run.dir
+        out.perspective = run.perspective * run.tilt * run.dir * (1f - morph)
         // vivo's radius is the full-size window's: SurfaceFlinger scales it with the window, so at
         // the icon it is the icon's own corner (305 of a 1216 px window is 51 px on a 203 px icon).
         // The shader scales it by the width of each end (the end at the icon is much narrower than
@@ -1845,9 +1862,8 @@ internal object AppLaunchMotion {
         out.radius = lerp(run.radiusIcon, run.radiusFull, (run.r?.value ?: q).coerceIn(0f, 1f))
         out.shiftX = run.shiftX + placeX
         out.shiftY = run.shiftY + placeY
-        val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
-        val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
-        out.iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
+        out.iconMix = iconMix
+        out.iconFit = run.dir
         val boxHalfW = width / 2f
         val boxHalfH = boxHalfW * icon.height() / max(1f, icon.width())
         out.iconBox.set(cx - boxHalfW, cy - boxHalfH, cx + boxHalfW, cy + boxHalfH)
