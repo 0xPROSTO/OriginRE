@@ -1812,19 +1812,6 @@ internal object AppLaunchMotion {
         val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
         val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
         val iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
-        // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
-        // comes in, the outline's height closes in on the icon's proportions about its own middle,
-        // reaching them as it lands, so the icon shows hardly stretched and the window neither drops
-        // nor turns square early. The tilt is left alone: it straightens with the springs, as the
-        // rows' widths come down to the icon's. Flattened on its own (458–459, toward the end),
-        // the card straightened too early, then too sharply.
-        val morph = (1f - smooth(q / CLOSE_SHAPE_START)) * run.dir
-        if (morph > 0f) {
-            val mid = (top + bottom) / 2f
-            val half = width / 2f * icon.height() / max(1f, icon.width())
-            top = lerp(top, mid - half, morph)
-            bottom = lerp(bottom, mid + half, morph)
-        }
         // After the gesture the shape goes where SurfaceFlinger's window centre is, on the screen.
         var placeX = 0f
         var placeY = 0f
@@ -1841,6 +1828,22 @@ internal object AppLaunchMotion {
             placeX = max(screen.left + halfW - cx, min(screen.right - halfW - cx, placeX))
             placeY = max(screen.top + halfH - mid, min(screen.bottom - halfH - mid, placeY))
             away = max(abs(run.cx.value), abs(run.cy.value))
+        }
+        // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
+        // comes in, the outline's height closes in on the icon's proportions, reaching them as it
+        // lands, so the icon shows hardly stretched. The end at the icon keeps its own way (the
+        // springs bring it onto the icon's edge and never past it) and only the far end comes in:
+        // closed in about the middle (457–460), the end at the icon went past the icon's edge and
+        // came back, ~50 px for the dock, and the icon dropped into place as it straightened. The
+        // place after the gesture is the outline's before this, as it was before the icon lay on it.
+        // The tilt is left alone: it straightens with the springs, as the rows' widths come down to
+        // the icon's. Flattened on its own (458–459), the card straightened too early, then too sharply.
+        val morph = (1f - smooth(q / CLOSE_SHAPE_START)) * run.dir
+        if (morph > 0f) {
+            val boxH = width * icon.height() / max(1f, icon.width())
+            val boxTop = lerp(bottom - boxH, top, run.flip)
+            top = lerp(top, boxTop, morph)
+            bottom = lerp(bottom, boxTop + boxH, morph)
         }
         out.rect.set(cx - width / 2f, top, cx + width / 2f, bottom)
         out.centerX = full.centerX()
