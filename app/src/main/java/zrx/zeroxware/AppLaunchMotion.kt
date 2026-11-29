@@ -165,9 +165,9 @@ internal object AppLaunchMotion {
     private const val CLOSE_SHAPE_START = 0.24f
     /**
      * A close after the gesture lets go of vivo's centre ([Run.follow]) once that is this close to the
-     * icon's (share of the screen's height, ~320 px on the X300).
+     * icon's (share of the screen's height, ~240 px on the X300).
      */
-    private const val FOLLOW_LET_GO = 0.12f
+    private const val FOLLOW_LET_GO = 0.09f
     /**
      * An open with no picture of the window yet (a cold start) shows a splash: the app's background
      * with the icon at its own size in the middle. The background fills in over this much growth.
@@ -1840,9 +1840,12 @@ internal object AppLaunchMotion {
             // and dropped into place after the icon had come in. It lets go of the centre on its
             // last stretch and lands on its own way, as the icon comes in. The stretch is measured on
             // the screen: where the card's centre and the icon's are level, as for the top rows, the
-            // spring's value is many times the way left (10 for 25 px).
+            // spring's value is many times the way left (10 for 25 px). u(2 − u) lets go the gentlest
+            // way: the genie is never more than 4/3 as fast as the centre. A smoothstep made it 1.7 times
+            // as fast on a hard throw, a push at the end (as letting go by the width did in 437).
             val toIcon = hypot((full.centerX() - icon.centerX()) * run.cx.value, (full.centerY() - icon.centerY()) * run.cy.value)
-            val keep = lerp(1f, smooth(toIcon / (screen.height() * FOLLOW_LET_GO)), run.dir)
+            val u = min(1f, toIcon / (screen.height() * FOLLOW_LET_GO))
+            val keep = lerp(1f, u * (2f - u), run.dir)
             placeX *= keep
             placeY *= keep
         }
