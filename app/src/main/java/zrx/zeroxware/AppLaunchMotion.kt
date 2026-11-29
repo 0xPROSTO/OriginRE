@@ -160,8 +160,16 @@ internal object AppLaunchMotion {
     private const val OPEN_MIX_END = 0.02f
     private const val CLOSE_MIX_START = 0.2f
     private const val CLOSE_MIX_END = 0.04f
-    /** A close's outline takes the icon's shape from this width growth on, ahead of the icon itself. */
-    private const val CLOSE_SHAPE_START = 0.26f
+    /** A close's outline takes the icon's proportions from this width growth on, ahead of the icon itself. */
+    private const val CLOSE_SHAPE_START = 0.22f
+    /**
+     * A close's tilt flattens out from this width growth on: [CLOSE_FLAT_EARLY] when the window
+     * holds none of it to the icon ([SETTING_HOLD] 0), [CLOSE_FLAT_LATE] when it holds all of it;
+     * it is flat by [CLOSE_FLAT_END], just before the landing.
+     */
+    private const val CLOSE_FLAT_EARLY = 0.16f
+    private const val CLOSE_FLAT_LATE = 0.06f
+    private const val CLOSE_FLAT_END = 0.015f
     /**
      * An open with no picture of the window yet (a cold start) shows a splash: the app's background
      * with the icon at its own size in the middle. The background fills in over this much growth.
@@ -1813,11 +1821,15 @@ internal object AppLaunchMotion {
         val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
         val iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
         // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
-        // comes in, the outline takes the icon's shape, a little ahead of it so the icon shows
-        // hardly stretched. Its height closes in on the icon's proportions about its own middle, so
-        // it neither drops nor turns square before the icon shows, and the tilt flattens out: on a
-        // card still bent toward the icon the icon looked like a bucket.
+        // comes in, the outline's height closes in on the icon's proportions about its own middle,
+        // a little ahead of the icon so it shows hardly stretched, and the window neither drops
+        // nor turns square before the icon shows. The tilt flattens out only over the last of the
+        // way, the later the more of it the window holds to the icon ([SETTING_HOLD]): straightened
+        // with the height (from 0.26 of the growth), the card left its perspective too early to the
+        // eye; kept to the end, the icon on a card bent toward the dock looked like a bucket.
         val morph = (1f - smooth((q - mixEnd) / (CLOSE_SHAPE_START - mixEnd))) * run.dir
+        val flatStart = lerp(CLOSE_FLAT_EARLY, CLOSE_FLAT_LATE, run.hold * run.tilt)
+        val flat = (1f - smooth((q - CLOSE_FLAT_END) / (flatStart - CLOSE_FLAT_END))) * run.dir
         if (morph > 0f) {
             val mid = (top + bottom) / 2f
             val half = width / 2f * icon.height() / max(1f, icon.width())
@@ -1846,12 +1858,12 @@ internal object AppLaunchMotion {
         out.icon.set(icon)
         out.fullHalf = full.width() / 2f
         out.q = q
-        out.lead = lerp(lead, 1f, morph)
-        out.lag = lerp(lag, 1f, morph)
+        out.lead = lerp(lead, 1f, flat)
+        out.lag = lerp(lag, 1f, flat)
         out.flip = run.flip
         // A close tilts like a card instead of pouring back as a funnel (settings).
         out.tilt = run.tilt * run.dir
-        out.perspective = run.perspective * run.tilt * run.dir * (1f - morph)
+        out.perspective = run.perspective * run.tilt * run.dir * (1f - flat)
         // vivo's radius is the full-size window's: SurfaceFlinger scales it with the window, so at
         // the icon it is the icon's own corner (305 of a 1216 px window is 51 px on a 203 px icon).
         // The shader scales it by the width of each end (the end at the icon is much narrower than
