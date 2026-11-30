@@ -120,6 +120,13 @@ internal object AppLaunchMotion {
     private const val LAG = 0.6f
     /** A closing window's far end leads less, so it shrinks more in proportion. */
     private const val CLOSE_RISE = 0.35f
+    /**
+     * How much of the open's funnel a close keeps: the end at the icon lags (its rows and its edge)
+     * and the far end's rows lead this much of the open's. With all of it (to 465) the rows at a
+     * dock icon were nearly the icon's width by half the close, under a top twice as wide: the
+     * card looked sucked into the icon instead of flying into it.
+     */
+    private const val CLOSE_PULL = 0.5f
     /** Below this growth the shape turns into the icon's rect. */
     private const val NEAR_ICON = 0.12f
     /**
@@ -1886,7 +1893,8 @@ internal object AppLaunchMotion {
         out.icon.set(icon)
         out.fullHalf = full.width() / 2f
         out.q = q
-        out.lead = lead
+        // The far end's rows flare out less in a close ([CLOSE_PULL]); its height keeps [CLOSE_RISE].
+        out.lead = lerp(lead, 1f + (lead - 1f) * CLOSE_PULL, run.dir)
         out.lag = lag
         out.bend = bend
         out.flip = run.flip
@@ -2133,7 +2141,7 @@ internal object AppLaunchMotion {
         val tall = q.pow(1f + (TALL_LAG - 1f) * calm)
         val g = run.intensity
         val lead = 1f + (1f / (1f + LEAD * g) - 1f) * ends
-        val lag = 1f + LAG * g * ends
+        val lag = 1f + LAG * g * ends * lerp(1f, CLOSE_PULL, run.dir)
         // Height: the far end runs ahead, the end at the icon stays behind; both fade out near the
         // icon, where the shape is the icon's rect.
         val env = smooth(tall / NEAR_ICON)
