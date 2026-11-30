@@ -35,8 +35,14 @@ internal object SheetList {
     private const val HEADING = "com.vivo.systemui.statusbar.notification.stack.section.VivoSectionHeaderView"
     /** StatusBarState.SHADE: unlocked. */
     private const val SHADE = 0
-    /** How far down a list that does not fit starts, share of its room under the clock. */
+    /**
+     * Shares of the list's room under the clock: how far down a long list starts; the least room
+     * left above a list that still stands whole above the button; from there to a long one the list
+     * goes down over this much more content (a row being pulled open never makes it jump).
+     */
     private const val REST_SHARE = 0.36f
+    private const val LEAST_SHARE = 0.22f
+    private const val TURN_SHARE = 0.12f
     /** Between the last row and the clear all button, dp; the button's own room where it was not laid out yet. */
     private const val BUTTON_GAP_DP = 12f
     private const val BUTTON_ROOM_DP = 78f
@@ -208,6 +214,13 @@ internal object SheetList {
         }
     }
 
+    /** How far the list is scrolled past its place under the clock, px: the first row is that much above it. */
+    fun lift(): Int {
+        val stack = list?.get()?.takeIf { on } ?: return 0
+        val f = fields ?: return 0
+        return runCatching { max(0, f.scroll.getInt(f.ambient.get(stack)) - spacer) }.getOrDefault(0)
+    }
+
     private fun hideHeading(stack: ViewGroup) {
         for (i in 0 until stack.childCount) {
             val child = stack.getChildAt(i)
@@ -242,7 +255,7 @@ internal object SheetList {
         val area = height - max(f.introPadding.getInt(stack), f.topPadding.getInt(ambient))
         val rows = ceil(f.content.getFloat(stack)).toInt()
         val below = max(baseBottom, below(stack, f.clearAll.get(stack) as? View, height))
-        val above = if (area > 0) max(area - rows - below, (area * REST_SHARE).toInt()) else 0
+        val above = if (area > 0) above(area, area - rows - below) else 0
         val scroll = max(0, rows + above + below - area)
         val padding = max(0, area - rows + if (scroll > 0) scroll else -1)
         if (above == spacer && scroll == range && padding == set) return
@@ -253,6 +266,14 @@ internal object SheetList {
         // Not through this again: the hook does not run within itself.
         f.updateContent.invoke(stack)
         f.redraw.invoke(stack)
+    }
+
+    /** The room above the first row of a list that leaves [free] of its [area] (below zero: longer than that), px. */
+    private fun above(area: Int, free: Int): Int {
+        val least = area * LEAST_SHARE
+        if (free >= least) return free
+        val rest = area * REST_SHARE
+        return (least + (rest - least) * ((least - free) / (area * TURN_SHARE)).coerceAtMost(1f)).toInt()
     }
 
     /** From the last row of a list that fits (or is scrolled to its end) to the list's bottom, px. */

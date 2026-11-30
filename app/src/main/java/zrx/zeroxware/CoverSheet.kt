@@ -98,8 +98,8 @@ internal object CoverSheet {
     private const val HOLDER_STATE = "com.vivo.systemui.statusbar.phone.VivoPanelHolderState"
     private const val NOTIFICATION_PANEL = "com.android.systemui.shade.NotificationPanelViewController"
     private const val SHADE_WINDOW = "com.android.systemui.shade.NotificationShadeWindowView"
-    /** A notification in the list (ExpandableNotificationRow); swipes on these are the list's. */
-    private const val ROW = "NotificationRow"
+    /** The list's cards: notifications (ExpandableNotificationRow) and the player; swipes on these are the list's. */
+    private val CARDS = arrayOf("NotificationRow", "MediaContainer")
     private const val HEADER_ID = "simple_header_container"
     private const val STACK_ID = "notification_stack_scroller"
     /** The status bar clock vivo flies into its header as the panel opens. */
@@ -180,6 +180,8 @@ internal object CoverSheet {
     /** The list's first row (a card, the player) starts here under a clock at 100 %, dp. */
     private const val FIRST_ROW_DP = 166f
     private const val CLOCK_DATE_DP = 26f
+    /** Pushed up this far by the list, the clock has faded out, dp; a tap still finds it above half of that. */
+    private const val CLOCK_GONE_DP = 110f
     /** vivo's titles come back this long after the sheet is gone, ms ([reset]). */
     private const val TITLES_BACK_MS = 400L
     /** A swipe up from this close to the bottom edge closes the sheet even over a notification, dp. */
@@ -233,6 +235,8 @@ internal object CoverSheet {
     private var frost = 0f
     /** The panel carries the sheet's animation matrix. */
     private var panelMoved = false
+    /** How far the list, scrolled, pushes the clock up, px ([SheetList.lift]). */
+    private var lift = 0f
     /** vivo went on to the control center: the sheet fades out with its panel, then is gone. */
     private var leaving = false
     /** The screen beneath was brought back for this way out ([SheetExit]); cleared when the sheet settles open again. */
@@ -267,6 +271,7 @@ internal object CoverSheet {
         if (phase != Phase.IDLE) {
             panel?.get()?.let { hideVivoTitles(it, search = false) }
             SheetList.beforeDraw()
+            liftClock()
         }
         true
     }
@@ -1031,15 +1036,31 @@ internal object CoverSheet {
         }
         clockView?.get()?.takeIf { it.visibility == View.VISIBLE }?.let {
             val top = CLOCK_TOP_DP * it.resources.displayMetrics.density
-            it.translationY = top + offset
+            it.translationY = top + offset - lift
             it.follow(top)
-            it.alpha = fade
+            it.alpha = fade * clockAlpha(it)
         }
         BarClock.fade(fade)
         // The holder blur under the control center follows its share of the screen as vivo switches.
         val share = controlShare()
         if (abs(share - bgShare) > 0.002f) refreshBg()
     }
+
+    /** The clock goes up with the list scrolled past it, as in iOS, and fades on its way under the status bar. */
+    private fun liftClock() {
+        val up = SheetList.lift().toFloat()
+        if (up == lift) return
+        lift = up
+        pane?.get()?.let { it.lift(up, clockAlpha(it)) }
+        val panelView = panel?.get() ?: return
+        clockView?.get()?.takeIf { it.visibility == View.VISIBLE }?.let {
+            it.translationY = CLOCK_TOP_DP * it.resources.displayMetrics.density - (1f - s.coerceIn(0f, 1.02f)) * panelView.height - up
+            it.alpha = fade(panelView) * clockAlpha(it)
+        }
+    }
+
+    private fun clockAlpha(view: View) =
+        if (lift <= 0f) 1f else 1f - (lift / (CLOCK_GONE_DP * view.resources.displayMetrics.density)).coerceAtMost(1f)
 
     private fun collapse() {
         val f = fields ?: return
@@ -1160,6 +1181,7 @@ internal object CoverSheet {
     private fun tapTarget(x: Float, y: Float): Tap? {
         val at = IntArray(2)
         val pad = TAP_PAD_DP * (panel?.get()?.resources?.displayMetrics?.density ?: return null)
+        if (lift > CLOCK_GONE_DP * (pad / TAP_PAD_DP) / 2f) return null
         if (SettingCache.on(ANIME)) {
             val clock = clockView?.get()?.takeIf { it.visibility == View.VISIBLE && it.isAttachedToWindow } ?: return null
             clock.getLocationOnScreen(at)
@@ -1177,7 +1199,7 @@ internal object CoverSheet {
         pane.getLocationOnScreen(at)
         // The pane draws shifted down by its reach above the screen.
         val px = x - at[0]
-        val py = y - at[1] - pane.extra
+        val py = y - at[1] - pane.extra + lift
         fun RectF.near() = !isEmpty && px >= left - pad && px <= right + pad && py >= top - pad && py <= bottom + pad
         return when {
             pane.dateBox.near() -> Tap.DATE
@@ -1243,7 +1265,7 @@ internal object CoverSheet {
         val shownBottom = at[1] + (clip?.bottom ?: list.height)
         for (i in 0 until list.childCount) {
             val row = list.getChildAt(i)
-            if (row.visibility != View.VISIBLE || ROW !in row.javaClass.name) continue
+            if (row.visibility != View.VISIBLE || CARDS.none { it in row.javaClass.name }) continue
             val getter = actualHeight.getOrPut(row.javaClass) { runCatching { row.javaClass.getMethod("getActualHeight") }.getOrNull() }
             val height = getter?.let { runCatching { it.invoke(row) as Int }.getOrNull() } ?: row.height
             row.getLocationOnScreen(at)
@@ -1273,6 +1295,7 @@ internal object CoverSheet {
         Edge.stop()
         BarClock.release()
         SheetList.hide()
+        liftClock()
         panel?.get()?.setAnimationMatrix(null)
         panelMoved = false
         guardTitles(null)
@@ -1597,6 +1620,8 @@ internal object CoverSheet {
         private var dateText = ""
         private var timeText = ""
         private var textMinute = -1L
+        private var lift = 0f
+        private var clockAlpha = 1f
         /** Where the date and the time were drawn last, in the pane's drawing (below its reach above the screen); empty while the anime clock is on. */
         val dateBox = RectF()
         val timeBox = RectF()
@@ -1693,6 +1718,13 @@ internal object CoverSheet {
             textMinute = -1L
         }
 
+        /** The clock [up] px higher than its place, [alpha] of it left. */
+        fun lift(up: Float, alpha: Float) {
+            lift = up
+            clockAlpha = alpha
+            if (!SettingCache.on(ANIME)) invalidate()
+        }
+
         override fun onDraw(canvas: Canvas) {
             // The anime clock is a view of its own over the pane.
             if (SettingCache.on(ANIME)) {
@@ -1700,14 +1732,15 @@ internal object CoverSheet {
                 timeBox.setEmpty()
                 return
             }
-            canvas.translate(0f, extra.toFloat())
+            if (clockAlpha <= 0f) return
+            canvas.translate(0f, extra - lift)
             drawClock(canvas, width.toFloat(), 1f - wall.coerceIn(0f, 1f))
         }
 
         /** Over the clear pane the clock is glassy (see-through), over the wallpaper solid. */
         private fun drawClock(canvas: Canvas, w: Float, clear: Float) {
-            datePaint.alpha = (255 * (1f - 0.2f * clear)).toInt()
-            timePaint.alpha = (255 * (1f - 0.3f * clear)).toInt()
+            datePaint.alpha = (255 * (1f - 0.2f * clear) * clockAlpha).toInt()
+            timePaint.alpha = (255 * (1f - 0.3f * clear) * clockAlpha).toInt()
             // Formatted once a minute: the pane redraws on every step of the wallpaper's fade.
             val minute = System.currentTimeMillis() / 60_000L
             if (minute != textMinute) {
@@ -1721,8 +1754,8 @@ internal object CoverSheet {
             val date = dateText
             val time = timeText
             // Where iOS has them: the date under the camera, the time below it, ending above the
-            // first notification ([FIRST_ROW_DP]). Sized
-            // by [CLOCK_SCALE] from the date's top; a bigger clock moves the list down.
+            // first notification ([FIRST_ROW_DP]). Sized by [CLOCK_SCALE] from the date's top; a
+            // bigger clock moves the list down.
             val scale = clockScale()
             datePaint.textSize = DATE_DP * scale * density
             timePaint.textSize = TIME_DP * scale * density
