@@ -94,7 +94,7 @@ internal object AppLaunchMotion {
     val PERSPECTIVES = 0..100
     /**
      * How much of its tilt a close keeps down to the icon, percent: 0 straightens it out early (its
-     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; its rows from 0.72, [CLOSE_BEND_HELD]),
+     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; its rows from the start, [CLOSE_BEND_HELD]),
      * 100 keeps it until the last frames turn it into the icon.
      */
     const val SETTING_HOLD = "zeroxware_app_genie_hold"
@@ -123,13 +123,13 @@ internal object AppLaunchMotion {
     /** Below this growth the shape turns into the icon's rect. */
     private const val NEAR_ICON = 0.12f
     /**
-     * A card tilting into the icon straightens evenly over the second half of its close: its rows
-     * unbend from this width growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per
-     * unit not held (0.3 at the default 70 %), down to the landing, as the growth to the power
-     * [CLOSE_BEND_POWER] (about the time left on vivo's width spring).
+     * A card tilting into the icon straightens evenly as it flies in: its rows unbend from this width
+     * growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per unit not held (0.4 at the
+     * default 70 %), down to the landing, as the growth to the power [CLOSE_BEND_POWER] (about the
+     * time left on vivo's width spring).
      */
-    private const val CLOSE_BEND_HELD = 0.12f
-    private const val CLOSE_BEND_SPAN = 0.6f
+    private const val CLOSE_BEND_HELD = 0.13f
+    private const val CLOSE_BEND_SPAN = 0.9f
     private const val CLOSE_BEND_POWER = 0.6f
     /**
      * The genie's height grows as its width to this power: wide before tall on the way out, short
@@ -171,8 +171,6 @@ internal object AppLaunchMotion {
     private const val OPEN_MIX_END = 0.02f
     private const val CLOSE_MIX_START = 0.2f
     private const val CLOSE_MIX_END = 0.04f
-    /** A close's outline closes in on the icon's proportions from this width growth on, to the landing. */
-    private const val CLOSE_SHAPE_START = 0.24f
     /**
      * A close after the gesture lets go of vivo's centre ([Run.follow]) once that is this close to the
      * icon's (share of the screen's height, ~240 px on the X300).
@@ -1819,11 +1817,11 @@ internal object AppLaunchMotion {
         val tall = span.tall
         val lead = span.lead
         val lag = span.lag
-        val far = span.far
         val near = span.near
-        var top = span.top
-        var bottom = span.bottom
         val width = lerp(icon.width(), full.width(), q)
+        val (top, bottom) = natural(run, q, span)
+        // How far the slowest edge still has to come in: a close's box shrinks with the width.
+        val far = lerp(span.far, q, run.dir)
         val cx = lerp(icon.centerX(), full.centerX(), q)
         val cy = lerp(icon.centerY(), full.centerY(), tall)
         val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
@@ -1864,22 +1862,6 @@ internal object AppLaunchMotion {
             val keep = lerp(1f, u * (2f - u), run.dir)
             placeX *= keep
             placeY *= keep
-        }
-        // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
-        // comes in, the outline's height closes in on the icon's proportions, reaching them as it
-        // lands, so the icon shows hardly stretched. The end at the icon keeps its own way (the
-        // springs bring it onto the icon's edge and never past it) and only the far end comes in:
-        // closed in about the middle (457–460), the end at the icon went past the icon's edge and
-        // came back, ~50 px for the dock, and the icon dropped into place as it straightened. The
-        // place after the gesture is the outline's before this, as it was before the icon lay on it.
-        // The tilt is left alone: it straightens with the springs, as the rows' widths come down to
-        // the icon's. Flattened on its own (458–459), the card straightened too early, then too sharply.
-        val morph = (1f - smooth(q / CLOSE_SHAPE_START)) * run.dir
-        if (morph > 0f) {
-            val boxH = width * icon.height() / max(1f, icon.width())
-            val boxTop = lerp(bottom - boxH, top, run.flip)
-            top = lerp(top, boxTop, morph)
-            bottom = lerp(bottom, boxTop + boxH, morph)
         }
         out.rect.set(cx - width / 2f, top, cx + width / 2f, bottom)
         out.centerX = full.centerX()
@@ -2069,10 +2051,10 @@ internal object AppLaunchMotion {
         val centreX = shown.rect.centerX() + shown.shiftX
         val centreY = shown.rect.centerY() + shown.shiftY
         val q = grown(run, run.w.value)
-        val span = span(run, q)
+        val (top, bottom) = natural(run, q, span(run, q))
         val width = lerp(icon.width(), full.width(), q)
         run.cardScaleX = shown.rect.width() / max(1f, width)
-        run.cardScaleY = shown.rect.height() / max(1f, span.bottom - span.top)
+        run.cardScaleY = shown.rect.height() / max(1f, bottom - top)
         run.cardScaled = true
         run.carry = null
         run.carryQ0 = -1f
@@ -2120,6 +2102,24 @@ internal object AppLaunchMotion {
     private fun grown(run: Run, value: Float): Float {
         val early = LAND_EARLY * run.dir
         return ((value - early) / (1f - early)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * The genie's top and bottom for a width growth [q], before it is placed after the gesture. An
+     * open grows out of the icon by [span]. A close flies into the icon as a card: a box about a
+     * centre that comes in with the width, its proportions going from the window's to the icon's
+     * evenly ([GenieLayer.Frame.iconFit] lays the icon on it). Its edges reach the icon's together,
+     * at the landing. With [span]'s ends (460–465) the end at the icon was on it by half the close,
+     * a dock icon's at ~190 ms of ~420: the card then lay on the dock and squashed down into it.
+     */
+    private fun natural(run: Run, q: Float, span: Span): Pair<Float, Float> {
+        val icon = run.icon
+        val full = run.full
+        val iconAspect = icon.height() / max(1f, icon.width())
+        val fullAspect = full.height() / max(1f, full.width())
+        val half = lerp(icon.width(), full.width(), q) * lerp(iconAspect, fullAspect, q) / 2f
+        val middle = lerp(icon.centerY(), full.centerY(), q)
+        return lerp(span.top, middle - half, run.dir) to lerp(span.bottom, middle + half, run.dir)
     }
 
     private fun span(run: Run, q: Float): Span {
