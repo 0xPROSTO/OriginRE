@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -133,6 +134,12 @@ internal object CoverSheet {
 
     /** A finger starting below this (a swipe passed on from the launcher) counts as starting here. */
     private const val TOP_ZONE_DP = 48f
+    /**
+     * vivo's panel comes only past the touch slop, the finger already over the status bar's middle:
+     * the pane's edge starts at the top of the screen all the same and catches up with the finger
+     * over this many times that way ([edge]).
+     */
+    private const val CATCH_UP = 3f
     /** Rounding of the sheet's bottom corners, close to the display's. */
     private const val CORNER_DP = 44f
     /** The glass pane reaches this share of the screen above it: its top edge and corners never come into view. */
@@ -200,6 +207,10 @@ internal object CoverSheet {
     /** vivo's blur progress, the last value it applied. */
     private var vivoProgress = 0f
     private var anchor = 0f
+    /** How far the finger was from [anchor] as the pull began, px; 0: the pane's edge is at the finger ([edge]). */
+    private var pullFrom = 0f
+    /** This pull has opened vivo's panel: it is kept open until the finger leaves ([install]). */
+    private var pulledOpen = false
     private var lastFrame = 0L
     private val samples = ArrayDeque<Pair<Long, Float>>()
     /** The finger of a swipe the sheet took from vivo, raw y; NaN when there is none. */
@@ -299,6 +310,10 @@ internal object CoverSheet {
         })
         HookBridge.hookMethod(vivoController.diagnosticMethod("updateDragHeight", Float::class.javaPrimitiveType), object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
+                if (phase == Phase.OPEN_DRAG) {
+                    holdPull(param)
+                    return
+                }
                 if (phase != Phase.OPEN && phase != Phase.CLOSE_DRAG && !(phase == Phase.SETTLE && target == 1f)) return
                 val f = fields ?: return
                 val owner = param.thisObject
@@ -478,6 +493,31 @@ internal object CoverSheet {
             .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "holder blur", it) }
     }
 
+    /**
+     * A pull that goes back up with the finger still down: vivo would take its panel away (the rows
+     * at once, the panel and the pane with it) as the finger is back near where it started. Once
+     * the pull has opened it the panel stays open, the sheet goes up under the finger to nothing,
+     * and what becomes of it is decided as the finger leaves.
+     */
+    private fun holdPull(param: MethodHookParam) {
+        val f = fields ?: return
+        val wanted = param.args[0] as? Float ?: return
+        val most = f.maxDrag.getFloat(param.thisObject)
+        if (wanted >= most - 0.5f) pulledOpen = true
+        else if (pulledOpen && f.rawDown.getFloat(param.thisObject) > 0f) param.args[0] = most
+    }
+
+    /**
+     * Where the pane's bottom edge is for a finger [y] px from [anchor]: at the top of the screen as
+     * the pull begins ([pullFrom]), at the finger a while further down. It goes by the finger's
+     * place alone, so on the way back up the edge is gone as smoothly as it came.
+     */
+    private fun edge(y: Float): Float {
+        if (pullFrom <= 0f) return y
+        val done = ((y - pullFrom) / (pullFrom * CATCH_UP)).coerceIn(0f, 1f)
+        return (y - pullFrom * (1f - smooth(done))).coerceAtLeast(0f)
+    }
+
     /** The panel starts to open over an unlocked phone. */
     private fun begin() {
         val f = fields ?: return
@@ -503,6 +543,8 @@ internal object CoverSheet {
             phase = Phase.OPEN_DRAG
             val down = f.rawDown.getFloat(controller)
             anchor = down - min(down, TOP_ZONE_DP * panelView.resources.displayMetrics.density)
+            pullFrom = max(0f, finger() - anchor)
+            pulledOpen = false
             stillList(f)
         } else {
             settle(1f)
@@ -515,7 +557,7 @@ internal object CoverSheet {
         // In place before this frame draws: the panel and the sheet never show at full size first.
         val height = panelView.height.toFloat()
         if (height > 0f) {
-            if (phase == Phase.OPEN_DRAG) s = ((finger() - anchor) / height).coerceIn(0f, 1f)
+            if (phase == Phase.OPEN_DRAG) s = (edge(finger() - anchor) / height).coerceIn(0f, 1f)
             apply(panelView, height)
         }
         schedule()
@@ -864,7 +906,7 @@ internal object CoverSheet {
         when (phase) {
             Phase.OPEN_DRAG -> {
                 if (down) {
-                    s = ((finger() - anchor) / height).coerceIn(0f, 1f)
+                    s = (edge(finger() - anchor) / height).coerceIn(0f, 1f)
                 } else {
                     val v = fingerSpeed()
                     velocity = v / height
@@ -1072,6 +1114,8 @@ internal object CoverSheet {
                     swallow = true
                     phase = Phase.OPEN_DRAG
                     anchor = own - s * height
+                    pullFrom = 0f
+                    pulledOpen = true
                     velocity = 0f
                     samples.clear()
                     swipeFrom = null
