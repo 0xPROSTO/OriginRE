@@ -94,7 +94,7 @@ internal object AppLaunchMotion {
     val PERSPECTIVES = 0..100
     /**
      * How much of its tilt a close keeps down to the icon, percent: 0 straightens it out early (its
-     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; its rows from 0.72, [CLOSE_BEND_HELD]),
+     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; its rows from 0.48, [CLOSE_BEND_HELD]),
      * 100 keeps it until the last frames turn it into the icon.
      */
     const val SETTING_HOLD = "zeroxware_app_genie_hold"
@@ -121,22 +121,24 @@ internal object AppLaunchMotion {
     /** A closing window's far end leads less, so it shrinks more in proportion. */
     private const val CLOSE_RISE = 0.35f
     /**
-     * How much of the open's funnel a close keeps: the end at the icon lags (its rows and its edge)
-     * and the far end's rows lead this much of the open's. With all of it (to 465) the rows at a
-     * dock icon were nearly the icon's width by half the close, under a top twice as wide: the
-     * card looked sucked into the icon instead of flying into it.
+     * How much of the open's lag the end at the icon keeps in a close (its rows and its edge). With
+     * all of it (to 465) the rows at a dock icon were nearly the icon's width by half the close,
+     * under a top twice as wide: the card looked sucked into the icon instead of flying into it; half
+     * of it (467) still pulled. The far end's rows lead as the open's: the card's top stays wide, so
+     * it still tilts (467 took half of that too, and the tilt showed less).
      */
-    private const val CLOSE_PULL = 0.5f
+    private const val CLOSE_PULL = 0.3f
     /** Below this growth the shape turns into the icon's rect. */
     private const val NEAR_ICON = 0.12f
     /**
-     * A card tilting into the icon straightens evenly over the second half of its close: its rows
-     * unbend from this width growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per
-     * unit not held (0.3 at the default 70 %), down to the landing, as the growth to the power
-     * [CLOSE_BEND_POWER] (about the time left on vivo's width spring).
+     * A card tilting into the icon straightens evenly at the end of its close: its rows unbend from
+     * this width growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per unit not held
+     * (0.2 at the default 70 %), down to the landing, as the growth to the power [CLOSE_BEND_POWER]
+     * (about the time left on vivo's width spring). From 0.3 (465–467) the tilt was mostly gone by
+     * the time the icon came in.
      */
-    private const val CLOSE_BEND_HELD = 0.12f
-    private const val CLOSE_BEND_SPAN = 0.6f
+    private const val CLOSE_BEND_HELD = 0.08f
+    private const val CLOSE_BEND_SPAN = 0.4f
     private const val CLOSE_BEND_POWER = 0.6f
     /**
      * The genie's height grows as its width to this power: wide before tall on the way out, short
@@ -176,10 +178,14 @@ internal object AppLaunchMotion {
     /** Width growth over which the genie turns from icon to app: early in an open, late in a close. */
     private const val OPEN_MIX_START = 0.12f
     private const val OPEN_MIX_END = 0.02f
-    private const val CLOSE_MIX_START = 0.2f
-    private const val CLOSE_MIX_END = 0.04f
-    /** A close's outline closes in on the icon's proportions from this width growth on, to the landing. */
-    private const val CLOSE_SHAPE_START = 0.24f
+    private const val CLOSE_MIX_START = 0.14f
+    private const val CLOSE_MIX_END = 0.03f
+    /**
+     * A close's outline closes in on the icon's proportions from this width growth on, to the
+     * landing. From 0.24 with the icon from 0.2 (458–467) it turned into the icon ~40–60 ms before
+     * 2.4.0's did, a third of the close: by half the way down to the dock it was a short, square card.
+     */
+    private const val CLOSE_SHAPE_START = 0.15f
     /**
      * A close after the gesture lets go of vivo's centre ([Run.follow]) once that is this close to the
      * icon's (share of the screen's height, ~240 px on the X300).
@@ -1893,8 +1899,7 @@ internal object AppLaunchMotion {
         out.icon.set(icon)
         out.fullHalf = full.width() / 2f
         out.q = q
-        // The far end's rows flare out less in a close ([CLOSE_PULL]); its height keeps [CLOSE_RISE].
-        out.lead = lerp(lead, 1f + (lead - 1f) * CLOSE_PULL, run.dir)
+        out.lead = lead
         out.lag = lag
         out.bend = bend
         out.flip = run.flip
