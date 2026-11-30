@@ -94,8 +94,8 @@ internal object AppLaunchMotion {
     val PERSPECTIVES = 0..100
     /**
      * How much of its tilt a close keeps down to the icon, percent: 0 straightens it out early (its
-     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; its rows from 0.48, [CLOSE_BEND_HELD]),
-     * 100 keeps it until the last frames turn it into the icon.
+     * powers from 0.4 of the width's growth on, [CLOSE_CALM]; in v2 its rows from 0.48,
+     * [CLOSE_BEND_HELD]), 100 keeps it until the last frames turn it into the icon.
      */
     const val SETTING_HOLD = "zeroxware_app_genie_hold"
     const val HOLD_DEFAULT = 70
@@ -107,6 +107,15 @@ internal object AppLaunchMotion {
     const val SETTING_THROW = "zeroxware_app_genie_throw"
     const val THROW_DEFAULT = 100
     val THROWS = 0..200
+    /**
+     * Which close: [STYLE_V1] is 2.4.0's (build 456): the card keeps its tilt to the last frames and
+     * the icon comes in at its own proportions in the card's middle as the card fades around it;
+     * [STYLE_V2] flies into the icon more softly and turns into it in its own outline. Opens are the same.
+     */
+    const val SETTING_STYLE = "zeroxware_app_genie_style"
+    const val STYLE_V1 = 1
+    const val STYLE_V2 = 2
+    const val STYLE_DEFAULT = STYLE_V2
 
     private const val TAG = "AppLaunchMotion"
     /** `Transition.a` of an icon transition (vivo's `WIN_TOF_ICON`). */
@@ -121,8 +130,8 @@ internal object AppLaunchMotion {
     /** A closing window's far end leads less, so it shrinks more in proportion. */
     private const val CLOSE_RISE = 0.35f
     /**
-     * How much of the open's lag the end at the icon keeps in a close (its rows and its edge). With
-     * all of it (to 465) the rows at a dock icon were nearly the icon's width by half the close,
+     * How much of the open's lag the end at the icon keeps in a v2 close (its rows and its edge). With
+     * all of it (v1, to 465) the rows at a dock icon were nearly the icon's width by half the close,
      * under a top twice as wide: the card looked sucked into the icon instead of flying into it; half
      * of it (467) still pulled. The far end's rows lead as the open's: the card's top stays wide, so
      * it still tilts (467 took half of that too, and the tilt showed less).
@@ -131,11 +140,11 @@ internal object AppLaunchMotion {
     /** Below this growth the shape turns into the icon's rect. */
     private const val NEAR_ICON = 0.12f
     /**
-     * A card tilting into the icon straightens evenly at the end of its close: its rows unbend from
-     * this width growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per unit not held
-     * (0.2 at the default 70 %), down to the landing, as the growth to the power [CLOSE_BEND_POWER]
-     * (about the time left on vivo's width spring). From 0.3 (465–467) the tilt was mostly gone by
-     * the time the icon came in.
+     * A v2 card tilting into the icon straightens evenly at the end of its close: its rows unbend
+     * from this width growth at a 100 % hold ([SETTING_HOLD]), [CLOSE_BEND_SPAN] earlier per unit not
+     * held (0.2 at the default 70 %), down to the landing, as the growth to the power
+     * [CLOSE_BEND_POWER] (about the time left on vivo's width spring). From 0.3 (465–467) the tilt
+     * was mostly gone by the time the icon came in.
      */
     private const val CLOSE_BEND_HELD = 0.08f
     private const val CLOSE_BEND_SPAN = 0.4f
@@ -180,15 +189,18 @@ internal object AppLaunchMotion {
     private const val OPEN_MIX_END = 0.02f
     private const val CLOSE_MIX_START = 0.14f
     private const val CLOSE_MIX_END = 0.03f
+    /** v1's: the icon comes in at its own proportions in the card's middle ([GenieLayer.Frame.iconFit] 0). */
+    private const val CLASSIC_MIX_START = 0.18f
+    private const val CLASSIC_MIX_END = 0.05f
     /**
-     * A close's outline closes in on the icon's proportions from this width growth on, to the
+     * A v2 close's outline closes in on the icon's proportions from this width growth on, to the
      * landing. From 0.24 with the icon from 0.2 (458–467) it turned into the icon ~40–60 ms before
-     * 2.4.0's did, a third of the close: by half the way down to the dock it was a short, square card.
+     * v1 did, a third of the close: by half the way down to the dock it was a short, square card.
      */
     private const val CLOSE_SHAPE_START = 0.15f
     /**
-     * A close after the gesture lets go of vivo's centre ([Run.follow]) once that is this close to the
-     * icon's (share of the screen's height, ~240 px on the X300).
+     * A v2 close after the gesture lets go of vivo's centre ([Run.follow]) once that is this close to
+     * the icon's (share of the screen's height, ~240 px on the X300).
      */
     private const val FOLLOW_LET_GO = 0.09f
     /**
@@ -479,6 +491,8 @@ internal object AppLaunchMotion {
         val tilt: Float,
         val perspective: Float,
         val hold: Float,
+        /** A close as in v1, 2.4.0's ([SETTING_STYLE]). */
+        val classic: Boolean,
         val flip: Float,
         val cx: Channel,
         val cy: Channel,
@@ -1371,6 +1385,7 @@ internal object AppLaunchMotion {
             tilt = SettingCache.int(SETTING_TILT, TILT_DEFAULT).coerceIn(TILTS) / 100f,
             perspective = SettingCache.int(SETTING_PERSPECTIVE, PERSPECTIVE_DEFAULT).coerceIn(PERSPECTIVES) / 100f,
             hold = SettingCache.int(SETTING_HOLD, HOLD_DEFAULT).coerceIn(HOLDS) / 100f,
+            classic = SettingCache.int(SETTING_STYLE, STYLE_DEFAULT) == STYLE_V1,
             flip = smooth((FLIP_HI - iconY) / (FLIP_HI - FLIP_LO)),
             cx = cx,
             cy = cy,
@@ -1839,15 +1854,16 @@ internal object AppLaunchMotion {
         val width = lerp(icon.width(), full.width(), q)
         val cx = lerp(icon.centerX(), full.centerX(), q)
         val cy = lerp(icon.centerY(), full.centerY(), tall)
-        val mixStart = lerp(OPEN_MIX_START, CLOSE_MIX_START, run.dir)
-        val mixEnd = lerp(OPEN_MIX_END, CLOSE_MIX_END, run.dir)
+        val classic = run.classic
+        val mixStart = lerp(OPEN_MIX_START, if (classic) CLASSIC_MIX_START else CLOSE_MIX_START, run.dir)
+        val mixEnd = lerp(OPEN_MIX_END, if (classic) CLASSIC_MIX_END else CLOSE_MIX_END, run.dir)
         val iconMix = 1f - smooth((q - mixEnd) / (mixStart - mixEnd))
-        // The rows' bend ([GenieLayer.Frame.bend]): an open's and a funnel's goes below [NEAR_ICON];
-        // a card's from much earlier, evenly, to the landing. Held to ~0.12 of growth (460–464), its
-        // tilt came off in the last ~60 ms, all of it as the icon came in.
+        // The rows' bend ([GenieLayer.Frame.bend]): an open's, a funnel's and a v1 card's goes below
+        // [NEAR_ICON]; a v2 card's from earlier, evenly, to the landing. Held to ~0.12 of growth
+        // (460–464), its tilt came off in the last ~60 ms, all of it as the icon came in.
         val bendNear = smooth(q / NEAR_ICON)
         val bendEven = min(1f, (q / (CLOSE_BEND_HELD + (1f - run.hold) * CLOSE_BEND_SPAN)).pow(CLOSE_BEND_POWER))
-        val bend = lerp(bendNear, lerp(bendNear, bendEven, run.tilt), run.dir)
+        val bend = if (classic) bendNear else lerp(bendNear, lerp(bendNear, bendEven, run.tilt), run.dir)
         // After the gesture the shape goes where SurfaceFlinger's window centre is, on the screen.
         var placeX = 0f
         var placeY = 0f
@@ -1872,11 +1888,14 @@ internal object AppLaunchMotion {
             // spring's value is many times the way left (10 for 25 px). u(2 − u) lets go the gentlest
             // way: the genie is never more than 4/3 as fast as the centre. A smoothstep made it 1.7 times
             // as fast on a hard throw, a push at the end (as letting go by the width did in 437).
-            val toIcon = hypot((full.centerX() - icon.centerX()) * run.cx.value, (full.centerY() - icon.centerY()) * run.cy.value)
-            val u = min(1f, toIcon / (screen.height() * FOLLOW_LET_GO))
-            val keep = lerp(1f, u * (2f - u), run.dir)
-            placeX *= keep
-            placeY *= keep
+            // v1 stays with the centre all the way.
+            if (!classic) {
+                val toIcon = hypot((full.centerX() - icon.centerX()) * run.cx.value, (full.centerY() - icon.centerY()) * run.cy.value)
+                val u = min(1f, toIcon / (screen.height() * FOLLOW_LET_GO))
+                val keep = lerp(1f, u * (2f - u), run.dir)
+                placeX *= keep
+                placeY *= keep
+            }
         }
         // A close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
         // comes in, the outline's height closes in on the icon's proportions, reaching them as it
@@ -1887,7 +1906,8 @@ internal object AppLaunchMotion {
         // place after the gesture is the outline's before this, as it was before the icon lay on it.
         // The tilt is left alone: it straightens with the springs, as the rows' widths come down to
         // the icon's. Flattened on its own (458–459), the card straightened too early, then too sharply.
-        val morph = (1f - smooth(q / CLOSE_SHAPE_START)) * run.dir
+        // v1 keeps its outline and draws the icon in a box of its own proportions instead.
+        val morph = if (classic) 0f else (1f - smooth(q / CLOSE_SHAPE_START)) * run.dir
         if (morph > 0f) {
             val boxH = width * icon.height() / max(1f, icon.width())
             val boxTop = lerp(bottom - boxH, top, run.flip)
@@ -1917,7 +1937,7 @@ internal object AppLaunchMotion {
         out.shiftX = run.shiftX + placeX
         out.shiftY = run.shiftY + placeY
         out.iconMix = iconMix
-        out.iconFit = run.dir
+        out.iconFit = if (classic) 0f else run.dir
         val boxHalfW = width / 2f
         val boxHalfH = boxHalfW * icon.height() / max(1f, icon.width())
         out.iconBox.set(cx - boxHalfW, cy - boxHalfH, cx + boxHalfW, cy + boxHalfH)
@@ -2146,7 +2166,7 @@ internal object AppLaunchMotion {
         val tall = q.pow(1f + (TALL_LAG - 1f) * calm)
         val g = run.intensity
         val lead = 1f + (1f / (1f + LEAD * g) - 1f) * ends
-        val lag = 1f + LAG * g * ends * lerp(1f, CLOSE_PULL, run.dir)
+        val lag = 1f + LAG * g * ends * lerp(1f, if (run.classic) 1f else CLOSE_PULL, run.dir)
         // Height: the far end runs ahead, the end at the icon stays behind; both fade out near the
         // icon, where the shape is the icon's rect.
         val env = smooth(tall / NEAR_ICON)
@@ -2271,7 +2291,7 @@ internal object AppLaunchMotion {
         HookDiagnostics.event(TAG, "TRACE", "#${run.handle} ${if (run.open) "open" else "close"} $why: " +
             "${run.frames} frames in ${(System.nanoTime() - run.started) / 1_000_000L} ms, hand-over at ${run.handOverMs} ms, " +
             "landed at ${run.landedAtMs} ms, sf end ${if (run.sfEnded) (run.sfEndedAt - run.started) / 1_000_000L else -1} ms, " +
-            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}, ${run.motion}" +
+            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}, ${if (run.classic) "v1" else "v2"}, ${run.motion}" +
             (run.trace?.let { "\n$it" } ?: ""), once = false)
     }
 

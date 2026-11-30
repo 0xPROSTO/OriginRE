@@ -236,6 +236,12 @@ object FeatureCatalog {
                     ChoiceOption(AppLaunchMotion.SETTING_SCOPE, Txt("Для каких значков", "Which icons"), null, "0", listOf(
                         Choice("0", Txt("Док", "Dock")), Choice("1", Txt("Все", "All"))
                     ), visible = { it.on(AppLaunchMotion.SETTING) }),
+                    ChoiceOption(AppLaunchMotion.SETTING_STYLE, Txt("Анимация закрытия", "Close animation"),
+                        Txt("v1 — как в 2.4.0: карточка держит наклон до самого значка, значок проявляется в её середине. v2 — карточка мягче летит в значок и ложится в него своим контуром",
+                            "v1 is 2.4.0's: the card keeps its tilt down to the icon, which comes in at the card's middle. v2 flies into the icon more softly and turns into it in its own outline"),
+                        AppLaunchMotion.STYLE_DEFAULT.toString(), listOf(
+                            Choice(AppLaunchMotion.STYLE_V1.toString(), Txt("v1", "v1")), Choice(AppLaunchMotion.STYLE_V2.toString(), Txt("v2", "v2"))
+                        ), visible = { it.on(AppLaunchMotion.SETTING) }),
                     SliderOption(AppLaunchMotion.SETTING_STRENGTH, Txt("Сила изгиба", "Funnel depth"), AppLaunchMotion.STRENGTH_DEFAULT, AppLaunchMotion.STRENGTHS, "%",
                         visible = { it.on(AppLaunchMotion.SETTING) },
                         summary = Txt("Насколько дальний край окна обгоняет ближний к значку", "How far the window's far edge runs ahead of the edge near the icon"),
