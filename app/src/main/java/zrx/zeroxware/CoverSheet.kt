@@ -102,11 +102,8 @@ internal object CoverSheet {
     private const val ROW = "NotificationRow"
     private const val HEADER_ID = "simple_header_container"
     private const val STACK_ID = "notification_stack_scroller"
-    /** The "Notification center" heading of the list (VivoSectionHeaderView). */
-    private const val SECTION_HEADER = "SectionHeaderView"
     /** The status bar clock vivo flies into its header as the panel opens. */
     private const val FLYING_CLOCK_ID = "fake_bar_clock"
-    private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
     private const val DEPENDENCY = "com.android.systemui.Dependency"
     private const val ACTIVITY_STARTER = "com.android.systemui.plugins.ActivityStarter"
     /** Holds the status bar's clock (`mClock`), the one vivo hides while its copy flies. */
@@ -180,6 +177,8 @@ internal object CoverSheet {
     /** The anime clock: its top, and where the list starts below it, dp; room kept for its date. */
     private const val CLOCK_TOP_DP = 42f
     private const val LIST_TOP_DP = 160f
+    /** The list's first row (a card, the player) starts here under a clock at 100 %, dp. */
+    private const val FIRST_ROW_DP = 166f
     private const val CLOCK_DATE_DP = 26f
     /** vivo's titles come back this long after the sheet is gone, ms ([reset]). */
     private const val TITLES_BACK_MS = 400L
@@ -226,11 +225,6 @@ internal object CoverSheet {
 
     private enum class Tap { CLOCK, DATE }
 
-    /** vivo's top padding of the list as it set it last over an unlocked phone, and what the sheet adds for a bigger clock, px. */
-    private var basePadding = Float.NaN
-    private var listShift = 0
-    private var padding: Method? = null
-
     /** The wallpaper's presence, 0..1 (linear in time; drawn eased, see [WALL_IN_SHARE]). */
     private var wall = 0f
     /** Going up with the wallpaper fully in: it stays where it is and [frost] brings the glass over it. */
@@ -270,7 +264,10 @@ internal object CoverSheet {
      * the sheet is on.
      */
     private val titlesGuard = android.view.ViewTreeObserver.OnPreDrawListener {
-        if (phase != Phase.IDLE) panel?.get()?.let { hideVivoTitles(it, search = false) }
+        if (phase != Phase.IDLE) {
+            panel?.get()?.let { hideVivoTitles(it, search = false) }
+            SheetList.beforeDraw()
+        }
         true
     }
     private var guarded: WeakReference<View>? = null
@@ -389,21 +386,7 @@ internal object CoverSheet {
                 }
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "shade window touches", it) }
-        // A bigger clock moves the list down: vivo's top padding of the list gets the difference while the sheet is on.
-        runCatching {
-            val list = HookDiagnostics.findClass(STACK, false, loader)
-            val update = list.diagnosticMethod("updateTopPadding", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-            padding = update
-            HookBridge.hookMethod(update, object : DiagnosticHook() {
-                override fun beforeSafe(param: MethodHookParam) {
-                    val wanted = param.args[0] as? Float ?: return
-                    if (stack?.get()?.let { it !== param.thisObject } == true) return
-                    // Over the lock screen vivo puts its own padding in place of this value.
-                    if (barState() == SHADE) basePadding = wanted
-                    if (listShift > 0) param.args[0] = wanted + listShift
-                }
-            })
-        }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "list top padding", it) }
+        SheetList.install(loader, ::barState)
         this.loader = loader
         // A frame of a live wallpaper may come once the sheet is down already.
         SheetWallpaper.onChanged = { wallView?.get()?.postInvalidate() }
@@ -551,7 +534,8 @@ internal object CoverSheet {
         }
         Cards.onSheet(true)
         ClearAll.onSheet(true)
-        shiftList(clockGrowth(panelView.resources.displayMetrics.density))
+        val density = panelView.resources.displayMetrics.density
+        stack?.get()?.let { SheetList.show(it, (FIRST_ROW_DP * density).toInt() + clockGrowth(density)) }
         BarClock.show(panelView)
         Edge.start(panelView)
         // In place before this frame draws: the panel and the sheet never show at full size first.
@@ -726,30 +710,17 @@ internal object CoverSheet {
         return ((scale - 1f) * span * density).toInt()
     }
 
-    /**
-     * Moves vivo's list down by [shift] px (0: back where vivo has it) through its top padding,
-     * which vivo sets again as the panel expands: from then on its own values get the shift too.
-     */
-    private fun shiftList(shift: Int) {
-        if (shift == listShift) return
-        listShift = shift
-        val list = stack?.get() ?: return
-        if (basePadding.isNaN()) return
-        runCatching { padding?.invoke(list, basePadding, false) }
-            .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "list top padding", it) }
-    }
-
     private fun keepColorsAll(view: View) {
         keepColors(view)
         if (view is ViewGroup) for (i in 0 until view.childCount) keepColorsAll(view.getChildAt(i))
     }
 
     /**
-     * vivo's small clock and date at the top of the panel, the status bar clock it flies there as
-     * the panel opens and the "Notification center" heading above the list make way for the
-     * sheet's own clock. vivo animates their alpha, transition
-     * alpha, translation and (the heading) clip bounds itself, so they are hidden by an animation
-     * matrix that scales them to nothing; it touches nothing vivo writes and is lifted in [reset].
+     * vivo's small clock and date at the top of the panel and the status bar clock it flies there
+     * as the panel opens make way for the sheet's own clock. vivo animates their alpha, transition
+     * alpha and translation itself, so they are hidden by an animation matrix that scales them to
+     * nothing; it touches nothing vivo writes and is lifted in [reset]. The "Notification center"
+     * heading above the list is taken out of it ([SheetList]).
      */
     private fun hideVivoTitles(panelView: View, search: Boolean) {
         if (search) {
@@ -763,27 +734,17 @@ internal object CoverSheet {
                 (0 until root.childCount).map(root::getChildAt).firstOrNull { idName(it) == FLYING_CLOCK_ID }
             }?.let(::WeakReference)
         }
-        // The heading shows up (and moves) while the panel expands: looked for on every frame.
-        val heading = stack?.get()?.let { list ->
-            var top: View? = null
-            for (i in 0 until list.childCount) {
-                val child = list.getChildAt(i)
-                if (child.visibility != View.VISIBLE || SECTION_HEADER !in child.javaClass.name) continue
-                if (top == null || child.translationY < top.translationY) top = child
-            }
-            top
-        }
         val header = vivoHeader?.get()
         val clock = flyingClock?.get()
         val iterator = hidden.iterator()
         while (iterator.hasNext()) {
             val view = iterator.next().get()
-            if (view == null || (view !== header && view !== heading && view !== clock)) {
+            if (view == null || (view !== header && view !== clock)) {
                 view?.setAnimationMatrix(null)
                 iterator.remove()
             }
         }
-        for (view in arrayOf(header, heading, clock)) {
+        for (view in arrayOf(header, clock)) {
             if (view == null || hidden.any { it.get() === view }) continue
             view.setAnimationMatrix(NOTHING)
             hidden += WeakReference(view)
@@ -1311,7 +1272,7 @@ internal object CoverSheet {
         exitPlayed = false
         Edge.stop()
         BarClock.release()
-        shiftList(0)
+        SheetList.hide()
         panel?.get()?.setAnimationMatrix(null)
         panelMoved = false
         guardTitles(null)
@@ -1323,13 +1284,14 @@ internal object CoverSheet {
         // still pending when a quick one opened and closed, is left to this one.
         val titles = hidden.toList()
         hidden.clear()
-        if (titles.isNotEmpty()) {
-            val turn = ++titlesTurn
-            val back = Runnable {
-                if (phase == Phase.IDLE && turn == titlesTurn) for (ref in titles) ref.get()?.setAnimationMatrix(null)
+        val turn = ++titlesTurn
+        val back = Runnable {
+            if (phase == Phase.IDLE && turn == titlesTurn) {
+                for (ref in titles) ref.get()?.setAnimationMatrix(null)
+                SheetList.showHeading()
             }
-            if (panel?.get()?.postDelayed(back, TITLES_BACK_MS) != true) back.run()
         }
+        if (panel?.get()?.postDelayed(back, TITLES_BACK_MS) != true) back.run()
         Cards.onSheet(false)
         ClearAll.onSheet(false)
         // Gone with the control center on screen: its blur as vivo set it, no longer scaled.
@@ -1759,7 +1721,7 @@ internal object CoverSheet {
             val date = dateText
             val time = timeText
             // Where iOS has them: the date under the camera, the time below it, ending above the
-            // first notification (vivo's list starts ~166 dp down once its title is hidden). Sized
+            // first notification ([FIRST_ROW_DP]). Sized
             // by [CLOCK_SCALE] from the date's top; a bigger clock moves the list down.
             val scale = clockScale()
             datePaint.textSize = DATE_DP * scale * density
