@@ -28,6 +28,7 @@ object HookRouter {
                 guarded("ShakeControlCenter") { ShakeToFall.installControlCenter() }
                 guarded("ShadeParallax") { ShadeParallax.install(loader) }
                 guarded("CoverSheet") { CoverSheet.install(loader) }
+                guarded("ClearAllButton") { ClearAllButton.install(loader) }
                 guarded("AospElementsHook") { AospElementsHook.install(loader) }
                 guarded("NotificationGlassHook") { NotificationGlassHook.install(loader) }
                 guarded("LockscreenClockHook") { LockscreenClockHook.install() }

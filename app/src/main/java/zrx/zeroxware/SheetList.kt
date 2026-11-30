@@ -46,6 +46,8 @@ internal object SheetList {
     /** Between the last row and the clear all button, dp; the button's own room where it was not laid out yet. */
     private const val BUTTON_GAP_DP = 12f
     private const val BUTTON_ROOM_DP = 78f
+    /** Without the button ([ClearAllButton]) the last row stands above the navigation handle. */
+    private const val NO_BUTTON_DP = 32f
 
     /** What [BOTTOM] reads and writes in vivo's list; null on a firmware without it, the switch does nothing there. */
     private class Fields(stack: Class<*>, algorithm: Class<*>, ambientState: Class<*>) {
@@ -280,6 +282,7 @@ internal object SheetList {
     private fun below(stack: View, button: View?, height: Int): Int {
         val density = stack.resources.displayMetrics.density
         val gap = (BUTTON_GAP_DP * density).toInt()
+        if (ClearAllButton.hidden()) return (NO_BUTTON_DP * density).toInt()
         // Its place by layout: vivo moves and fades it as it comes. The room is kept without it too.
         val top = if (button != null && button.height > 0) layoutTop(button) - layoutTop(stack) else 0
         return if (top > height / 2) max(0, height - top) + gap else (BUTTON_ROOM_DP * density).toInt() + gap

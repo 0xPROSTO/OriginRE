@@ -382,7 +382,8 @@ object FeatureCatalog {
                     "Only on an unlocked phone; the control center on the right stays vivo's. Applies live.")),
                 Group(Txt("Уведомления", "Notifications"), listOf(
                     SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Всегда показывать уведомления", "Always show notifications"), Txt("Уведомления остаются на экране блокировки, пока они есть, а не только до первой разблокировки", "Notifications stay on the lock screen while they exist, not only until the first unlock")),
-                    SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список при прокрутке не обрезается под часами, а уходит поверх них до края экрана", "A long list is not cut under the clock while scrolling, it goes over it up to the screen edge"))
+                    SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список при прокрутке не обрезается под часами, а уходит поверх них до края экрана", "A long list is not cut under the clock while scrolling, it goes over it up to the screen edge")),
+                    SwitchOption(ClearAllButton.SETTING, Txt("Убрать крестик", "No clear all button"), Txt("Круглая кнопка «очистить всё» под списком в шторке не показывается, уведомления убираются свайпом", "The round \"clear all\" button under the shade's list does not show, notifications go with a swipe"))
                 ), Txt("Остальные правила vivo сохраняются: переключатель экрана блокировки у приложения, тихие уведомления, фокус-режим и скрытие деталей. Применяется сразу.",
                     "vivo's other rules stay: the app's lock screen switch, silent notifications, focus mode and hidden details. Applies live."))
             )
