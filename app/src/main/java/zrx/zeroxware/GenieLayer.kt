@@ -38,10 +38,9 @@ import kotlin.math.pow
  * [Frame.lead] (below 1: the far end runs ahead) to [Frame.lag] (above 1: the near end stays at
  * the icon). Its width and its middle both go with k, so each edge stays between the icon's and
  * the screen's and the near end leans toward an icon at a side. Near the icon the deformation
- * fades out ([Frame.bend]), so the genie leaves the icon and lands on it as the icon's rect. A
- * close straightens the rows between the two ends ([Frame.tilt]), its top always the narrow one,
- * and foreshortens the content toward it ([Frame.perspective]): a card tilting back as it flies
- * into the icon, not a funnel (narrow at a dock icon, it looked sucked into the dock). Every
+ * fades out (q below 0.12), so the genie leaves the icon and lands on it as the icon's rect. A
+ * close straightens the rows between the two ends ([Frame.tilt]) and foreshortens the content
+ * toward the narrow one ([Frame.perspective]): a card tilting into the icon, not a funnel. Every
  * pixel finds its row from its height and its place in the row from the row's edges, so the
  * mapping needs no mesh.
  * The idea and the numbers follow HyperSpring's classic genie (Apache 2.0), which also showed the
@@ -66,9 +65,8 @@ internal class GenieLayer {
         var bend = 1f
         var flip = 0f
         /**
-         * 0: each row grows with its own k (the funnel); 1: the rows between the top and the bottom
-         * grow in step with them, the top's as the end at the icon's, so the sides are straight and
-         * the window tilts back instead of bending.
+         * 0: each row grows with its own k (the funnel); 1: the rows between the two ends grow in
+         * step with them, so the sides are straight and the window tilts instead of bending.
          */
         var tilt = 0f
         /** How much the content is foreshortened toward the narrower end, as a card tilted away. */
@@ -374,7 +372,7 @@ internal class GenieLayer {
         val qq = max(f.q, 0.0001f)
         fun row(n: Float) = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * f.bend
         val bent = row(n)
-        val k = bent + (row(0f) + (row(1f) - row(0f)) * (1f - s) - bent) * f.tilt
+        val k = bent + (row(0f) + (row(1f) - row(0f)) * n - bent) * f.tilt
         val iconCx = (f.icon.left + f.icon.right) / 2f
         val c = iconCx + (f.centerX - iconCx) * k
         val iconHalf = (f.icon.right - f.icon.left) / 2f
@@ -532,7 +530,7 @@ float row(float n, float qq) {
 vec2 edges(float s) {
     float n = mix(s, 1.0 - s, flip);
     float qq = max(q, 0.0001);
-    float k = mix(row(n, qq), mix(row(0.0, qq), row(1.0, qq), 1.0 - s), tilt);
+    float k = mix(row(n, qq), mix(row(0.0, qq), row(1.0, qq), n), tilt);
     float c = mix((iconRect.x + iconRect.z) * 0.5, centerX, k);
     float h = mix((iconRect.z - iconRect.x) * 0.5, fullHalf, k);
     return vec2(c - h, c + h);
