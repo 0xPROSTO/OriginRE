@@ -3,7 +3,9 @@ package zrx.zeroxware
 import android.view.View
 import android.view.ViewGroup
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
+import kotlin.math.ceil
 import kotlin.math.max
 
 /**
@@ -15,16 +17,51 @@ import kotlin.math.max
  * before it, lay over the clock, and a hole was left between them and the rest. On the sheet the
  * heading is gone from the list altogether (`GONE`, no room kept for it), and whatever comes first
  * starts under the clock, through the list's own top padding (`updateTopPadding`).
+ *
+ * [BOTTOM] sends the list down, as on the lock screen: a short one stands above the clear all
+ * button, a long one starts [REST_SHARE] of the way down and scrolls up to the clock. The room above
+ * the first row ([spacer]) is part of the content: vivo's layout runs as if the list were scrolled
+ * back by it, the content height gets what it takes to fill the list (`mBottomPadding`), and the
+ * scroll range ends with the last row above the button.
  */
 internal object SheetList {
+    /** The notifications stand at the bottom of the sheet. */
+    const val BOTTOM = "zeroxware_cover_sheet_bottom"
+
     private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
+    private const val ALGORITHM = "com.vivo.systemui.statusbar.notification.stack.VivoStackScrollAlgorithm"
+    private const val AMBIENT = "com.android.systemui.statusbar.notification.stack.AmbientState"
     /** The "Notification center" heading of the list. */
     private const val HEADING = "com.vivo.systemui.statusbar.notification.stack.section.VivoSectionHeaderView"
     /** StatusBarState.SHADE: unlocked. */
     private const val SHADE = 0
+    /** How far down a list that does not fit starts, share of its room under the clock. */
+    private const val REST_SHARE = 0.36f
+    /** Between the last row and the clear all button, dp; the button's own room where it was not laid out yet. */
+    private const val BUTTON_GAP_DP = 12f
+    private const val BUTTON_ROOM_DP = 78f
+
+    /** What [BOTTOM] reads and writes in vivo's list; null on a firmware without it, the switch does nothing there. */
+    private class Fields(stack: Class<*>, algorithm: Class<*>, ambientState: Class<*>) {
+        val ambient = stack.member("mAmbientState")
+        val bottomPadding = stack.member("mBottomPadding")
+        val content = stack.member("mIntrinsicContentHeight")
+        val introPadding = stack.member("mIntrinsicPadding")
+        val height = stack.member("mMaxLayoutHeight")
+        val ime = stack.member("mImeInset")
+        val clearAll = stack.member("mClearAllButton")
+        val host = algorithm.member("mHostView")
+        val scroll = ambientState.member("mScrollY")
+        val topPadding = ambientState.member("mTopPadding")
+        val updateContent: Method = stack.diagnosticMethod("updateContentHeight")
+        val redraw: Method = stack.diagnosticMethod("requestChildrenUpdate")
+
+        private fun Class<*>.member(name: String): Field = getDeclaredField(name).apply { isAccessible = true }
+    }
 
     private var barState: () -> Int = { -1 }
     private var updateTopPadding: Method? = null
+    private var fields: Fields? = null
 
     private var list: WeakReference<ViewGroup>? = null
     private var on = false
@@ -33,6 +70,15 @@ internal object SheetList {
     /** vivo's top padding of the list as it set it last over an unlocked phone. */
     private var basePadding = Float.NaN
     private var heading: WeakReference<View>? = null
+
+    /** [BOTTOM] as it was when the sheet came. */
+    private var bottom = false
+    /** The room above the first row and how far the list scrolls with it, px. */
+    private var spacer = 0
+    private var range = 0
+    /** The content's bottom padding: vivo's own (-1: not known) and the one put in its place. */
+    private var baseBottom = -1
+    private var putBottom = -1
 
     fun install(loader: ClassLoader, barState: () -> Int) {
         this.barState = barState
@@ -50,21 +96,96 @@ internal object SheetList {
                 }
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "list top padding", it) }
+        runCatching { installBottom(loader) }
+            .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "list at the bottom", it) }
     }
+
+    private fun installBottom(loader: ClassLoader) {
+        val stackType = HookDiagnostics.findClass(STACK, false, loader)
+        val algorithm = HookDiagnostics.findClass(ALGORITHM, false, loader)
+        val ambientType = HookDiagnostics.findClass(AMBIENT, false, loader)
+        val f = Fields(stackType, algorithm, ambientType)
+        val layOut = algorithm.diagnosticMethod("resetViewStates", ambientType, Int::class.javaPrimitiveType)
+        val scrollRange = stackType.diagnosticMethod("getScrollRange")
+        val position = stackType.diagnosticMethod("getPositionInLinearLayout", View::class.java)
+
+        // The rows' places: from -scrollY down. The list's own scroll stays as it is.
+        HookBridge.hookMethod(layOut, object : DiagnosticHook() {
+            private var scroll = 0
+            private var lent = false
+
+            override fun beforeSafe(param: MethodHookParam) {
+                lent = false
+                if (spacer <= 0 || !on || !isList(f.host.get(param.thisObject))) return
+                val ambient = param.args[0] ?: return
+                scroll = f.scroll.getInt(ambient)
+                f.scroll.setInt(ambient, scroll - spacer)
+                lent = true
+            }
+
+            override fun afterSafe(param: MethodHookParam) {
+                if (!lent) return
+                lent = false
+                f.scroll.setInt(param.args[0], scroll)
+            }
+        })
+        HookBridge.hookMethod(f.updateContent, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                if (on && bottom && isList(param.thisObject)) place(param.thisObject as View)
+            }
+        })
+        HookBridge.hookMethod(scrollRange, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                if (!on || putBottom < 0 || !isList(param.thisObject)) return
+                // With the keyboard up the range is vivo's, from the content height.
+                if (f.ime.getInt(param.thisObject) == 0) param.result = range
+            }
+        })
+        // Where vivo scrolls to bring a row in (an inline reply).
+        HookBridge.hookMethod(position, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                if (spacer > 0 && on && isList(param.thisObject)) param.result = (param.result as Int) + spacer
+            }
+        })
+        fields = f
+    }
+
+    private fun isList(view: Any?) = view != null && list?.get() === view
 
     /** The sheet comes: [stack]'s first row goes [top] px down, its heading makes way. */
     fun show(stack: ViewGroup, top: Int) {
-        if (list?.get() !== stack) list = WeakReference(stack)
+        if (list?.get() !== stack) {
+            list = WeakReference(stack)
+            baseBottom = -1
+            putBottom = -1
+        }
         on = true
+        bottom = fields != null && SettingCache.on(BOTTOM)
         this.top = top
-        beforeDraw()
+        hideHeading(stack)
         pad()
+        // Also when the padding stays as it was.
+        runCatching { if (bottom) fields?.updateContent?.invoke(stack) }
+            .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "list at the bottom", it) }
     }
 
     /** The sheet is gone: the list stands where vivo has it. Its heading comes back with [showHeading]. */
     fun hide() {
         if (!on) return
         on = false
+        bottom = false
+        spacer = 0
+        range = 0
+        val stack = list?.get()
+        val f = fields
+        if (stack != null && f != null && putBottom >= 0) {
+            runCatching {
+                if (f.bottomPadding.getInt(stack) == putBottom) f.bottomPadding.setInt(stack, baseBottom)
+                f.updateContent.invoke(stack)
+                f.redraw.invoke(stack)
+            }.onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "list at the bottom", it) }
+        }
+        putBottom = -1
         pad()
     }
 
@@ -79,6 +200,15 @@ internal object SheetList {
     /** Before every draw of the shade window while the sheet is on: vivo shows its heading again on its own. */
     fun beforeDraw() {
         val stack = list?.get()?.takeIf { on } ?: return
+        hideHeading(stack)
+        if (bottom) {
+            // The clear all button is laid out after the list.
+            runCatching { place(stack) }
+                .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "list at the bottom", it) }
+        }
+    }
+
+    private fun hideHeading(stack: ViewGroup) {
         for (i in 0 until stack.childCount) {
             val child = stack.getChildAt(i)
             if (child.javaClass.name != HEADING) continue
@@ -95,5 +225,52 @@ internal object SheetList {
     fun showHeading() {
         heading?.get()?.visibility = View.VISIBLE
         heading = null
+    }
+
+    /**
+     * The room above the first row for what the list holds now. vivo's bottom padding becomes what
+     * it takes for the content to fill the list: a content shorter than the list makes vivo take the
+     * shade for a short one.
+     */
+    private fun place(stack: View) {
+        val f = fields ?: return
+        val ambient = f.ambient.get(stack) ?: return
+        val set = f.bottomPadding.getInt(stack)
+        // Not ours: vivo's own, or vivo read its resources again (font size, density).
+        if (putBottom < 0 || set != putBottom) baseBottom = set
+        val height = f.height.getInt(stack)
+        val area = height - max(f.introPadding.getInt(stack), f.topPadding.getInt(ambient))
+        val rows = ceil(f.content.getFloat(stack)).toInt()
+        val below = max(baseBottom, below(stack, f.clearAll.get(stack) as? View, height))
+        val above = if (area > 0) max(area - rows - below, (area * REST_SHARE).toInt()) else 0
+        val scroll = max(0, rows + above + below - area)
+        val padding = max(0, area - rows + if (scroll > 0) scroll else -1)
+        if (above == spacer && scroll == range && padding == set) return
+        spacer = above
+        range = scroll
+        putBottom = padding
+        f.bottomPadding.setInt(stack, padding)
+        // Not through this again: the hook does not run within itself.
+        f.updateContent.invoke(stack)
+        f.redraw.invoke(stack)
+    }
+
+    /** From the last row of a list that fits (or is scrolled to its end) to the list's bottom, px. */
+    private fun below(stack: View, button: View?, height: Int): Int {
+        val density = stack.resources.displayMetrics.density
+        val gap = (BUTTON_GAP_DP * density).toInt()
+        // Its place by layout: vivo moves and fades it as it comes. The room is kept without it too.
+        val top = if (button != null && button.height > 0) layoutTop(button) - layoutTop(stack) else 0
+        return if (top > height / 2) max(0, height - top) + gap else (BUTTON_ROOM_DP * density).toInt() + gap
+    }
+
+    private fun layoutTop(view: View): Int {
+        var y = 0
+        var v: View? = view
+        while (v != null) {
+            y += v.top
+            v = v.parent as? View
+        }
+        return y
     }
 }
