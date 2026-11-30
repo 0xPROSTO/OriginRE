@@ -71,7 +71,7 @@ class KeyCalibrationActivity : ComponentActivity() {
                     spots = spots,
                     start = before,
                     displayHeight = longSide,
-                    depth = (Settings.Global.getString(contentResolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(2f, 30f),
+                    depth = (Settings.Global.getString(contentResolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(1f, MARKER_DEPTH_MOST),
                     onMove = { i, px -> writer.put(spots[i].position, text(px)) },
                     onSide = { i, left -> writer.put(spots[i].leftSide, flag(left)) },
                     onDone = { keep -> leave(keep) },
@@ -148,6 +148,9 @@ private class GlobalWriter(private val resolver: ContentResolver, private val pa
         runCatching { ProcessBuilder("su", "-c", command).redirectErrorStream(true).start().waitFor() }
     }
 }
+
+/** The markers stop this far in from the edge, however deep a dent was typed, dp. */
+private const val MARKER_DEPTH_MOST = 120f
 
 /** Where one key's dent sits: [px] from the top of the display, on the left edge or the right. */
 private data class Placement(val px: Float, val left: Boolean)

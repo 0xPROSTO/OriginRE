@@ -82,9 +82,13 @@ internal object FluxIcons {
     /** A foreground covering this much of the shape is a picture with its own background, not a logo. */
     private const val FULL_COVER = 0.85f
     val SIZES = 40..60
+    /** Bigger, the shape is long past the edges of the icon's bitmap. */
+    val SIZES_TYPED = 10..200
     /** OnePlus's corner range (`UXIconConfigUtils`: min 25, default 25, max 75 = circle). */
     const val RADIUS_DEFAULT = 25
     val RADII = 25..75
+    /** 75 is a circle already: there is nothing past it. */
+    val RADII_TYPED = 0..75
 
     /** The six colour variants of the panel, in its order (`MonoIconColorHelper.MATERIAL_STYLE`). */
     const val COLOR_COUNT = 6
@@ -164,7 +168,7 @@ internal object FluxIcons {
         SHAPE_LEAF -> PathParser.createPathFromPathData(LEAF)
         SHAPE_STICKER -> PathParser.createPathFromPathData(STICKER)
         SHAPE_PECULIAR -> PathParser.createPathFromPathData(PECULIAR)
-        SHAPE_SQUARE -> if (radius >= 75) PathParser.createPathFromPathData(CIRCLE) else smoothRect(BASE, BASE, radius.coerceIn(RADII).toFloat())
+        SHAPE_SQUARE -> if (radius >= 75) PathParser.createPathFromPathData(CIRCLE) else smoothRect(BASE, BASE, radius.coerceIn(RADII_TYPED).toFloat())
         else -> PathParser.createPathFromPathData(CIRCLE)
     }
 
@@ -215,8 +219,8 @@ internal object FluxIcons {
             fun of(options: Map<String, String?>) = Look(
                 options[SETTING_COLOR]?.toIntOrNull()?.coerceIn(0, COLOR_COUNT - 1) ?: 0,
                 options[SETTING_SHAPE]?.takeIf { it.isNotEmpty() } ?: SHAPE_DEFAULT,
-                options[SETTING_RADIUS]?.toFloatOrNull()?.toInt()?.coerceIn(RADII) ?: RADIUS_DEFAULT,
-                options[SETTING_SIZE]?.toFloatOrNull()?.toInt()?.coerceIn(SIZES) ?: SIZE_DEFAULT,
+                options[SETTING_RADIUS]?.toFloatOrNull()?.toInt()?.coerceIn(RADII_TYPED) ?: RADIUS_DEFAULT,
+                options[SETTING_SIZE]?.toFloatOrNull()?.toInt()?.coerceIn(SIZES_TYPED) ?: SIZE_DEFAULT,
             )
         }
     }

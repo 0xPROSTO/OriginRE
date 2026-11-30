@@ -153,6 +153,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.graphics.shapes.RoundedPolygon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 // ------------------------------------------------------------------ theme
 
@@ -551,7 +552,7 @@ private fun OptionItem(option: Option, index: Int, count: Int, state: UiState, m
             model.set(option, if (it) "1" else "0")
         }
         is SliderOption -> SliderItem(option.title.toString(), option.summary?.toString(), values.int(option.key, option.default), option.default,
-            option.range, option.unit, option.ends?.let { it.first.toString() to it.second.toString() }, index, count) {
+            option.range, option.typed, option.unit, option.ends?.let { it.first.toString() to it.second.toString() }, index, count) {
             model.set(option, it.toString())
         }
         is ChoiceOption -> {
@@ -600,14 +601,15 @@ private fun SwitchItem(title: String, summary: String?, checked: Boolean, index:
 
 @Composable
 private fun SliderItem(
-    title: String, summary: String?, value: Int, default: Int, range: IntRange, unit: String, ends: Pair<String, String>?,
+    title: String, summary: String?, value: Int, default: Int, range: IntRange, typed: IntRange, unit: String, ends: Pair<String, String>?,
     index: Int, count: Int, onChange: (Int) -> Unit
 ) {
     var local by remember(value) { mutableFloatStateOf(value.toFloat()) }
     var typing by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val changed = local.toInt() != default
-    if (typing) ValueDialog(title, local.toInt(), default, range, unit, { typing = false }) { local = it.toFloat(); onChange(it) }
+    val outside = local.toInt() !in range
+    if (typing) ValueDialog(title, local.toInt(), default, range, typed, unit, { typing = false }) { local = it.toFloat(); onChange(it) }
     Segment(index, count) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (ends != null) 12.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -627,13 +629,24 @@ private fun SliderItem(
                         }
                     ),
                     shape = CircleShape,
-                    color = if (changed) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+                    color = when {
+                        outside -> MaterialTheme.colorScheme.errorContainer
+                        changed -> MaterialTheme.colorScheme.primaryContainer
+                        else -> MaterialTheme.colorScheme.secondaryContainer
+                    }
                 ) {
                     Text("${local.toInt()}$unit", Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelLarge,
-                        color = if (changed) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+                        color = when {
+                            outside -> MaterialTheme.colorScheme.onErrorContainer
+                            changed -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.onSecondaryContainer
+                        })
                 }
             }
-            Slider(local, { local = it; onChange(it.toInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
+            // A number typed past the slider's end leaves the thumb at that end.
+            Slider(local.coerceIn(range.first.toFloat(), range.last.toFloat()), { local = it; onChange(it.toInt()) },
+                valueRange = range.first.toFloat()..range.last.toFloat())
+            if (outside) RangeWarning(t("Вне диапазона ползунка: ${range.first}…${range.last}$unit", "Outside the slider: ${range.first}…${range.last}$unit"))
             ends?.let { (low, high) ->
                 Row {
                     Text(low, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -644,9 +657,22 @@ private fun SliderItem(
     }
 }
 
-/** Typing a slider's value: any whole number in [range], clamped; empty or "-" is not accepted. */
+/** A line that says a number is not one the slider can stand at. */
 @Composable
-private fun ValueDialog(title: String, value: Int, default: Int, range: IntRange, unit: String, onDismiss: () -> Unit, onSet: (Int) -> Unit) {
+private fun RangeWarning(text: String) = Row(Modifier.padding(vertical = 4.dp)) {
+    Icon(Icons.Rounded.WarningAmber, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+    Spacer(Modifier.width(8.dp))
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+/**
+ * Typing a slider's value: any whole number of [typed], with a warning outside the slider's own
+ * [range]; a number past [typed] becomes its end. Empty or "-" is not accepted.
+ */
+@Composable
+private fun ValueDialog(
+    title: String, value: Int, default: Int, range: IntRange, typed: IntRange, unit: String, onDismiss: () -> Unit, onSet: (Int) -> Unit
+) {
     // The number comes selected, so typing replaces it; the keyboard opens with the dialog.
     var field by remember { mutableStateOf(TextFieldValue(value.toString(), TextRange(0, value.toString().length))) }
     val text = field.text
@@ -654,7 +680,7 @@ private fun ValueDialog(title: String, value: Int, default: Int, range: IntRange
     LaunchedEffect(Unit) { focus.requestFocus() }
     val parsed = text.trim().toIntOrNull()
     fun confirm() {
-        parsed?.let { onSet(it.coerceIn(range)) }
+        parsed?.let { onSet(it.coerceIn(typed)) }
         onDismiss()
     }
     AlertDialog(
@@ -667,19 +693,33 @@ private fun ValueDialog(title: String, value: Int, default: Int, range: IntRange
                     Modifier.fillMaxWidth().focusRequester(focus),
                     singleLine = true,
                     suffix = if (unit.isNotEmpty()) ({ Text(unit.trim()) }) else null,
-                    isError = parsed == null,
+                    isError = parsed == null || parsed !in range,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { confirm() })
                 )
                 Spacer(Modifier.height(8.dp))
+                if (parsed != null && parsed !in range) {
+                    RangeWarning(
+                        t("Число выходит за диапазон ползунка (${range.first}…${range.last}$unit): вид или анимация могут сломаться.",
+                            "The number is outside the slider's range (${range.first}…${range.last}$unit): the look or the animation may break.")
+                    )
+                    if (parsed !in typed) RangeWarning(
+                        parsed.coerceIn(typed).let { t("Дальше $it$unit нельзя — поставится $it$unit.", "No further than $it$unit: $it$unit will be set.") }
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
-                    t("От ${range.first} до ${range.last}$unit, у vivo $default$unit. Удержание значения на ползунке сбрасывает его.",
-                        "From ${range.first} to ${range.last}$unit, vivo's is $default$unit. Hold the value on the slider to reset it."),
+                    t("Ползунок от ${range.first} до ${range.last}$unit, у vivo $default$unit. Удержание значения на ползунке сбрасывает его.",
+                        "The slider goes from ${range.first} to ${range.last}$unit, vivo's is $default$unit. Hold the value on the slider to reset it."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        confirmButton = { TextButton(::confirm, enabled = parsed != null) { Text(t("Готово", "Done")) } },
+        confirmButton = {
+            TextButton(::confirm, enabled = parsed != null) {
+                Text(if (parsed != null && parsed !in range) t("Всё равно поставить", "Set anyway") else t("Готово", "Done"))
+            }
+        },
         dismissButton = { TextButton(onDismiss) { Text(t("Отмена", "Cancel")) } }
     )
 }
@@ -953,11 +993,15 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
             }
         }
         @Composable
-        fun inlineSlider(title: String, value: Int, range: IntRange, unit: String, onChange: (Int) -> Unit) {
+        fun inlineSlider(title: String, value: Int, default: Int, range: IntRange, typed: IntRange, unit: String, onChange: (Int) -> Unit) {
             var local by remember(value) { mutableFloatStateOf(value.toFloat()) }
+            var typing by remember { mutableStateOf(false) }
+            if (typing) ValueDialog(title, local.toInt(), default, range, typed, unit, { typing = false }) { local = it.toFloat(); onChange(it) }
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text("$title · ${local.toInt()}$unit", style = MaterialTheme.typography.bodyMedium)
-                Slider(local, { local = it; onChange(it.toInt()) }, valueRange = range.first.toFloat()..range.last.toFloat())
+                Text("$title · ${local.toInt()}$unit", Modifier.clip(CircleShape).clickable { typing = true }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
+                Slider(local.coerceIn(range.first.toFloat(), range.last.toFloat()), { local = it; onChange(it.toInt()) },
+                    valueRange = range.first.toFloat()..range.last.toFloat())
+                if (local.toInt() !in range) RangeWarning(t("Вне диапазона ползунка: ${range.first}…${range.last}$unit", "Outside the slider: ${range.first}…${range.last}$unit"))
             }
         }
         @Composable
@@ -973,7 +1017,7 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
         when (icons.source) {
             IconSource.AOSP_THEMED -> {
                 TintItem(t("Цвет", "Colour"), icons.aospTint ?: 0, 0, 1) { model.setAospTint(it.takeIf { c -> c != 0 }) }
-                inlineSlider(t("Размер", "Size"), (icons.aospScale * 100).toInt(), 65..118, "%") { model.setAospScale(it / 100f) }
+                inlineSlider(t("Размер", "Size"), (icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%") { model.setAospScale(it / 100f) }
                 inlineSwitch(t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"), icons.aospInverted, model::setAospInverted)
             }
             else -> Unit
@@ -1012,7 +1056,7 @@ private fun AppScreen(state: UiState, model: MainViewModel) {
             }
         }
         item { SwitchItem(t("Цвета обоев", "Wallpaper colours"), t("Палитра Material You вместо фиолетовой ZeroXWare", "Material You palette instead of ZeroXWare's violet"), state.monetColors, 1, 4, model::setMonetColors) }
-        item { SliderItem(t("Масштаб интерфейса", "Interface scale"), null, state.uiScale.toInt(), 100, 85..120, "%", null, 2, 4) { model.setUiScale(it.toFloat()) } }
+        item { SliderItem(t("Масштаб интерфейса", "Interface scale"), null, state.uiScale.toInt(), 100, UI_SCALES, UI_SCALES_TYPED, "%", null, 2, 4) { model.setUiScale(it.toFloat()) } }
         item {
             Segment(3, 4) {
                 Column(Modifier.padding(16.dp)) {

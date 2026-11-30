@@ -496,8 +496,9 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
     }
 
     protected companion object {
-        const val MIN_STRENGTH = 25
-        const val MAX_STRENGTH = 300
+        /** What a strength slider's number can be typed as ([IntRange.typed]). */
+        const val MIN_STRENGTH = 1
+        const val MAX_STRENGTH = TYPED_MAX
         /** Farthest shift at 100 %, dp. */
         private const val REACH_DP = 5f
         /** Lean (share of g across the screen, 0.2 is about 12°) at which the shift is at 3/4 of its reach. */

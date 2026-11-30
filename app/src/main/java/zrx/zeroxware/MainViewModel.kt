@@ -315,7 +315,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setUiScale(value: Float) {
-        val scale = value.coerceIn(85f, 120f)
+        val scale = value.coerceIn(UI_SCALES_TYPED.first.toFloat(), UI_SCALES_TYPED.last.toFloat())
         remember(PREF_SCALE, scale)
         ui.update { it.copy(uiScale = scale) }
     }

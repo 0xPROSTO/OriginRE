@@ -80,7 +80,7 @@ object IslandOffset {
     }
 
     fun read(context: Context): Int =
-        Settings.Global.getInt(context.contentResolver, SETTING, 0).coerceIn(MIN_PX, MAX_PX)
+        Settings.Global.getInt(context.contentResolver, SETTING, 0).coerceIn((MIN_PX..MAX_PX).typed())
 
     /** Reads the offset now and calls [onChange] whenever the setting changes. */
     fun observe(context: Context, onChange: () -> Unit) {

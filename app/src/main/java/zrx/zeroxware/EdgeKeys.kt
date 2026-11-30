@@ -34,6 +34,7 @@ object EdgeKeys {
     /** How far a dent pushes in, in dp; [DEFAULT_DEPTH] until the user moves the slider. */
     const val SETTING_DEPTH = KEYS + "depth"
     const val DEFAULT_DEPTH = 9f
+    val DEPTHS = 2..30
     /** Holding power opens the default assistant (Gemini) instead of vivo's power menu. */
     const val SETTING_POWER_ASSISTANT = "zeroxware_power_assistant"
 

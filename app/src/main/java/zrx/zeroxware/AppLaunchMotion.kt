@@ -81,6 +81,8 @@ internal object AppLaunchMotion {
     const val SETTING_DURATION = "zeroxware_app_anim_duration"
     const val DURATION_DEFAULT = 100
     val DURATIONS = 50..200
+    /** Shorter than this the animation is a blink vivo's own timing does not keep up with. */
+    val DURATIONS_TYPED = 10..TYPED_MAX
     /**
      * How a close goes into the icon, percent: 0 bends it into a funnel like the open (macOS), 100
      * tilts it like a card with straight sides (iOS; [GenieLayer.Frame.tilt]).
@@ -88,6 +90,8 @@ internal object AppLaunchMotion {
     const val SETTING_TILT = "zeroxware_app_genie_tilt"
     const val TILT_DEFAULT = 100
     val TILTS = 0..100
+    /** Past 100 the sides bend outward; further than this they cross. */
+    val TILTS_TYPED = 0..300
     /** How much a closing window's content bunches up toward its narrow end, percent ([GenieLayer.Frame.perspective]). */
     const val SETTING_PERSPECTIVE = "zeroxware_app_genie_perspective"
     const val PERSPECTIVE_DEFAULT = 70
@@ -149,6 +153,8 @@ internal object AppLaunchMotion {
     private const val CLOSE_BEND_HELD = 0.08f
     private const val CLOSE_BEND_SPAN = 0.4f
     private const val CLOSE_BEND_POWER = 0.6f
+    /** However far past 100 % the tilt is held, it is gone below this much width growth. */
+    private const val CLOSE_BEND_LEAST = 0.02f
     /**
      * The genie's height grows as its width to this power: wide before tall on the way out, short
      * before narrow on the way back, as HyperOS's window in HyperSpring's video.
@@ -1237,7 +1243,7 @@ internal object AppLaunchMotion {
         val base = baseOf(transition) ?: return 1f
         val scale = field(base, "f")
         val vivo = scale.getFloat(transition)
-        val percent = SettingCache.int(SETTING_DURATION, DURATION_DEFAULT).coerceIn(DURATIONS)
+        val percent = SettingCache.int(SETTING_DURATION, DURATION_DEFAULT).coerceIn(DURATIONS_TYPED)
         if (percent == DURATION_DEFAULT || vivo <= 0f) return vivo
         scale.setFloat(transition, vivo * percent / 100f)
         return vivo * percent / 100f
@@ -1331,7 +1337,7 @@ internal object AppLaunchMotion {
         val pictureRadius = iconBitmap?.let { bitmap -> pictureCorner(bitmap)?.let { it * full.width() / bitmap.width } }
         val vivoRadiusIcon = radius?.let { if (open) it.first else it.second } ?: 0f
         val radiusIcon = from?.radiusIcon ?: pictureRadius?.let { if (vivoRadiusIcon > 0f) min(it, vivoRadiusIcon) else it } ?: vivoRadiusIcon
-        val strength = SettingCache.int(SETTING_STRENGTH, STRENGTH_DEFAULT).coerceIn(STRENGTHS) / 100f
+        val strength = SettingCache.int(SETTING_STRENGTH, STRENGTH_DEFAULT).coerceIn(STRENGTHS.typed()) / 100f
         val iconY = (icon.centerY() - full.top) / max(1f, full.height())
         fun channelOf(data: Any?) = Channel(Spring.of(data), Curve.of(data), startAt)
         val cx = channelOf(channel("c"))
@@ -1366,7 +1372,7 @@ internal object AppLaunchMotion {
         // is the genie's at the card's scale, so the finger's speed is the genie's divided by it.
         val thrown = !open && from?.held == true && widthSpeed != 0f
         if (gesture || thrown) {
-            val share = SettingCache.int(SETTING_THROW, THROW_DEFAULT).coerceIn(THROWS) / 100f
+            val share = SettingCache.int(SETTING_THROW, THROW_DEFAULT).coerceIn(THROWS.typed()) / 100f
             val scale = if (!thrown) 1f else (from?.cardStart ?: from?.cardFrom)?.let { a -> from?.cardTo?.let { b -> b.width() / max(1f, a.width()) } } ?: 1f
             fun kick(channel: Channel, speed: Float, span: Float) {
                 if (abs(span) > 1f) channel.kick(speed * share / span)
@@ -1382,9 +1388,9 @@ internal object AppLaunchMotion {
             open = open,
             scale = scale,
             intensity = INTENSITY * strength,
-            tilt = SettingCache.int(SETTING_TILT, TILT_DEFAULT).coerceIn(TILTS) / 100f,
-            perspective = SettingCache.int(SETTING_PERSPECTIVE, PERSPECTIVE_DEFAULT).coerceIn(PERSPECTIVES) / 100f,
-            hold = SettingCache.int(SETTING_HOLD, HOLD_DEFAULT).coerceIn(HOLDS) / 100f,
+            tilt = SettingCache.int(SETTING_TILT, TILT_DEFAULT).coerceIn(TILTS_TYPED) / 100f,
+            perspective = SettingCache.int(SETTING_PERSPECTIVE, PERSPECTIVE_DEFAULT).coerceIn(PERSPECTIVES.typed()) / 100f,
+            hold = SettingCache.int(SETTING_HOLD, HOLD_DEFAULT).coerceIn(HOLDS.typed()) / 100f,
             classic = SettingCache.int(SETTING_STYLE, STYLE_DEFAULT) == STYLE_V1,
             flip = smooth((FLIP_HI - iconY) / (FLIP_HI - FLIP_LO)),
             cx = cx,
@@ -1862,8 +1868,9 @@ internal object AppLaunchMotion {
         // [NEAR_ICON]; a v2 card's from earlier, evenly, to the landing. Held to ~0.12 of growth
         // (460–464), its tilt came off in the last ~60 ms, all of it as the icon came in.
         val bendNear = smooth(q / NEAR_ICON)
-        val bendEven = min(1f, (q / (CLOSE_BEND_HELD + (1f - run.hold) * CLOSE_BEND_SPAN)).pow(CLOSE_BEND_POWER))
-        val bend = if (classic) bendNear else lerp(bendNear, lerp(bendNear, bendEven, run.tilt), run.dir)
+        // Held past 100 % the tilt stays still closer to the icon; a steeper tilt is held no differently.
+        val bendEven = min(1f, (q / max(CLOSE_BEND_LEAST, CLOSE_BEND_HELD + (1f - run.hold) * CLOSE_BEND_SPAN)).pow(CLOSE_BEND_POWER))
+        val bend = if (classic) bendNear else lerp(bendNear, lerp(bendNear, bendEven, min(1f, run.tilt)), run.dir)
         // After the gesture the shape goes where SurfaceFlinger's window centre is, on the screen.
         var placeX = 0f
         var placeY = 0f
@@ -1925,7 +1932,7 @@ internal object AppLaunchMotion {
         out.flip = run.flip
         // A close tilts like a card instead of pouring back as a funnel (settings).
         out.tilt = run.tilt * run.dir
-        out.perspective = run.perspective * run.tilt * run.dir
+        out.perspective = run.perspective * min(1f, run.tilt) * run.dir
         // vivo's radius is the full-size window's: SurfaceFlinger scales it with the window, so at
         // the icon it is the icon's own corner (305 of a 1216 px window is 51 px on a 203 px icon).
         // The shader scales it by the width of each end (the end at the icon is much narrower than
@@ -2162,7 +2169,7 @@ internal object AppLaunchMotion {
         // the height's lag always, the ends' powers as far as the tilt is not held ([SETTING_HOLD]).
         val settle = smooth(q / CLOSE_CALM)
         val calm = lerp(1f, settle, run.dir)
-        val ends = lerp(1f, lerp(settle, 1f, run.hold * run.tilt), run.dir)
+        val ends = lerp(1f, lerp(settle, 1f, min(1f, run.hold * run.tilt)), run.dir)
         val tall = q.pow(1f + (TALL_LAG - 1f) * calm)
         val g = run.intensity
         val lead = 1f + (1f / (1f + LEAD * g) - 1f) * ends

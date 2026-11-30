@@ -91,6 +91,7 @@ internal object CoverSheet {
     const val CLOCK_SCALE = "zeroxware_cover_sheet_clock_scale"
     const val CLOCK_SCALE_DEFAULT = 100
     val CLOCK_SCALES = 60..150
+    val CLOCK_SCALES_TYPED = 10..TYPED_MAX
 
     private const val PANEL_CONTROLLER = "com.vivo.systemui.statusbar.phone.VivoPanelViewController"
     private const val PANEL_HOLDER = "com.vivo.systemui.statusbar.phone.VivoPanelViewHolder"
@@ -182,6 +183,8 @@ internal object CoverSheet {
     private const val CLOCK_DATE_DP = 26f
     /** Pushed up this far by the list, the clock has faded out, dp; a tap still finds it above half of that. */
     private const val CLOCK_GONE_DP = 110f
+    /** A big clock moves the list down by at most this share of the panel. */
+    private const val CLOCK_GROWTH_MOST = 0.35f
     /** vivo's titles come back this long after the sheet is gone, ms ([reset]). */
     private const val TITLES_BACK_MS = 400L
     /** A swipe up from this close to the bottom edge closes the sheet even over a notification, dp. */
@@ -684,6 +687,9 @@ internal object CoverSheet {
                 clockView = WeakReference(view)
             }
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "anime clock", it) }.getOrNull() ?: return
+        // The panel cuts the clock off at its view's bottom: past the slider's end the girls reach below it.
+        val tall = if (clockScale() * 100f > CLOCK_SCALES.last) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        clock.layoutParams?.let { if (it.height != tall) { it.height = tall; clock.requestLayout() } }
         fitClock(clock)
         clock.translationY = CLOCK_TOP_DP * density - height
         clock.visibility = View.VISIBLE
@@ -705,14 +711,15 @@ internal object CoverSheet {
     /** The anime clock's room at 100 %, dp: from its top (below its date) to the list. */
     private fun animeRoom(): Float = LIST_TOP_DP - CLOCK_TOP_DP - if (SettingCache.on(Keys.LOCK_CLOCK_DATE)) CLOCK_DATE_DP else 0f
 
-    private fun clockScale(): Float = SettingCache.int(CLOCK_SCALE, CLOCK_SCALE_DEFAULT).coerceIn(CLOCK_SCALES) / 100f
+    private fun clockScale(): Float = SettingCache.int(CLOCK_SCALE, CLOCK_SCALE_DEFAULT).coerceIn(CLOCK_SCALES_TYPED) / 100f
 
-    /** How much further down a clock bigger than 100 % reaches, px: the list moves down by it. */
+    /** How much further down a clock bigger than 100 % reaches, px: the list moves down by it, but stays on the screen. */
     private fun clockGrowth(density: Float): Int {
         val scale = clockScale()
         if (scale <= 1f) return 0
         val span = if (SettingCache.on(ANIME)) animeRoom() else DATE_DP * DATE_CAP + TIME_GAP_DP + TIME_DP * DIGIT_HEIGHT
-        return ((scale - 1f) * span * density).toInt()
+        val most = (panel?.get()?.height ?: 0) * CLOCK_GROWTH_MOST
+        return ((scale - 1f) * span * density).let { if (most > 0f) min(it, most) else it }.toInt()
     }
 
     private fun keepColorsAll(view: View) {

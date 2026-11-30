@@ -208,7 +208,7 @@ object OriginOs7IconHook {
                     keep -> ThemedIcons.renderAospThemedLive(view.context, source, null, original.width, true, 1f, original, null, original.height)
                         ?: ThemedIcons.renderGlassKeep(view.context, original, target)
                     else -> {
-                        val scale = (options[Keys.MONET_SCALE]?.toIntOrNull() ?: 100).coerceIn(65, 118) / 100f
+                        val scale = (options[Keys.MONET_SCALE]?.toIntOrNull() ?: 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
                         val glyphKey = SystemGlyphs.keyOf(target.packageName, target.className)
                         ThemedIcons.renderAospThemedLive(view.context, source, glyphKey, original.width, true, scale, original, target, original.height)
                             ?.let { ThemedIconColors.withVivoTint(view.context, it) }

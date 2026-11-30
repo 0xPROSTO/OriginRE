@@ -71,7 +71,7 @@ internal class DentOverlay(context: Context) : View(context) {
     fun reload() {
         val resolver = context.contentResolver
         depthDp = (runCatching { Settings.Global.getString(resolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() }.getOrNull()
-            ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(2f, 30f)
+            ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(1f, TYPED_MAX.toFloat())
         val long = EdgeKeys.longSide(context)
         for (spot in EdgeKeys.SPOTS) {
             along[spot.index] = EdgeKeys.positionPx(resolver, spot, long)

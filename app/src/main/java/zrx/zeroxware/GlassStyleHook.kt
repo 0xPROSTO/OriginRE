@@ -141,16 +141,16 @@ internal object GlassStyleHook {
         return Style(
             Settings.Global.getInt(resolver, SETTING_HIGHLIGHTS, 1) != 0,
             Settings.Global.getInt(resolver, SETTING_TINT, 0),
-            Settings.Global.getInt(resolver, SETTING_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f,
-            Settings.Global.getInt(resolver, SETTING_TONE, 0).coerceIn(-100, 100) / 100f,
-            percent(resolver, SETTING_BLUR, 0, 200),
-            percent(resolver, SETTING_SHADE_BLUR, 0, 200),
-            percent(resolver, SETTING_REFRACTION, 0, 250),
-            percent(resolver, SETTING_LIQUID, 25, 250),
-            percent(resolver, SETTING_FROST, 0, 300),
-            percent(resolver, SETTING_STROKE_ALPHA, 0, 300),
-            percent(resolver, SETTING_STROKE_WIDTH, 50, 400),
-            percent(resolver, SETTING_SATURATION, 0, 200),
+            Settings.Global.getInt(resolver, SETTING_TINT_STRENGTH, 40).coerceIn(0, TYPED_MAX) / 100f,
+            Settings.Global.getInt(resolver, SETTING_TONE, 0).coerceIn(-TYPED_MAX, TYPED_MAX) / 100f,
+            percent(resolver, SETTING_BLUR, 0),
+            percent(resolver, SETTING_SHADE_BLUR, 0),
+            percent(resolver, SETTING_REFRACTION, 0),
+            percent(resolver, SETTING_LIQUID, 1),
+            percent(resolver, SETTING_FROST, 0),
+            percent(resolver, SETTING_STROKE_ALPHA, 0),
+            percent(resolver, SETTING_STROKE_WIDTH, 1),
+            percent(resolver, SETTING_SATURATION, 0),
             Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1
         ).also {
             cached = it
@@ -158,8 +158,9 @@ internal object GlassStyleHook {
         }
     }
 
-    private fun percent(resolver: android.content.ContentResolver, key: String, min: Int, max: Int) =
-        Settings.Global.getInt(resolver, key, 100).coerceIn(min, max) / 100f
+    /** A slider's percent, as far past the slider as it can be typed ([IntRange.typed]). */
+    private fun percent(resolver: android.content.ContentResolver, key: String, least: Int) =
+        Settings.Global.getInt(resolver, key, 100).coerceIn(least, TYPED_MAX) / 100f
 
     fun install() {
         if (installed) return
@@ -228,7 +229,7 @@ internal object GlassStyleHook {
                         // Only the shade's background animates its blur this way in SystemUI.
                         "setMaterialBlurRadius" -> (args[0] as? Float)?.let {
                             val shade = if (android.app.Application.getProcessName() == SYSTEM_UI) style.shadeBlur else 1f
-                            args[0] = it * style.blur * shade
+                            args[0] = it * (style.blur * shade).coerceAtMost(TYPED_MAX / 100f)
                         }
                         // The shade's blurred backdrop (VivoDynamicBlurBg) shrinks to 92 % as it opens.
                         "setMaterialScale" -> if (!style.shadeZoom && systemUi() && args.firstOrNull() is Float) args[0] = 1f
@@ -443,7 +444,7 @@ internal object GlassStyleHook {
         val tint = 0
         val tintOpacity = 0f
         val tone = if (style.tone > 0f) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-        val toneOpacity = 0.45f * abs(style.tone)
+        val toneOpacity = (0.45f * abs(style.tone)).coerceAtMost(1f)
         runCatching { method.invoke(view, tint, tintOpacity, 0, tone, toneOpacity, 0, 0, 0f, 0) }
             .onFailure { HookDiagnostics.event(TAG, "OVERLAY_FAILED", view.javaClass.name, it) }
     }

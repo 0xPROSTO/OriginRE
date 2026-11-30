@@ -193,16 +193,16 @@ fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
 internal fun glassStyle(values: Values) = GlassStyleHook.Style(
     values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true),
     values.int(GlassStyleHook.SETTING_TINT, 0),
-    values.int(GlassStyleHook.SETTING_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f,
-    values.int(GlassStyleHook.SETTING_TONE, 0).coerceIn(-100, 100) / 100f,
-    values.int(GlassStyleHook.SETTING_BLUR, 100).coerceIn(0, 200) / 100f,
-    values.int(GlassStyleHook.SETTING_SHADE_BLUR, 100).coerceIn(0, 200) / 100f,
-    values.int(GlassStyleHook.SETTING_REFRACTION, 100).coerceIn(0, 250) / 100f,
-    values.int(GlassStyleHook.SETTING_LIQUID, 100).coerceIn(25, 250) / 100f,
-    values.int(GlassStyleHook.SETTING_FROST, 100).coerceIn(0, 300) / 100f,
-    values.int(GlassStyleHook.SETTING_STROKE_ALPHA, 100).coerceIn(0, 300) / 100f,
-    values.int(GlassStyleHook.SETTING_STROKE_WIDTH, 100).coerceIn(50, 400) / 100f,
-    values.int(GlassStyleHook.SETTING_SATURATION, 100).coerceIn(0, 200) / 100f
+    values.int(GlassStyleHook.SETTING_TINT_STRENGTH, 40).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_TONE, 0).coerceIn(-TYPED_MAX, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_SHADE_BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_REFRACTION, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_LIQUID, 100).coerceIn(1, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_FROST, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_STROKE_ALPHA, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_STROKE_WIDTH, 100).coerceIn(1, TYPED_MAX) / 100f,
+    values.int(GlassStyleHook.SETTING_SATURATION, 100).coerceIn(0, TYPED_MAX) / 100f
 )
 
 /** vivo's real glass on three plates over a busy backdrop, following the sliders live. */

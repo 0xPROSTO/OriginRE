@@ -173,7 +173,7 @@ internal object IconJiggle {
         }
         val density = activity.resources.displayMetrics.density
         val t = now / 1_000_000f
-        val strength = SettingCache.int(SETTING_STRENGTH, STRENGTH_DEFAULT).coerceIn(STRENGTHS) / 100f
+        val strength = SettingCache.int(SETTING_STRENGTH, STRENGTH_DEFAULT).coerceIn(STRENGTHS.typed()) / 100f
         val bob = BOB_DP * density * amount * strength
         for (ref in moving) {
             val view = ref.get() ?: continue

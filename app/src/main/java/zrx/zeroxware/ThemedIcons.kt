@@ -32,6 +32,9 @@ import kotlin.math.roundToInt
 object ThemedIcons {
     /** Legacy icons are wrapped as the foreground of an adaptive icon with this inset. */
     private const val LEGACY_INSET = 0.18f
+    /** The glyph's size, percent; past the second only its middle is left on the plate. */
+    val SCALES = 65..118
+    val SCALES_TYPED = 10..300
 
     private fun asAdaptive(icon: Drawable, backdrop: Int): AdaptiveIconDrawable =
         icon as? AdaptiveIconDrawable ?: AdaptiveIconDrawable(ColorDrawable(backdrop), InsetDrawable(icon, LEGACY_INSET))
@@ -50,7 +53,7 @@ object ThemedIcons {
         val saved = canvas.save()
         shape.iconMask?.let(canvas::clipPath)
         canvas.drawColor(plateColor)
-        val span = size * (1f + 2f * AdaptiveIconDrawable.getExtraInsetFraction()) * scale.coerceIn(0.65f, 1.18f)
+        val span = size * (1f + 2f * AdaptiveIconDrawable.getExtraInsetFraction()) * scale.coerceIn(SCALES_TYPED.first / 100f, SCALES_TYPED.last / 100f)
         val start = ((size - span) / 2f).roundToInt()
         glyph.setBounds(start, start, start + span.roundToInt(), start + span.roundToInt())
         glyph.draw(canvas)
@@ -113,7 +116,7 @@ object ThemedIcons {
         val layer = canvas.saveLayer(null, null)
         // The 72dp visible area of a 108dp adaptive layer maps onto the plate.
         val side = if (width == height) maxOf(plate.bounds.width(), plate.bounds.height()) else minOf(plate.bounds.width(), plate.bounds.height())
-        val layerSize = side * 1.5f * scale.coerceIn(0.65f, 1.18f)
+        val layerSize = side * 1.5f * scale.coerceIn(SCALES_TYPED.first / 100f, SCALES_TYPED.last / 100f)
         // The glyph is drawn in a square of [size] centred on the plate.
         val glyphOrigin = canvas.save()
         canvas.translate(

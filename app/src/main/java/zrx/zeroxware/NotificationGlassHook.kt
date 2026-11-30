@@ -265,7 +265,7 @@ object NotificationGlassHook {
         val component = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull()
         val appIcon = if (component == null) ThemedIcons.rawApplicationIcon(context, pkg) else null
         if (glass == 2) {
-            val scale = (Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100).coerceIn(65, 118) / 100f
+            val scale = (Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
             ThemedIcons.renderAospThemedLive(
                 context, appIcon ?: BitmapDrawable(context.resources, original), pkg, original.width, true, scale, original, component, original.height
             )?.let { return it }

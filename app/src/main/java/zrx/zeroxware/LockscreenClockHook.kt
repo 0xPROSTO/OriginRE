@@ -144,10 +144,10 @@ object LockscreenClockHook {
         if (!enabled) return
         val density = attached.container.resources.displayMetrics.density
         attached.clock.configure(
-            Settings.Global.getInt(resolver, Keys.LOCK_CLOCK_SCALE, 100).coerceIn(50, 160) / 100f,
+            Settings.Global.getInt(resolver, Keys.LOCK_CLOCK_SCALE, 100).coerceIn(1, TYPED_MAX) / 100f,
             Settings.Global.getInt(resolver, Keys.LOCK_CLOCK_DATE, 0) == 1
         )
-        attached.offset = Settings.Global.getInt(resolver, Keys.LOCK_CLOCK_OFFSET, 0).coerceIn(-120, 120) * density
+        attached.offset = Settings.Global.getInt(resolver, Keys.LOCK_CLOCK_OFFSET, 0).coerceIn(-TYPED_MAX, TYPED_MAX) * density
         observer.addOnPreDrawListener(attached.follow)
         reportChildren(attached)
     }

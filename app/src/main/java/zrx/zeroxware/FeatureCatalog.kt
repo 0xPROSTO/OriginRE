@@ -56,7 +56,9 @@ class SliderOption(
     restart: Restart? = null, visible: (Values) -> Boolean = { true },
     summary: Txt? = null,
     /** What the two ends of the slider do, shown under it. */
-    val ends: Pair<Txt, Txt>? = null
+    val ends: Pair<Txt, Txt>? = null,
+    /** What may be typed by hand, past the slider's ends too (with a warning); the hooks take all of it. */
+    val typed: IntRange = range.typed()
 ) : Option(key, title, summary, restart, visible)
 
 class Choice(val value: String, val title: Txt)
@@ -213,7 +215,7 @@ object FeatureCatalog {
                     SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("Живое стекло и под маленькими значками папок", "Live glass under the small icons of folders too"), restart = Restart.LAUNCHER, visible = ::glassIcons),
                     SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Части цветного логотипа сохраняют свою прозрачность, как прозрачные значки iOS", "Parts of a coloured logo keep their own opacity, like iOS clear icons"), restart = Restart.LAUNCHER,
                         visible = { glassIcons(it) && !it.on(Keys.GLASS_KEEP_ICONS) }),
-                    SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, 65..118, "%", Restart.LAUNCHER,
+                    SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, ThemedIcons.SCALES, "%", Restart.LAUNCHER, typed = ThemedIcons.SCALES_TYPED,
                         visible = { it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) })
                 )),
                 Group(Txt("Значки OxygenOS", "OxygenOS icons"), listOf(
@@ -222,10 +224,10 @@ object FeatureCatalog {
                     FLUX_COLOR,
                     BlockOption("flux_shapes", visible = ::flux),
                     FLUX_SHAPE,
-                    SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxIcons.RADIUS_DEFAULT, FluxIcons.RADII, "", Restart.LAUNCHER,
+                    SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxIcons.RADIUS_DEFAULT, FluxIcons.RADII, "", Restart.LAUNCHER, typed = FluxIcons.RADII_TYPED,
                         visible = { flux(it) && it.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT) == FluxIcons.SHAPE_SQUARE },
                         ends = Txt("Квадрат", "Square") to Txt("Круг", "Circle")),
-                    SliderOption(FluxIcons.SETTING_SIZE, Txt("Размер значков", "Icon size"), FluxIcons.SIZE_DEFAULT, FluxIcons.SIZES, "", Restart.LAUNCHER,
+                    SliderOption(FluxIcons.SETTING_SIZE, Txt("Размер значков", "Icon size"), FluxIcons.SIZE_DEFAULT, FluxIcons.SIZES, "", Restart.LAUNCHER, typed = FluxIcons.SIZES_TYPED,
                         visible = ::flux, summary = Txt("Шкала OnePlus: 56 — по умолчанию, как значки vivo", "OnePlus's scale: 56 is the default, as large as vivo's icons"),
                         ends = Txt("Меньше", "Smaller") to Txt("Больше", "Larger"))
                 ), Txt("Значки без монохромного слоя перекрашиваются по яркости картинки, как в OxygenOS. Цвета меняются вместе с обоями: рабочий стол перезапустится сам, когда вы с него уйдёте.",
@@ -246,7 +248,7 @@ object FeatureCatalog {
                         visible = { it.on(AppLaunchMotion.SETTING) },
                         summary = Txt("Насколько дальний край окна обгоняет ближний к значку", "How far the window's far edge runs ahead of the edge near the icon"),
                         ends = Txt("Едва заметно", "Faint") to Txt("Сильно", "Strong")),
-                    SliderOption(AppLaunchMotion.SETTING_TILT, Txt("Закрытие", "Close"), AppLaunchMotion.TILT_DEFAULT, AppLaunchMotion.TILTS, "%",
+                    SliderOption(AppLaunchMotion.SETTING_TILT, Txt("Закрытие", "Close"), AppLaunchMotion.TILT_DEFAULT, AppLaunchMotion.TILTS, "%", typed = AppLaunchMotion.TILTS_TYPED,
                         visible = { it.on(AppLaunchMotion.SETTING) },
                         summary = Txt("0 % — окно втягивается воронкой, как в macOS; 100 % — наклоняется карточкой с прямыми краями, как в iOS", "0 % draws the window back as a funnel, as on macOS; 100 % tilts it like a card with straight sides, as on iOS"),
                         ends = Txt("Воронка", "Funnel") to Txt("Карточка", "Card")),
@@ -262,7 +264,7 @@ object FeatureCatalog {
                         visible = { it.on(AppLaunchMotion.SETTING) },
                         summary = Txt("Насколько скорость свайпа уносит окно, закрытое жестом, — и открытое приложение, и ещё открывающееся: 0 % — всегда с места, 100 % — как у vivo, 200 % — вдвое сильнее", "How far the swipe's speed carries a window closed by the gesture, an open app and one still opening alike: 0 % always starts from rest, 100 % is vivo's own, 200 % twice as hard"),
                         ends = Txt("С места", "From rest") to Txt("Сильнее", "Harder")),
-                    SliderOption(AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT, AppLaunchMotion.DURATIONS, "%",
+                    SliderOption(AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT, AppLaunchMotion.DURATIONS, "%", typed = AppLaunchMotion.DURATIONS_TYPED,
                         summary = Txt("Открытие и закрытие приложений с рабочего стола; 100 % — как у vivo", "Opening and closing apps from the home screen; 100 % is vivo's own"),
                         ends = Txt("Быстрее", "Faster") to Txt("Медленнее", "Slower"))
                 ), Txt("Окно рисует модуль, а пружины и время берёт у анимации vivo. Поэтому прерывание, разворот открытия в закрытие, свайп в недавние, быстрое повторное открытие и перелистывание стола во время закрытия работают как обычно. Воронка тянется к значку: вниз к доку, вверх к верхним рядам, вбок к значкам у края. Форма — по мотивам HyperSpring. Применяется сразу.",
@@ -372,7 +374,7 @@ object FeatureCatalog {
                         default = true, visible = { it.on(CoverSheet.SETTING) && !it.on(CoverSheet.GLASS_ONLY) }),
                     SwitchOption(SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"), Txt("Как на экране блокировки: список прижат к низу листа, длинный начинается с середины экрана и прокручивается вверх до часов", "As on the lock screen: the list stands at the bottom of the sheet, a long one starts halfway down and scrolls up to the clock"), visible = { it.on(CoverSheet.SETTING) }),
                     SwitchOption(CoverSheet.ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Пиксельные девочки с экрана блокировки вместо крупных часов; дата над ними — как на экране блокировки", "The lock screen's pixel-art girls instead of the big clock; the date above them as on the lock screen"), visible = { it.on(CoverSheet.SETTING) }),
-                    SliderOption(CoverSheet.CLOCK_SCALE, Txt("Размер часов", "Clock size"), CoverSheet.CLOCK_SCALE_DEFAULT, CoverSheet.CLOCK_SCALES, "%",
+                    SliderOption(CoverSheet.CLOCK_SCALE, Txt("Размер часов", "Clock size"), CoverSheet.CLOCK_SCALE_DEFAULT, CoverSheet.CLOCK_SCALES, "%", typed = CoverSheet.CLOCK_SCALES_TYPED,
                         visible = { it.on(CoverSheet.SETTING) },
                         summary = Txt("Часы и дата на листе; крупнее 100 % — список уведомлений опускается под них. Нажатие на время открывает часы, на дату — календарь", "The clock and date on the sheet; above 100 % the notification list moves down below them. Tapping the time opens the clock, the date the calendar"),
                         ends = Txt("Мельче", "Smaller") to Txt("Крупнее", "Bigger"))
@@ -392,7 +394,7 @@ object FeatureCatalog {
                 Group(Txt("Выдвижные кнопки", "Pop Out buttons"), listOf(
                     SwitchOption(EdgeKeys.SETTING_ENABLED, Txt("Выдвижные кнопки", "Pop Out buttons"), Txt("Край экрана вдавливается у нажатой кнопки питания или громкости", "The screen edge dents next to a pressed power or volume key")),
                     SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Ассистент на кнопке питания", "Assistant on power hold"), Txt("Удержание 0,5 с открывает Gemini вместо меню питания. Питание + громкость вверх по-прежнему открывают меню", "Hold for 0.5 s to open Gemini instead of the power menu. Power + volume up still opens the menu")),
-                    SliderOption(EdgeKeys.SETTING_DEPTH, Txt("Глубина", "Depth"), EdgeKeys.DEFAULT_DEPTH.toInt(), 2..30, " dp", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
+                    SliderOption(EdgeKeys.SETTING_DEPTH, Txt("Глубина", "Depth"), EdgeKeys.DEFAULT_DEPTH.toInt(), EdgeKeys.DEPTHS, " dp", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
                     SliderOption(EdgeKeys.SPOTS[0].position, Txt("Громкость вверх", "Volume up"), EdgeKeys.SPOTS[0].defaultPx, 0..EdgeKeys.MAX_POSITION_PX, " px", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
                     SliderOption(EdgeKeys.SPOTS[1].position, Txt("Громкость вниз", "Volume down"), EdgeKeys.SPOTS[1].defaultPx, 0..EdgeKeys.MAX_POSITION_PX, " px", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
                     SliderOption(EdgeKeys.SPOTS[2].position, Txt("Питание", "Power"), EdgeKeys.SPOTS[2].defaultPx, 0..EdgeKeys.MAX_POSITION_PX, " px", visible = { it.on(EdgeKeys.SETTING_ENABLED) }),
