@@ -1,12 +1,9 @@
 package zrx.zeroxware
 
-import android.app.WallpaperManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -393,6 +390,8 @@ internal object CoverSheet {
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "list top padding", it) }
         this.loader = loader
+        // A frame of a live wallpaper may come once the sheet is down already.
+        SheetWallpaper.onChanged = { wallView?.get()?.postInvalidate() }
         Cards.install(loader)
         ClearAll.install(loader)
         SheetExit.install(loader)
@@ -401,6 +400,7 @@ internal object CoverSheet {
 
     private fun attach(owner: Any, loader: ClassLoader) {
         controller = owner
+        HookDiagnostics.currentApplication()?.let(SheetWallpaper::watch)
         fields = runCatching {
             val vivo = HookDiagnostics.findClass(PANEL_CONTROLLER, false, loader)
             val shade = HookDiagnostics.findClass(NOTIFICATION_PANEL, false, loader)
@@ -555,7 +555,7 @@ internal object CoverSheet {
         }
         // Added again once the system has taken the window away (its view then has no parent).
         if (wallView?.get()?.parent == null) wallView = wallWindow(holder.context)?.let(::WeakReference)
-        if (!SettingCache.on(GLASS_ONLY)) Wallpaper.load(holder.context)
+        if (!SettingCache.on(GLASS_ONLY)) SheetWallpaper.load(holder.context)
         if (qsCenter?.get()?.parent !== holder) {
             qsCenter = (0 until holder.childCount).map(holder::getChildAt).firstOrNull { "QSCenter" in it.javaClass.name }?.let(::WeakReference)
         }
@@ -1513,8 +1513,9 @@ internal object CoverSheet {
     }
 
     /**
-     * The lock screen wallpaper, still and full screen, a little dimmed for the clock (the dim is in
-     * the bitmaps). Coming in it is a blurred copy first that then comes into focus ([setSharp]).
+     * The lock screen wallpaper ([SheetWallpaper]), still and full screen, a little dimmed for the
+     * clock (the dim is in the bitmaps). Coming in it is a blurred copy first that then comes into
+     * focus ([setSharp]).
      */
     private class Wall(context: Context) : View(context) {
         init { keepColors(this) }
@@ -1536,11 +1537,11 @@ internal object CoverSheet {
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat()
             val h = height.toFloat()
-            val wallpaper = Wallpaper.bitmap
-            val blurred = Wallpaper.blurred
+            val wallpaper = SheetWallpaper.bitmap
+            val blurred = SheetWallpaper.blurred
             if (wallpaper == null) {
                 canvas.drawColor(0xFF181819.toInt())
-                if (Wallpaper.loading) postInvalidateDelayed(100L)
+                if (SheetWallpaper.loading) postInvalidateDelayed(100L)
                 return
             }
             if (sharp < 1f && blurred != null) {
@@ -1729,124 +1730,6 @@ internal object CoverSheet {
             dateBox.set(w / 2f - dateHalf, dateBaseline - datePaint.textSize * DATE_CAP, w / 2f + dateHalf, dateBaseline + datePaint.textSize * 0.25f)
             val timeHalf = timePaint.measureText(time) / 2f
             timeBox.set(w / 2f - timeHalf, timeBaseline - timePaint.textSize * DIGIT_HEIGHT, w / 2f + timeHalf, timeBaseline)
-        }
-    }
-
-    /**
-     * The lock screen wallpaper, read on a worker thread (only the part the screen shows), dimmed
-     * a little for the clock, and a small blurred copy of it for its fade in. Read again when the
-     * wallpaper changed.
-     */
-    private object Wallpaper {
-        /** The dim over the picture. */
-        private const val DIM = 0x26000000
-        /** The blurred copy: this much smaller, box-blurred this wide, this many times (about a 30 px blur on screen). */
-        private const val BLUR_SCALE = 12
-        private const val BLUR_RADIUS = 2
-        private const val BLUR_PASSES = 3
-
-        @Volatile
-        var bitmap: Bitmap? = null
-        @Volatile
-        var blurred: Bitmap? = null
-        @Volatile
-        var loading = false
-            private set
-        private var loadedId = -1
-        private var loadedAt = 0L
-
-        /** One worker for every opening's look at the wallpaper, gone after a while unused. */
-        private val worker by lazy {
-            java.util.concurrent.ThreadPoolExecutor(0, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { task ->
-                Thread({
-                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                    task.run()
-                }, "ZeroXWareCoverSheet")
-            }
-        }
-
-        fun load(context: Context) {
-            if (loading) return
-            loading = true
-            val app = context.applicationContext
-            worker.execute {
-                runCatching {
-                    val manager = WallpaperManager.getInstance(app)
-                    val lockId = runCatching { manager.getWallpaperId(WallpaperManager.FLAG_LOCK) }.getOrDefault(-1)
-                    val id = if (lockId > 0) lockId else runCatching { manager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) }.getOrDefault(-1)
-                    // The same wallpaper (or, with no id to tell, read under 10 minutes ago): nothing to do.
-                    val fresh = if (id > 0) id == loadedId else SystemClock.uptimeMillis() - loadedAt < 10 * 60_000L
-                    if (bitmap != null && fresh) return@runCatching
-                    val file = manager.getWallpaperFile(WallpaperManager.FLAG_LOCK) ?: manager.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)
-                    val metrics = app.resources.displayMetrics
-                    val screenW = min(metrics.widthPixels, metrics.heightPixels)
-                    val screenH = max(metrics.widthPixels, metrics.heightPixels)
-                    file?.use { pfd ->
-                        @Suppress("DEPRECATION")
-                        val decoder = BitmapRegionDecoder.newInstance(pfd.fileDescriptor, false)!!
-                        var decoded = try {
-                            val w = decoder.width
-                            val h = decoder.height
-                            // A picture wider than the screen's shape is cropped from its left, as vivo crops it.
-                            val cropW = min(w, (h * screenW.toFloat() / screenH).toInt().coerceAtLeast(1))
-                            val options = BitmapFactory.Options().apply {
-                                inPreferredConfig = Bitmap.Config.ARGB_8888
-                                inSampleSize = max(1, (h / screenH.toFloat()).toInt())
-                                inMutable = true
-                            }
-                            decoder.decodeRegion(Rect(0, 0, cropW, h), options)
-                        } finally {
-                            decoder.recycle()
-                        }
-                        if (!decoded.isMutable) decoded = decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
-                        Canvas(decoded).drawColor(DIM)
-                        blurred = blur(decoded)
-                        bitmap = decoded.copy(Bitmap.Config.HARDWARE, false)?.also { decoded.recycle() } ?: decoded
-                        loadedId = id
-                        loadedAt = SystemClock.uptimeMillis()
-                    }
-                }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "lock wallpaper", it) }
-                loading = false
-            }
-        }
-
-        private fun blur(source: Bitmap): Bitmap {
-            val w = (source.width / BLUR_SCALE).coerceAtLeast(1)
-            val h = (source.height / BLUR_SCALE).coerceAtLeast(1)
-            val small = Bitmap.createScaledBitmap(source, w, h, true)
-            val px = IntArray(w * h)
-            small.getPixels(px, 0, w, 0, 0, w, h)
-            if (small !== source) small.recycle()
-            val tmp = IntArray(px.size)
-            repeat(BLUR_PASSES) {
-                boxPass(px, tmp, h, w, 1, w) // along the rows
-                boxPass(tmp, px, w, h, w, 1) // along the columns
-            }
-            val out = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
-            return out.copy(Bitmap.Config.HARDWARE, false)?.also { out.recycle() } ?: out
-        }
-
-        /** One box blur along lines of [length] pixels [step] apart, [lines] of them [stride] apart, edges clamped. */
-        private fun boxPass(from: IntArray, to: IntArray, lines: Int, length: Int, step: Int, stride: Int) {
-            val n = 2 * BLUR_RADIUS + 1
-            for (line in 0 until lines) {
-                val base = line * stride
-                fun at(i: Int) = from[base + i.coerceIn(0, length - 1) * step]
-                var a = 0; var r = 0; var g = 0; var b = 0
-                for (k in -BLUR_RADIUS..BLUR_RADIUS) {
-                    val c = at(k)
-                    a += c ushr 24; r += c shr 16 and 0xFF; g += c shr 8 and 0xFF; b += c and 0xFF
-                }
-                for (i in 0 until length) {
-                    to[base + i * step] = (a / n shl 24) or (r / n shl 16) or (g / n shl 8) or (b / n)
-                    val out = at(i - BLUR_RADIUS)
-                    val inn = at(i + BLUR_RADIUS + 1)
-                    a += (inn ushr 24) - (out ushr 24)
-                    r += (inn shr 16 and 0xFF) - (out shr 16 and 0xFF)
-                    g += (inn shr 8 and 0xFF) - (out shr 8 and 0xFF)
-                    b += (inn and 0xFF) - (out and 0xFF)
-                }
-            }
         }
     }
 
