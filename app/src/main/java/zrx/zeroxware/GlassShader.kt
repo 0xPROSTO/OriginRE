@@ -393,37 +393,20 @@ internal object GlassShader {
                 }
             }
             if (uLight1Intensity > 0.0 && uLight1StrokeWidth > 0.0) {
-                float zPx = uLight1StrokeWidth / 4.0;
-                float u = (x - 1.0) / zPx;
-                float power = uLight1Intensity * 2.0;
-                float luma = dot(col.rgb, float3(0.299, 0.587, 0.114));
-                // Vivo's own care for an HDR screen: a bright backdrop needs less light on it.
-                if (uHdrSdrRatio > 1.0 && uLight1Intensity != 0.24 && uLight1Intensity != 0.48) {
-                    power *= mix(1.0, 0.15 / uHdrSdrRatio, smoothstep(0.0, 0.5, luma));
-                }
-                float lobe = 0.5;
+                float u = x / (uLight1StrokeWidth / 4.0);
+                float3 vib = saturation(col.rgb, uLight1Saturation);
+                float lobe = 1.0;
                 if (uLight1LengthL != -2.0 && uLight1LengthR != -2.0) {
-                    // Two opposite lights near the corners: upper left and lower right, closer to
-                    // the top and the bottom of wide glass. Near enough to fade along a straight side.
-                    float broad = smoothstep(1.1, 3.0, halfSize.x / max(halfSize.y, 1.0));
-                    float turn = uLight1Rad - 0.785 * mix(1.0, 0.3, broad);
-                    float2 at = float2(sin(turn), -cos(turn)) * length(halfSize) * mix(1.9, 3.0, broad);
-                    float2 ln = safeNormalize(lightNormal);
-                    float l1 = uLight1LengthL > 0.0 ? pow(max(dot(ln, normalize(at - local)), 0.0), 2.4) : 0.0;
-                    float l2 = uLight1LengthR > 0.0 ? pow(max(dot(ln, normalize(-at - local)), 0.0), 2.4) : 0.0;
-                    lobe = l1 + 0.85 * l2;
+                    float nl = dot(safeNormalize(lightNormal), float2(sin(uLight1Rad), -cos(uLight1Rad)));
+                    float lit = nl < 0.0 ? uLight1LengthR : uLight1LengthL;
+                    lobe = lit > 0.0 ? pow(abs(nl), 3.0) : 0.0;
                 }
-                // The glass thickens towards its edge and reads a little lighter there.
-                col.rgb += 0.035 * power * exp(-x * 2.5 / max(wide, 1.0));
-                // A dark contour all round the outline, wider and deeper where no light reaches.
-                float dark = mix(0.27, 0.12, min(lobe * 1.6, 1.0)) * exp(-0.5 * pow(max(u, 0.0) / mix(1.5, 0.7, min(lobe * 1.6, 1.0)), 2.0));
-                col.rgb *= 1.0 - dark * min(power, 1.0);
-                // The bead one pixel inside and its tail, in the backdrop's own colour made vivid.
-                float bead = exp(-0.5 * pow((u - 1.0) / 1.25, 2.0));
-                float tail = 0.28 * exp(-max(u - 1.0, 0.0) / 4.5);
-                float3 vivid = clamp(luma + (col.rgb - luma) * (1.0 + 4.0 * uLight1Saturation), 0.0, 1.0) + 0.06;
-                vivid /= max(max(vivid.r, vivid.g), vivid.b);
-                col.rgb += uLightColor.rgb * mix(float3(1.0), vivid, 0.6) * power * 0.42 * lobe * (bead + tail);
+                float bead = smoothstep(0.0, 1.0, u) * exp(-max(u - 1.0, 0.0) * 0.55);
+                float tail = 0.10 * exp(-u / 9.0);
+                col.rgb = mix(col.rgb, vib, min(1.0, (bead + tail) * lobe));
+                col.rgb += uLightColor.rgb * uLight1Intensity * (bead * 0.75 + tail) * lobe;
+                // A dark contour just inside the outline where the light does not reach.
+                col.rgb *= 1.0 - 0.22 * (1.0 - lobe) * exp(-u * 0.6);
             }
             if (x <= uLight2StrokeWidth) {
                 float l2 = max(dot(safeNormalize(lightNormal), float2(sin(uLight2Rad), -cos(uLight2Rad))), 0.0);
