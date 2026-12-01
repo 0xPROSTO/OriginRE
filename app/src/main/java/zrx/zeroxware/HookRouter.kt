@@ -19,6 +19,7 @@ object HookRouter {
 
     fun handle(target: HookPackage) {
         val loader = target.classLoader
+        if (target.packageName in GlassShader.PACKAGES) guarded("GlassShader") { GlassShader.install(target.processName) }
         if (target.packageName in GlassStyleHook.PACKAGES) guarded("GlassStyleHook") { GlassStyleHook.install() }
         when (target.packageName) {
             SYSTEM -> guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }

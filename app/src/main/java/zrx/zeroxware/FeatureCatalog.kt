@@ -48,7 +48,9 @@ class SwitchOption(
     key: String, title: Txt, summary: Txt?, val default: Boolean = false, restart: Restart? = null,
     visible: (Values) -> Boolean = { true },
     /** Extra root commands for a new value, run before the restart. */
-    val extra: ((Boolean) -> String)? = null
+    val extra: ((Boolean) -> String)? = null,
+    /** A second process that needs the restart too. */
+    val restartToo: Restart? = null
 ) : Option(key, title, summary, restart, visible)
 
 class SliderOption(
@@ -170,6 +172,9 @@ object FeatureCatalog {
                         ends = Txt("Тусклее", "Dimmer") to Txt("Ярче", "Brighter"))
                 )),
                 Group(Txt("Стекло", "Glass"), listOf(
+                    SwitchOption(GlassShader.SETTING, Txt("Как у Apple", "Like Apple"),
+                        Txt("Линза, цветная кайма и блики как в iOS 26. Пробная версия: сначала лаунчер и SystemUI", "Lens, colour fringes and highlights as in iOS 26. A trial: the launcher and SystemUI first"),
+                        restart = Restart.LAUNCHER, restartToo = Restart.SYSTEMUI),
                     SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%",
                         summary = Txt("Насколько размыто то, что за стеклом", "How blurred things behind the glass are"),
                         ends = Txt("Чётко", "Sharp") to Txt("Сильно размыто", "Very blurred")),

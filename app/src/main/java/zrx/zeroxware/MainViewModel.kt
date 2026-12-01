@@ -149,7 +149,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showValue(option.key, value)
         val extra = (option as? SwitchOption)?.extra?.invoke(value == "1").orEmpty()
         queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value, extra) }) {
-            option.restart?.let { needed -> ui.update { it.copy(pendingRestart = it.pendingRestart + needed) } }
+            val needed = setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo)
+            if (needed.isNotEmpty()) ui.update { it.copy(pendingRestart = it.pendingRestart + needed) }
         }
     }
 
