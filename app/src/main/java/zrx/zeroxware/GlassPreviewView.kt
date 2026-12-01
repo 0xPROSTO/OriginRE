@@ -2,19 +2,17 @@ package zrx.zeroxware
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.roundToInt
 
 /**
- * A live sample of the launcher's glass for the Glass settings: a busy backdrop (colour bands,
- * stripes and a word, so blur and refraction both show) under three icon plates that carry vivo's
+ * A live sample of the launcher's glass for the Glass settings: a backdrop of colour and thin
+ * stripes, so blur and refraction both show, under three icon plates that carry vivo's
  * own material. The plates get the calls the launcher makes for its glass icons — measured on the
  * X300 with [GlassStyleHook]'s samples — passed through the same [GlassStyleHook.Style] the hook
  * applies, so a slider here moves the glass the way it moves on the home screen.
@@ -28,12 +26,7 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
         private set
 
     private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFFFFF.toInt(); strokeWidth = 3f * density }
-    private val wordPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
-    }
+    private val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF; strokeWidth = 2f * density }
 
     init {
         setWillNotDraw(false)
@@ -70,16 +63,14 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        bandPaint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xFF3B2A8F.toInt(), 0xFFD9467A.toInt(), 0xFFF2A541.toInt(), 0xFF2BB3A3.toInt()), null, Shader.TileMode.CLAMP)
+        bandPaint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xFF2B2160.toInt(), 0xFF7A4C9A.toInt(), 0xFFF0A27A.toInt()), null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, bandPaint)
         // Diagonal stripes: refraction bends them at the plates' edges.
         var x = -h
         while (x < w) {
             canvas.drawLine(x, h, x + h, 0f, stripePaint)
-            x += 22f * density
+            x += 16f * density
         }
-        wordPaint.textSize = h * 0.42f
-        canvas.drawText("ZeroX", w / 2f, h / 2f + wordPaint.textSize * 0.36f, wordPaint)
     }
 
     private fun applyMaterial(plate: View) {

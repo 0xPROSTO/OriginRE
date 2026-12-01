@@ -43,14 +43,14 @@ class IconConverter(private val context: Context) {
         }.sortedBy { it.label.lowercase(Locale.getDefault()) }
     }
 
-    /** What [pack] covers: of the installed launcher apps, or of everything it has when [everything]. */
-    fun previewPack(pack: IconPack, everything: Boolean): IconPreview {
+    /** What [pack] covers of the installed launcher apps. */
+    fun previewPack(pack: IconPack): IconPreview {
         val packContext = context.createPackageContext(pack.packageName, Context.CONTEXT_IGNORE_SECURITY)
         val filtered = IconPackFilter.read(packContext, pack.packageName)?.byPackage.orEmpty()
         val named = namedDrawables(pack.packageName, filtered.keys)
-        val installed = if (everything) null else launcherPackages()
-        val mapped = if (installed == null) filtered else filtered.filterKeys(installed::contains)
-        val byName = if (installed == null) named else named.filterKeys(installed::contains)
+        val installed = launcherPackages()
+        val mapped = filtered.filterKeys(installed::contains)
+        val byName = named.filterKeys(installed::contains)
         val samples = (mapped.values.asSequence() + byName.values.asSequence()).distinct().take(PREVIEW)
             .mapNotNull { IconPackFilter.drawable(packContext, pack.packageName, it) }.toList()
         return IconPreview(mapped.size, byName.size, samples)

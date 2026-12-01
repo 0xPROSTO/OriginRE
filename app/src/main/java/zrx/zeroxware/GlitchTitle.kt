@@ -1,19 +1,21 @@
 package zrx.zeroxware
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -38,10 +40,16 @@ private const val CYCLE_MS = 2000
 private const val UNIT = 4.8f / 150f
 /** The word's width in em in Montserrat Black with the letter spacing and the shadows around it. */
 private const val WORD_EM = 7.7f
-/** Largest size in the expanded app bar; smaller screens get what fits their width. */
-private val EXPANDED_MAX = 46.sp
-/** Above this the app bar is expanded (headline style), below it is the collapsed title. */
-private val EXPANDED_FROM = 24.sp
+/** Largest size of the big word; smaller screens get what fits their width. */
+private val BIG_MAX = 46.sp
+/** From this on the surrounding style asks for the big word, below it is a title in the app bar. */
+private val BIG_FROM = 24.sp
+
+/** A shadow under the letters, in em: how far down it falls, how soft it is, how dark. */
+private class Cast(val down: Float, val blur: Float, val alpha: Float)
+/** On a light page the white letters have an edge only by these: a tight one and a soft one. */
+private val CASTS = listOf(Cast(0.07f, 0.24f, 0.52f), Cast(0.02f, 0.06f, 0.55f))
+private val CastColor = Color(0xFF1D0B45)
 
 /**
  * Where the pink copy sits at each keyframe, in [UNIT]s (x right, y down); the violet one is
@@ -62,7 +70,7 @@ private val KEYS = arrayOf(
 /**
  * The app's name as in the ZeroXWare logo: Montserrat Black capitals over a pink and a violet
  * copy that circle around them in mirror image, the same keyframes as the forum's logo.
- * Sizes follow the surrounding text style, so the large and the collapsed app bar both fit.
+ * Sizes follow the surrounding text style: the app bar's title or the big word of a page.
  */
 @Composable
 internal fun GlitchTitle(text: String, modifier: Modifier = Modifier) {
@@ -71,22 +79,35 @@ internal fun GlitchTitle(text: String, modifier: Modifier = Modifier) {
         runCatching { FontFamily(Font(GLITCH_FONT, assets, FontWeight.Black)) }.getOrDefault(FontFamily.Default)
     }
     val base = LocalTextStyle.current
-    val phase = rememberInfiniteTransition("glitch").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(CYCLE_MS, easing = LinearEasing)), "phase"
-    )
+    val phase = remember { mutableFloatStateOf(0f) }
+    val onTop = LocalOnTop.current
+    // Under another screen, or with the system's animations off, the word stands still.
+    LaunchedEffect(onTop) {
+        if (!onTop || coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
+        var last = 0L
+        while (true) withInfiniteAnimationFrameMillis { now ->
+            if (last != 0L) phase.floatValue = (phase.floatValue + (now - last) / CYCLE_MS.toFloat()) % 1f
+            last = now
+        }
+    }
+    val light = !MaterialTheme.colorScheme.dark
     val caps = text.uppercase()
     BoxWithConstraints(modifier.clearAndSetSemantics { contentDescription = text; heading() }) {
         val density = LocalDensity.current
         val own = if (base.fontSize.isSpecified) base.fontSize else 28.sp
-        val fontSize = if (own < EXPANDED_FROM) own else with(density) {
-            val fit = if (constraints.hasBoundedWidth) (constraints.maxWidth / WORD_EM).toSp() else EXPANDED_MAX
-            if (fit < EXPANDED_MAX) fit else EXPANDED_MAX
+        val fontSize = if (own < BIG_FROM) own else with(density) {
+            val fit = if (constraints.hasBoundedWidth) (constraints.maxWidth / WORD_EM).toSp() else BIG_MAX
+            if (fit < BIG_MAX) fit else BIG_MAX
         }
         val style = base.copy(fontFamily = family, fontWeight = FontWeight.Black, fontSize = fontSize,
             lineHeight = fontSize * 1.15f, letterSpacing = 0.015.em)
         val size = with(density) { fontSize.toPx() }
         // Like CSS text-shadow: the first shadow (pink) is painted over the second (violet).
         Box {
+            if (light) CASTS.forEach {
+                val shadow = Shadow(CastColor.copy(alpha = it.alpha), Offset(0f, it.down * size), it.blur * size)
+                Layer(caps, style.copy(shadow = shadow), Color.White, phase, size, 0f)
+            }
             Layer(caps, style, GlitchViolet, phase, size, -1f)
             Layer(caps, style, GlitchPink, phase, size, 1f)
             // The letters stay white in both themes, as in the logo.

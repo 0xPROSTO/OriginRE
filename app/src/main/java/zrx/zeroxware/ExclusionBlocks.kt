@@ -3,8 +3,6 @@ package zrx.zeroxware
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -45,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -84,10 +86,10 @@ fun ProgressExclusionsBlock(values: Values, onChange: (String) -> Unit) {
         value = withContext(Dispatchers.IO) { excluded.map { loadApp(context.packageManager, it) } }
     }
     var picking by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
-        Text(t("Без островка", "Kept out of the island"), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
+    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+        Text(t("Исключения", "Exceptions"), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
         Text(
-            if (excluded.isEmpty()) t("Все приложения с прогрессом попадают в островок", "Every app with progress goes to the island")
+            if (excluded.isEmpty()) t("Пока нет: в островке прогресс всех приложений", "None yet: every app's progress goes to the island")
             else t("Прогресс этих приложений остаётся обычным уведомлением", "These apps' progress stays a plain notification"),
             Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -100,12 +102,12 @@ fun ProgressExclusionsBlock(values: Values, onChange: (String) -> Unit) {
                     Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton({ onChange(ProgressExclusions.format(excluded - app.packageName)) }) {
-                    Icon(Icons.Rounded.Close, t("Вернуть в островок", "Back to the island"))
+                    Icon(Icons.Rounded.Close, t("Вернуть в островок: ${app.label}", "Back to the island: ${app.label}"))
                 }
             }
         }
-        FilledTonalButton({ picking = true }, Modifier.padding(start = 20.dp, top = 10.dp)) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Добавить приложение", "Add an app"))
+        FilledTonalButton({ picking = true }, Modifier.padding(start = 20.dp, top = 12.dp)) {
+            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(t("Добавить приложение", "Add an app"))
         }
     }
     if (picking) AppPickerDialog(excluded, { picking = false }) { onChange(ProgressExclusions.format(it)) }
@@ -138,8 +140,8 @@ private fun AppPickerDialog(selected: Set<String>, onDismiss: () -> Unit, onChan
                             val on = app.packageName in chosen
                             Row(
                                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-                                    .clickable { chosen = if (on) chosen - app.packageName else chosen + app.packageName }
-                                    .padding(vertical = 6.dp),
+                                    .toggleable(on, role = Role.Checkbox) { chosen = if (on) chosen - app.packageName else chosen + app.packageName }
+                                    .heightIn(min = 48.dp).padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 AppIcon(app.icon)
@@ -163,7 +165,7 @@ private fun AppPickerDialog(selected: Set<String>, onDismiss: () -> Unit, onChan
 fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
     val devices = BluetoothIsland.seen(values[BluetoothIsland.SETTING_SEEN])
     val excluded = ProgressExclusions.parse(values[BluetoothIsland.SETTING_EXCLUDED])
-    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
         Text(t("Устройства", "Devices"), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
         if (devices.isEmpty()) Text(
             t("Здесь появятся устройства после первого подключения", "Devices appear here after they first connect"),
@@ -173,15 +175,15 @@ fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
             val shown = device.address !in excluded
             Row(
                 Modifier.fillMaxWidth()
-                    .clickable { onChange(ProgressExclusions.format(if (shown) excluded + device.address else excluded - device.address)) }
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .toggleable(shown, role = Role.Switch) { onChange(ProgressExclusions.format(if (shown) excluded + device.address else excluded - device.address)) }
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(device.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(device.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                androidx.compose.material3.Switch(shown, null)
+                RowSwitch(shown)
             }
         }
     }
@@ -210,7 +212,7 @@ fun GlassPreview(values: Values) {
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { GlassPreviewView(it) },
         update = { it.setStyle(style) },
-        modifier = Modifier.fillMaxWidth().height(150.dp)
+        modifier = Modifier.fillMaxWidth().height(112.dp)
     )
 }
 
@@ -221,22 +223,23 @@ internal fun HookProcess(process: HookStatus.ProcessStatus) {
     Column {
         SectionLabel(process.packageName)
         Segment(Place.ALONE) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (process.alive) "pid ${process.pid}" else t("Процесс перезапущен", "The process has restarted"), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
                 process.features.forEach { feature ->
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(if (feature.ok) c.primary else c.error))
-                            Spacer(Modifier.width(12.dp))
+                            Icon(if (feature.ok) Icons.Rounded.Check else Icons.Rounded.PriorityHigh, if (feature.ok) t("Работает", "Works") else t("Проблема", "Problem"),
+                                Modifier.size(16.dp), tint = if (feature.ok) c.primary else c.error)
+                            Spacer(Modifier.width(8.dp))
                             Text(feature.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(t("хуков ${feature.registered} · сработало ${feature.applied}", "${feature.registered} hooks · ${feature.applied} applied"),
                                 style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
                         }
                         feature.problems.forEach { problem ->
-                            Text(problem, Modifier.padding(start = 20.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(problem, Modifier.padding(start = 24.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         }
                         feature.notes.forEach { note ->
-                            Text(note, Modifier.padding(start = 20.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(note, Modifier.padding(start = 24.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

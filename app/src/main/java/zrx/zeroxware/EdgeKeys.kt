@@ -53,8 +53,8 @@ object EdgeKeys {
     }
 
     val SPOTS = listOf(
-        Spot(0, "volume_up", "volume_up_y", 523, 20f, "Громкость +", "Volume +"),
-        Spot(1, "volume_down", "volume_down_y", 734, 20f, "Громкость −", "Volume −"),
+        Spot(0, "volume_up", "volume_up_y", 523, 20f, "Громкость вверх", "Volume up"),
+        Spot(1, "volume_down", "volume_down_y", 734, 20f, "Громкость вниз", "Volume down"),
         Spot(2, "power", "power_y", 1027, 24f, "Питание", "Power"),
     )
 

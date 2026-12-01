@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
@@ -69,8 +70,10 @@ class KeyCalibrationActivity : ComponentActivity() {
             override fun handleOnBackPressed() = leave(keep = false)
         })
         AppLanguage.init(this)
+        val look = getSharedPreferences(MainViewModel.PREFS, 0)
         setContent {
-            ZeroXTheme(dark = true, wallpaperColours = true) {
+            val dark = when (look.getInt(MainViewModel.PREF_THEME, 0)) { 1 -> true; 2 -> false; else -> isSystemInDarkTheme() }
+            ZeroXTheme(dark, look.getBoolean(MainViewModel.PREF_MONET, false)) {
                 Calibration(
                     spots = spots,
                     start = before,
@@ -178,9 +181,9 @@ private fun Calibration(
         val toLocal = constraints.maxHeight / displayHeight
         val screenWidth = constraints.maxWidth.toFloat()
         Column(Modifier.align(Alignment.Center).padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(t("Кнопки на краю", "Edge keys"), style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+            Text(t("Прогиб у кнопок", "Pop Out buttons"), style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
             Text(
-                t("Ведите метку вдоль края, пока серая вмятина не встанет напротив своей кнопки: её длина — длина кнопки. Кнопка на другом крае — перетащите метку туда.",
+                t("Ведите метку вдоль края, пока серый прогиб не встанет напротив своей кнопки: её длина — длина кнопки. Кнопка на другом крае — перетащите метку туда.",
                     "Slide each marker along the edge until its grey dent sits opposite its key: the dent is as long as the key. A key on the other edge: drag its marker across."),
                 Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center
             )

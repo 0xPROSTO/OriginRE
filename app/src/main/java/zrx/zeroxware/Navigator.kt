@@ -1,5 +1,6 @@
 package zrx.zeroxware
 
+import android.view.animation.PathInterpolator
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animate
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -77,7 +80,8 @@ class Navigator(initial: List<Entry>) {
         if (leaving) settle()
         if (!canGoBack) return
         leaving = true
-        run(0f) { drop() }
+        // A card let go by the finger already moves.
+        run(0f, if (again) -2f else 0f) { drop() }
     }
 
     internal fun pull(event: BackEventCompat) {
@@ -86,7 +90,7 @@ class Navigator(initial: List<Entry>) {
         motion?.cancel()
         progress = 1f
         fromLeft = event.swipeEdge == BackEventCompat.EDGE_LEFT
-        pull = event.progress
+        pull = PULL_EASING.getInterpolation(event.progress)
     }
 
     internal fun release() {
@@ -108,15 +112,17 @@ class Navigator(initial: List<Entry>) {
         pull = 0f
     }
 
-    private fun run(target: Float, then: () -> Unit) {
+    private fun run(target: Float, velocity: Float = 0f, then: () -> Unit) {
         motion?.cancel()
         motion = scope.launch {
-            animate(progress, target, 0f, SPRING) { v, _ -> progress = v.coerceIn(0f, 1f) }
+            animate(progress, target, velocity, SPRING) { v, _ -> progress = v.coerceIn(0f, 1f) }
             then()
         }
     }
 
     companion object {
+        /** Android's own curve for the back gesture: quick to answer, slow to the end. */
+        private val PULL_EASING = PathInterpolator(0.1f, 0.1f, 0f, 1f)
         private val SPRING = spring<Float>(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = 0.001f)
         internal val Saver = listSaver<Navigator, String>({ n -> n.stack.map { "${it.id}|${it.route}" } }) { saved ->
             Navigator(saved.map { Entry(it.substringBefore('|').toInt(), it.substringAfter('|')) })
@@ -188,11 +194,14 @@ fun NavigationHost(navigator: Navigator, screen: @Composable (String) -> Unit) {
                         .background(page)
                         // Touches stop at the screen they land on.
                         .pointerInput(Unit) {}
-                ) { states.SaveableStateProvider(entry.id) { screen(entry.route) } }
+                ) { CompositionLocalProvider(LocalOnTop provides top) { states.SaveableStateProvider(entry.id) { screen(entry.route) } } }
             }
         }
     }
 }
+
+/** False for the screen under the top one: it is kept composed, but nothing on it needs to move. */
+val LocalOnTop = compositionLocalOf { true }
 
 private const val PULL_SCALE = 0.1f
 private const val UNDER_SHIFT = 0.2f

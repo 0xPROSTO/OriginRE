@@ -9,6 +9,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,22 +25,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
@@ -65,8 +67,8 @@ import kotlin.math.roundToInt
 internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, state: UiState, model: MainViewModel) {
     val values = state.values
     when (option.key) {
-        "icon_packs" -> Segment(place, flash) { IconPacksBlock(state, model) }
-        "predictive_back" -> SwitchRow(option.title.toString(), t("Предпросмотр при жесте назад", "A preview as you swipe back"), state.predictiveBack, place,
+        "icon_packs" -> IconPacksBlock(state, model, flash)
+        "predictive_back" -> SwitchRow(option.title.toString(), t("Видно, куда вернётесь", "You see where you will return"), state.predictiveBack, place,
             flash = flash, onChange = model::setPredictiveBack)
         "pop_out_editor" -> PopOutEditorRow(place, flash, model)
         "about_banner" -> Segment(place, flash) { AboutBannerBlock(values, model) }
@@ -86,8 +88,8 @@ internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, sta
 
 /** A block pinned under the app bar of its page. */
 @Composable
-internal fun PageHeader(id: String, values: Values) {
-    Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).clip(RoundedCornerShape(24.dp))) {
+internal fun PageHeader(id: String, values: Values, modifier: Modifier) {
+    Box(modifier.clip(RoundedCornerShape(28.dp))) {
         when (id) {
             "glass_preview" -> GlassPreview(values)
             "clock_preview" -> ClockPreview(values)
@@ -100,23 +102,31 @@ private fun ClockPreview(values: Values) {
     val on = values.on(Keys.LOCK_CLOCK_ANIME)
     val scale = values.int(Keys.LOCK_CLOCK_SCALE, 100) / 100f
     val date = values.on(Keys.LOCK_CLOCK_DATE)
+    val shift = (values.int(Keys.LOCK_CLOCK_OFFSET, 0) / CLOCK_SHIFT_MOST).coerceIn(-1f, 1f)
     Box(
-        Modifier.fillMaxWidth().height(180.dp)
+        Modifier.fillMaxWidth().height(136.dp)
             .background(Brush.linearGradient(listOf(Color(0xFF2B2160), Color(0xFF7A4C9A), Color(0xFFF0A27A)))),
         contentAlignment = Alignment.Center
     ) {
         if (!on) Text(t("Системные часы OriginOS", "OriginOS clock"), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium)
         else AndroidView(
             factory = { LockClockView(it).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> centre() } } },
-            update = { it.configure(scale * 0.6f, date); it.centre() },
+            update = { it.configure(scale * CLOCK_PREVIEW, date); it.tag = shift; it.centre() },
             modifier = Modifier.fillMaxSize()
         )
     }
 }
 
-/** The clock grows from its top; here it stands in the middle of the preview. */
+/** The preview's scale to the lock screen. */
+private const val CLOCK_PREVIEW = 0.46f
+
+/** The end of the shift's slider, dp. */
+private const val CLOCK_SHIFT_MOST = 120f
+
+/** The clock grows from its top; here it stands in the middle of the preview, and the shift (its tag, -1..1) takes it to the edges. */
 private fun LockClockView.centre() {
-    translationY = (height - faceHeight - dateHeight) / 2f
+    val room = ((height - faceHeight - dateHeight) / 2f).coerceAtLeast(0f)
+    translationY = room * (1f + 0.9f * (tag as? Float ?: 0f))
 }
 
 // ------------------------------------------------------------------ keys
@@ -125,8 +135,8 @@ private fun LockClockView.centre() {
 private fun PopOutEditorRow(place: Place, flash: Boolean, model: MainViewModel) {
     val context = LocalContext.current
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { model.refreshValues() }
-    LinkRow(t("Настроить на экране", "Edit on screen"), t("Перетащите выступы к кнопкам", "Drag the bulges to the keys"),
-        place, Icons.Rounded.Tune, flash = flash) { launcher.launch(Intent(context, KeyCalibrationActivity::class.java)) }
+    LinkRow(t("Настроить на экране", "Edit on screen"), t("Поставьте метки напротив кнопок", "Set the markers opposite the keys"),
+        place, flash = flash, trailing = { Chevron() }) { launcher.launch(Intent(context, KeyCalibrationActivity::class.java)) }
 }
 
 // ------------------------------------------------------------------ About phone
@@ -135,13 +145,15 @@ private fun PopOutEditorRow(place: Place, flash: Boolean, model: MainViewModel) 
 @Composable
 private fun AboutSpecsBlock(values: Values, model: MainViewModel) {
     val saved = AboutSpecs.rows.associate { it.key to (AboutSpecs.decode(values[it.key]) ?: "") }
-    val texts = remember(saved) { mutableStateMapOf<String, String>().apply { putAll(saved) } }
+    // What is typed but not applied outlives leaving the page and turning the phone.
+    val texts = saved + model.specsDraft
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AboutSpecs.rows.forEach { row ->
-            OutlinedTextField(texts[row.key].orEmpty(), { texts[row.key] = it }, Modifier.fillMaxWidth(),
-                label = { Text(row.title.toString()) }, placeholder = { Text(t("Как в системе", "As in the system")) }, singleLine = true)
+        AboutSpecs.rows.forEachIndexed { i, row ->
+            OutlinedTextField(texts[row.key].orEmpty(), { model.specsDraft[row.key] = it }, Modifier.fillMaxWidth(),
+                label = { Text(row.title.toString()) }, placeholder = { Text(t("Как в системе", "As in the system")) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = if (i < AboutSpecs.rows.lastIndex) ImeAction.Next else ImeAction.Done))
         }
-        Button({ model.setAboutSpecs(texts.toMap()) }, Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp), enabled = texts.toMap() != saved) {
+        Button({ model.setAboutSpecs(texts) }, Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp), enabled = texts != saved) {
             Text(t("Применить", "Apply"))
         }
     }
@@ -171,9 +183,9 @@ private fun AboutBannerBlock(values: Values, model: MainViewModel) {
         }
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.weight(1f).height(48.dp)) {
-                Text(if (custom) t("Сменить", "Change") else t("Выбрать картинку", "Choose a picture"))
+                ButtonLabel(if (custom) t("Сменить", "Change") else t("Выбрать картинку", "Choose a picture"))
             }
-            if (custom) FilledTonalButton(model::resetAboutBanner, Modifier.weight(1f).height(48.dp)) { Text(t("Вернуть OriginOS", "Restore OriginOS"), maxLines = 1) }
+            if (custom) FilledTonalButton(model::resetAboutBanner, Modifier.weight(1f).height(48.dp)) { ButtonLabel(t("Вернуть OriginOS", "Restore OriginOS")) }
         }
     }
 }
@@ -219,7 +231,7 @@ private fun FluxShapes(value: String, radius: Int, onSelect: (String) -> Unit) {
         else -> t("Круг", "Circle")
     }
     val accent = MaterialTheme.colorScheme.primary
-    val plain = MaterialTheme.colorScheme.onSurfaceVariant
+    val plain = MaterialTheme.colorScheme.outline
     BlockFrame(t("Форма", "Shape"), name(value)) {
         FluxIcons.SHAPES.forEach { kind ->
             val chosen = kind == value
@@ -227,7 +239,7 @@ private fun FluxShapes(value: String, radius: Int, onSelect: (String) -> Unit) {
             Swatch(chosen, { onSelect(kind) }, name(kind)) {
                 Box(Modifier.size(26.dp).drawBehind {
                     if (path != null) scale(size.width / 150f, size.height / 150f, pivot = Offset.Zero) {
-                        drawPath(path, if (chosen) accent else plain.copy(alpha = 0.55f))
+                        drawPath(path, if (chosen) accent else plain)
                     }
                 })
             }
@@ -236,25 +248,58 @@ private fun FluxShapes(value: String, radius: Int, onSelect: (String) -> Unit) {
 }
 
 @Composable
-private fun BlockFrame(title: String, summary: String, content: @Composable () -> Unit) = Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
-    Text(title, style = MaterialTheme.typography.bodyLarge)
-    Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) { content() }
+private fun BlockFrame(title: String, summary: String, content: @Composable () -> Unit) = Column(Modifier.padding(vertical = 16.dp)) {
+    Text(title, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
+    Text(summary, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // Six of them fill a phone's width; at a bigger scale they scroll.
+    Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
 // ------------------------------------------------------------------ icon packs
 
+/** Where the icons come from, what that look can change, and the button that puts it on the home screen. */
 @Composable
-private fun IconPacksBlock(state: UiState, model: MainViewModel) {
+private fun IconPacksBlock(state: UiState, model: MainViewModel, flash: Boolean) {
     val icons = state.icons
     val context = LocalContext.current
+    Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
+        val rows = when (icons.source) { IconSource.SYSTEM -> 1; IconSource.AOSP_THEMED -> 4; IconSource.PACK -> 3 }
+        Segment(Place(0, rows), flash) { IconSourceBlock(icons, model) }
+        when (icons.source) {
+            IconSource.SYSTEM -> Unit
+            IconSource.AOSP_THEMED -> {
+                Segment(Place(1, rows)) { TintBlock(t("Цвет", "Colour"), icons.aospTint ?: 0) { model.setAospTint(it.takeIf { c -> c != 0 }) } }
+                SliderRow(t("Размер", "Size"), (icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%", Place(2, rows)) { model.setAospScale(it / 100f) }
+                SwitchRow(t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"), icons.aospInverted, Place(3, rows), onChange = model::setAospInverted)
+            }
+            IconSource.PACK -> {
+                SwitchRow(t("Докрашивать недостающие", "Colour missing icons"), t("Средним цветом набора", "In the pack's average colour"), icons.autoRecolor, Place(1, rows), onChange = model::setAutoRecolor)
+                SwitchRow(t("Заменять подложки", "Replace backgrounds"), t("На iconmask.png набора", "With the pack's iconmask.png"), icons.replaceIconBackground, Place(2, rows), onChange = model::setReplaceIconBackground)
+            }
+        }
+        // AOSP icons are pictures of the apps there were: they are drawn again for new ones.
+        val ready = icons.source == IconSource.AOSP_THEMED || icons.look != icons.applied
+        Button(model::applyIcons, Modifier.padding(top = 16.dp).fillMaxWidth().height(56.dp), enabled = !icons.loading && !icons.applying && ready) {
+            if (icons.applying) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
+            Text(if (icons.applying) t("Применяю…", "Applying…") else t("Применить", "Apply"))
+        }
+        if (icons.applying) LinearProgressIndicator({ icons.progress }, Modifier.padding(vertical = 12.dp).fillMaxWidth())
+        Spacer(Modifier.height(16.dp))
+        LinkRow(t("Стиль значков vivo", "vivo icon style"), t("Настройки рабочего стола", "Home screen settings"), Place.ALONE, trailing = { RowMark(Icons.AutoMirrored.Rounded.OpenInNew) }) {
+            runCatching { context.startActivity(Intent().setClassName("com.bbk.launcher2", "com.bbk.launcher2.settings.iconstyle.IconStyleDeformSetting")) }
+        }
+    }
+}
+
+@Composable
+private fun IconSourceBlock(icons: IconPackState, model: MainViewModel) {
     val sources = buildList {
         add(Triple(t("Системные", "System"), IconSource.SYSTEM, null as IconPack?))
         add(Triple("AOSP", IconSource.AOSP_THEMED, null))
         icons.packs.forEach { add(Triple(it.label, IconSource.PACK, it)) }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+        LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
             items(sources) { (label, source, pack) ->
                 val on = icons.source == source && (pack == null || icons.selected?.packageName == pack.packageName)
                 FilterChip(on, {
@@ -268,7 +313,7 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
         }
         val preview = icons.coverage?.preview.orEmpty()
         if (preview.isNotEmpty()) {
-            LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
+            LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
                 items(preview.take(10)) { drawable ->
                     val bitmap = remember(drawable) { runCatching { drawable.toBitmap(144, 144).asImageBitmap() }.getOrNull() }
                     if (bitmap != null) Image(bitmap, null, Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)))
@@ -279,24 +324,5 @@ private fun IconPacksBlock(state: UiState, model: MainViewModel) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (icons.source == IconSource.AOSP_THEMED) {
-            TintBlock(t("Цвет", "Colour"), icons.aospTint ?: 0) { model.setAospTint(it.takeIf { c -> c != 0 }) }
-            SliderBlock(t("Размер", "Size"), (icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%") { model.setAospScale(it / 100f) }
-            InlineSwitch(t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"), icons.aospInverted, model::setAospInverted)
-        }
-        Spacer(Modifier.height(4.dp))
-        InlineSwitch(t("Докрашивать недостающие", "Colour missing icons"), t("Средним цветом набора", "In the pack's average colour"), icons.autoRecolor, model::setAutoRecolor)
-        if (icons.source == IconSource.PACK) InlineSwitch(t("Заменять подложки", "Replace backgrounds"), t("На iconmask.png набора", "With the pack's iconmask.png"), icons.replaceIconBackground, model::setReplaceIconBackground)
-        else if (icons.source != IconSource.SYSTEM) InlineSwitch(t("Полная конвертация", "Full conversion"), t("И для неустановленных приложений", "For apps that are not installed too"), icons.fullConversion, model::setFullConversion)
-        Row(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(model::applyIcons, Modifier.weight(1f).height(48.dp), enabled = !icons.loading && !icons.applying) {
-                if (icons.applying) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-                Text(if (icons.applying) t("Применяю…", "Applying…") else t("Применить", "Apply"))
-            }
-            FilledTonalButton({
-                runCatching { context.startActivity(Intent().setClassName("com.bbk.launcher2", "com.bbk.launcher2.settings.iconstyle.IconStyleDeformSetting")) }
-            }, Modifier.height(48.dp)) { Icon(Icons.Rounded.Palette, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(t("Стиль vivo", "vivo style")) }
-        }
-        if (icons.applying) LinearProgressIndicator({ icons.progress }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth())
     }
 }

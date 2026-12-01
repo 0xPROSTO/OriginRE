@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,7 +57,8 @@ class MainActivity : ComponentActivity() {
         CompositionLocalProvider(LocalDensity provides scaled) {
             ZeroXTheme(dark, ui.monetColors) {
                 Box(Modifier.fillMaxSize()) {
-                    ZrxApp(ui, model)
+                    // Under the intro the screens are there to be seen through its fade, not to be read or touched.
+                    Box(if (ui.showIntro) Modifier.clearAndSetSemantics {} else Modifier) { ZrxApp(ui, model) }
                     AnimatedVisibility(ui.showIntro, enter = fadeIn(), exit = fadeOut(tween(450))) { IntroScreen(model) }
                 }
             }

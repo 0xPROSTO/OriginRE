@@ -71,7 +71,7 @@ private val ZeroXLight = lightColorScheme(
 )
 
 private val ZeroXDark = darkColorScheme(
-    primary = Color(0xFFCBB8FF), onPrimary = Color(0xFF3A0092), primaryContainer = Color(0xFF5225C0), onPrimaryContainer = Color(0xFFE6DAFF),
+    primary = Color(0xFFCBB8FF), onPrimary = Color(0xFF3A0092), primaryContainer = Color(0xFF4A3A8C), onPrimaryContainer = Color(0xFFE6DAFF),
     secondary = Color(0xFFC8C2DC), secondaryContainer = Color(0xFF47435A), onSecondaryContainer = Color(0xFFE4DEF8),
     tertiary = Color(0xFFABD561), onTertiary = Color(0xFF1F3700), tertiaryContainer = Color(0xFF2F5000), onTertiaryContainer = Color(0xFFC6F27A),
     background = Color(0xFF131119), surface = Color(0xFF131119), surfaceBright = Color(0xFF3A3740), surfaceDim = Color(0xFF131119),
@@ -80,7 +80,7 @@ private val ZeroXDark = darkColorScheme(
     onSurfaceVariant = Color(0xFFCAC4D5), outline = Color(0xFF948E9F), outlineVariant = Color(0xFF494553)
 )
 
-private val ColorScheme.dark get() = surface.luminance() < 0.5f
+val ColorScheme.dark get() = surface.luminance() < 0.5f
 
 /** What the pages stand on. */
 val ColorScheme.page get() = if (dark) surface else surfaceContainer

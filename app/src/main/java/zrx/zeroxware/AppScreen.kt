@@ -5,19 +5,17 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,29 +25,32 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Forum
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,14 +65,24 @@ private fun Context.openUrl(url: String) {
 @Composable
 internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit, open: (String) -> Unit) {
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(model::exportSettings) }
-    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::importSettings) }
+    var loaded by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> loaded = uri }
+    loaded?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { loaded = null },
+            title = { Text(t("Заменить настройки?", "Replace the settings?")) },
+            text = { Text(t("Значения из файла перезапишут текущие. Отменить нельзя — сначала сделайте экспорт.", "The file's values replace the current ones. There is no undo: export first.")) },
+            confirmButton = { TextButton({ loaded = null; model.importSettings(uri) }) { Text(t("Заменить", "Replace")) } },
+            dismissButton = { TextButton({ loaded = null }) { Text(t("Отмена", "Cancel")) } }
+        )
+    }
     ListScreen(t("Приложение", "App"), onBack) {
         item { SectionLabel(t("Вид", "Look"), first = true) }
         item {
-            ChoiceRow(t("Тема", "Theme"), null, listOf(t("Система", "System"), t("Тёмная", "Dark"), t("Светлая", "Light")), state.appThemeMode, Place(0, 4), onSelect = model::setAppThemeMode)
+            ChoiceRow(t("Тема", "Theme"), null, listOf(t("Системная", "System"), t("Тёмная", "Dark"), t("Светлая", "Light")), state.appThemeMode, Place(0, 4), onSelect = model::setAppThemeMode)
         }
         item { SwitchRow(t("Цвета обоев", "Wallpaper colours"), t("Вместо палитры ZeroXWare", "Instead of ZeroXWare's palette"), state.monetColors, Place(1, 4), onChange = model::setMonetColors) }
-        item { SliderRow(t("Масштаб интерфейса", "Interface scale"), state.uiScale.toInt(), 100, UI_SCALES, UI_SCALES_TYPED, "%", Place(2, 4)) { model.setUiScale(it.toFloat()) } }
+        item { SliderRow(t("Масштаб интерфейса", "Interface scale"), state.uiScale.toInt(), 100, UI_SCALES, UI_SCALES_TYPED, "%", Place(2, 4), live = false) { model.setUiScale(it.toFloat()) } }
         item {
             ChoiceRow(t("Язык", "Language"), null, listOf("Русский", "English"), if (state.language == AppLanguage.RUSSIAN) 0 else 1, Place(3, 4)) {
                 model.setLanguage(if (it == 0) AppLanguage.RUSSIAN else AppLanguage.ENGLISH)
@@ -80,28 +91,28 @@ internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit,
         item { SectionLabel(t("Модуль", "Module")) }
         item {
             LinkRow(t("Доступ root", "Root access"), when (state.root) { true -> t("Выдан", "Granted"); false -> t("Нет, нажмите для проверки", "Denied, tap to check"); null -> t("Проверяю…", "Checking…") },
-                Place(0, 3), Icons.Rounded.Security) { model.checkRoot() }
+                Place(0, 3), trailing = { RowMark(Icons.Rounded.Refresh) }) { model.checkRoot() }
         }
         item {
-            LinkRow(t("Доступ Vector", "Vector access"), vectorAccess(state), Place(1, 3), Icons.Rounded.Extension) { model.requestVectorScope() }
+            LinkRow(t("Доступ Vector", "Vector access"), vectorAccess(state), Place(1, 3), trailing = { RowMark(Icons.Rounded.Refresh) }) { model.requestVectorScope() }
         }
         item {
-            LinkRow(t("Состояние хуков", "Hook status"), t("Что работает и что сломала прошивка", "What works and what a firmware broke"), Place(2, 3), Icons.Rounded.MonitorHeart) { open(Routes.HOOKS) }
+            LinkRow(t("Состояние хуков", "Hook status"), t("Что работает и что сломала прошивка", "What works and what a firmware broke"), Place(2, 3), trailing = { Chevron() }) { open(Routes.HOOKS) }
         }
         item { SectionLabel(t("Резервная копия", "Backup")) }
         item {
-            LinkRow(t("Экспорт", "Export"), t("Все настройки в один файл", "Every setting in one file"), Place(0, 2), Icons.Rounded.Upload) {
+            LinkRow(t("Экспорт", "Export"), t("Все настройки в один файл", "Every setting in one file"), Place(0, 2), trailing = { RowMark(Icons.Rounded.Upload) }) {
                 save.launch("zeroxware-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.json")
             }
         }
         item {
-            LinkRow(t("Импорт", "Import"), t("Из сохранённого файла", "From a saved file"), Place(1, 2), Icons.Rounded.Download) {
+            LinkRow(t("Импорт", "Import"), t("Из сохранённого файла", "From a saved file"), Place(1, 2), trailing = { RowMark(Icons.Rounded.Download) }) {
                 load.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             }
         }
-        item { Spacer(Modifier.height(14.dp)) }
+        item { Spacer(Modifier.height(16.dp)) }
         item {
-            LinkRow(t("О приложении", "About"), "ZeroXWare ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", Place.ALONE, Icons.Rounded.Info) { open(Routes.ABOUT) }
+            LinkRow(t("О приложении", "About"), "ZeroXWare ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", Place.ALONE, trailing = { Chevron() }) { open(Routes.ABOUT) }
         }
     }
 }
@@ -128,8 +139,8 @@ internal fun HooksScreen(state: UiState, model: MainViewModel, onBack: () -> Uni
                             status.problemCount == 0 -> t("Проблем нет", "No problems")
                             else -> t("Функций с проблемами: ${status.problemCount}", "Features with problems: ${status.problemCount}")
                         },
-                        status.error ?: t("Процессов: ${status.processes.size}. Нажмите, чтобы обновить", "${status.processes.size} processes. Tap to refresh"),
-                        Place.ALONE, Icons.Rounded.MonitorHeart
+                        status.error ?: t("Процессов: ${status.processes.size}", "Processes: ${status.processes.size}"),
+                        Place.ALONE, Icons.Rounded.MonitorHeart, trailing = { RowMark(Icons.Rounded.Refresh) }
                     ) { model.loadHookStatus() }
                 }
                 status.processes.forEach { process ->
@@ -146,9 +157,8 @@ internal fun AboutScreen(onBack: () -> Unit) {
     ListScreen(t("О приложении", "About"), onBack) {
         item {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                AppLogo(88.dp)
-                Text("ZeroXWare", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.headlineMedium)
-                Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · vivo X300 · OriginOS 7",
+                Wordmark()
+                Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · vivo X300 · OriginOS 7", Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -157,25 +167,26 @@ internal fun AboutScreen(onBack: () -> Unit) {
             InfoRow(t("Источник", "Source"), t("zeroxware.cc или личные сообщения автору в Telegram. Других источников модуля нет",
                 "zeroxware.cc or a direct message to the author on Telegram. The module has no other sources"), Icons.Rounded.Verified, Place(1, 2))
         }
-        item { Spacer(Modifier.height(14.dp)) }
+        item { Spacer(Modifier.height(16.dp)) }
         val links = listOf(
             Triple(t("Тред на форуме", "Forum thread"), "forum.zeroxware.cc", Icons.Rounded.Forum) to FORUM_THREAD,
             Triple("Telegram", "@ProjectEVA02", Icons.Rounded.Send) to "https://t.me/ProjectEVA02",
-            Triple("GitHub", t("0xPROSTO, исходники не публикуются", "0xPROSTO, the sources are not published"), Icons.Rounded.Code) to "https://github.com/0xPROSTO"
+            Triple("GitHub", t("0xPROSTO, исходники закрыты", "0xPROSTO, closed source"), Icons.Rounded.Code) to "https://github.com/0xPROSTO"
         )
         links.forEachIndexed { i, (texts, url) ->
             item {
                 LinkRow(texts.first, texts.second, Place(i, links.size), texts.third,
-                    trailing = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }) { context.openUrl(url) }
+                    trailing = { RowMark(Icons.AutoMirrored.Rounded.OpenInNew) }) { context.openUrl(url) }
             }
         }
-        item { LicensesFooter() }
+        item { Spacer(Modifier.height(16.dp)) }
+        item { LicensesRow(Place.ALONE) }
     }
 }
 
 @Composable
 private fun InfoRow(title: String, text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, place: Place) = Segment(place) {
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBadge(icon)
         Column(Modifier.padding(start = 16.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -184,12 +195,9 @@ private fun InfoRow(title: String, text: String, icon: androidx.compose.ui.graph
     }
 }
 
+/** The app's name in full, as wide as the page allows. */
 @Composable
-private fun AppLogo(size: Dp) {
-    val context = LocalContext.current
-    val icon = remember { runCatching { context.packageManager.getApplicationIcon(context.packageName).toBitmap(288, 288).asImageBitmap() }.getOrNull() }
-    if (icon != null) Image(icon, null, Modifier.size(size)) else Box(Modifier.size(size))
-}
+private fun Wordmark() = ProvideTextStyle(MaterialTheme.typography.displaySmall) { GlitchTitle("ZeroXWare") }
 
 // ------------------------------------------------------------------ intro
 
@@ -197,11 +205,11 @@ private fun AppLogo(size: Dp) {
 @Composable
 fun IntroScreen(model: MainViewModel) {
     val c = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().background(c.page).statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp)) {
+    // Touches stop here: the screens lie right below.
+    Column(Modifier.fillMaxSize().background(c.page).pointerInput(Unit) {}.statusBarsPadding().navigationBarsPadding().padding(horizontal = maxOf(24.dp, sideRoom()))) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
             Spacer(Modifier.height(48.dp))
-            AppLogo(96.dp)
-            Text("ZeroXWare", Modifier.padding(top = 24.dp), style = MaterialTheme.typography.displaySmall, color = c.onSurface)
+            Wordmark()
             Text(t("Системные твики для vivo X300", "System tweaks for the vivo X300"), Modifier.padding(top = 4.dp, bottom = 40.dp),
                 style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant)
             val steps = listOf(
@@ -220,7 +228,8 @@ fun IntroScreen(model: MainViewModel) {
 
 /** What Vector has granted; LsposedScopeSync speaks Russian only, so the two common answers are said here. */
 private fun vectorAccess(state: UiState): String = when {
-    state.moduleActive != true -> t("Включите ZeroXWare в Vector", "Enable ZeroXWare in Vector")
+    state.moduleActive == null -> t("Проверяю…", "Checking…")
+    state.moduleActive == false -> t("Включите ZeroXWare в Vector", "Enable ZeroXWare in Vector")
     state.scopeStatus.contains("предоставлен") -> t("Предоставлен", "Granted")
     else -> state.scopeStatus
 }

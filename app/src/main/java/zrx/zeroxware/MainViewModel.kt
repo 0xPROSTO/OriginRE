@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,16 +30,27 @@ data class IconPackState(
     /** 0..1 while [applying]. */
     val progress: Float = 0f,
     // Pack options.
-    val fullConversion: Boolean = false,
     val autoRecolor: Boolean = true,
     val replaceIconBackground: Boolean = false,
     // AOSP themed look; a null tint keeps the glyphs uncoloured.
     val aospTint: Int? = DEFAULT_TINT,
     val aospInverted: Boolean = false,
     val aospScale: Float = 1f,
+    /** The [look] on the home screen now; null when it cannot be told. */
+    val applied: String? = null,
 ) {
+    /** What "Apply" would put on the home screen. */
+    val look: String get() = when (source) {
+        IconSource.SYSTEM -> LOOK_SYSTEM
+        IconSource.PACK -> LOOK_PACK + selected?.packageName
+        IconSource.AOSP_THEMED -> "$LOOK_AOSP$aospTint:$aospInverted:$aospScale"
+    }
+
     companion object {
         const val DEFAULT_TINT = 0xFFA5C8E8.toInt()
+        const val LOOK_SYSTEM = "system"
+        const val LOOK_PACK = "pack:"
+        const val LOOK_AOSP = "aosp:"
     }
 }
 
@@ -53,8 +65,11 @@ data class UiState(
     val values: Values = emptyMap(),
     /** Processes that must restart before changed options take effect. */
     val pendingRestart: Set<Restart> = emptySet(),
+    /** The user put the restart off; the next change that needs one asks again. */
+    val restartLater: Boolean = false,
     val restarting: Restart? = null,
     val root: Boolean? = null,
+    /** Null until Vector has answered or had its time to. */
     val moduleActive: Boolean? = null,
     val scopeStatus: String = "",
     val grantedScope: List<String> = emptyList(),
@@ -76,10 +91,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app get() = getApplication<Application>()
     private val converter = IconConverter(application)
     private val root = RootActions(application)
-    private val prefs: SharedPreferences = application.getSharedPreferences("settings", 0)
+    private val prefs: SharedPreferences = application.getSharedPreferences(PREFS, 0)
+    /** What the app knows of this phone; kept apart from [prefs], which backups carry to another one. */
+    private val memory: SharedPreferences = application.getSharedPreferences("state", 0)
     /** Writes still waiting, by key: a newer value for the same key cancels the older one. */
     private val writes = HashMap<String, Job>()
+    /** Processes a setting has been written for since their restart began. */
+    private val late = HashSet<Restart>()
     private var packOptionsWrite: Job? = null
+    private var vectorHadTime = false
 
     private val ui = MutableStateFlow(initialState())
     val state: StateFlow<UiState> = ui.asStateFlow()
@@ -87,8 +107,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             LsposedScopeSync.state.collect { scope ->
-                ui.update { it.copy(moduleActive = scope.connected, scopeStatus = scope.message, grantedScope = scope.granted) }
+                val active = if (scope.connected || vectorHadTime) scope.connected else null
+                ui.update { it.copy(moduleActive = active, scopeStatus = scope.message, grantedScope = scope.granted) }
             }
+        }
+        viewModelScope.launch {
+            delay(VECTOR_ANSWERS_MS)
+            vectorHadTime = true
+            ui.update { it.copy(moduleActive = it.moduleActive ?: LsposedScopeSync.state.value.connected) }
         }
         refreshPredictiveBack()
         // Root is first asked for after the intro, where the user learns why.
@@ -102,9 +128,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         monetColors = prefs.getBoolean(PREF_MONET, false),
         uiScale = prefs.getFloat(PREF_SCALE, 100f),
         values = readValues(),
+        pendingRestart = rememberedRestarts(),
         icons = with(prefs) {
             IconPackState(
-                fullConversion = getBoolean(PREF_FULL, false),
                 autoRecolor = getBoolean(PREF_RECOLOR, true),
                 replaceIconBackground = getBoolean(PREF_BACKGROUND, false),
                 aospTint = getInt(PREF_TINT, IconPackState.DEFAULT_TINT).takeIf { getBoolean(PREF_TINTED, true) },
@@ -113,6 +139,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         },
     )
+
+    /** Restarts still due from before this start of the app; a reboot has done them all. */
+    private fun rememberedRestarts(): Set<Restart> {
+        if (memory.getInt(MEMORY_BOOT, -1) != bootCount()) return emptySet()
+        val names = memory.getStringSet(MEMORY_RESTART, emptySet()).orEmpty()
+        return Restart.entries.filter { it.name in names }.toSet()
+    }
+
+    private fun bootCount() = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
+    /** Restarts the changes wait for; a new one brings the bar back. */
+    private fun setPending(pending: Set<Restart>) {
+        val more = (pending - ui.value.pendingRestart).isNotEmpty()
+        memory.edit {
+            putInt(MEMORY_BOOT, bootCount())
+            putStringSet(MEMORY_RESTART, pending.map { it.name }.toSet())
+        }
+        ui.update { it.copy(pendingRestart = pending, restartLater = it.restartLater && !more) }
+    }
+
+    /** The bar goes away until something else needs a restart. */
+    fun restartLater() = ui.update { it.copy(restartLater = true) }
 
     private fun remember(key: String, value: Any) = prefs.edit {
         when (value) {
@@ -150,7 +198,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val extra = (option as? SwitchOption)?.extra?.invoke(value == "1").orEmpty()
         queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value, extra) }) {
             val needed = setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo)
-            if (needed.isNotEmpty()) ui.update { it.copy(pendingRestart = it.pendingRestart + needed) }
+            if (needed.isNotEmpty()) {
+                ui.update { it.copy(restartLater = false) }
+                late += needed
+                setPending(ui.value.pendingRestart + needed)
+            }
+            // Themed icons take the icon pack off.
+            if (extra.isNotEmpty()) { refreshValues(); refreshApplied() }
         }
     }
 
@@ -167,16 +221,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (wait > 0) delay(wait)
             val result = withContext(Dispatchers.IO) { write() }
             if (result.success) return@launch written()
-            fail(result.message)
+            fail(t("Не сохранилось: ", "Not saved: ") + result.message)
             showValue(key, readValues()[key])
         }
     }
 
-    fun restart(target: Restart) {
-        ui.update { it.copy(restarting = target) }
-        background({ root.restart(target) }) { result ->
-            ui.update { it.copy(restarting = null, pendingRestart = if (result.success) it.pendingRestart - target else it.pendingRestart) }
-            report(result, t("${target.title} перезапущен", "${target.title} restarted"))
+    fun restart(target: Restart) = restart(listOf(target))
+
+    /** Everything that waits, SystemUI last: it takes the app's window with it for a moment. */
+    fun restartPending() = restart(ui.value.pendingRestart.sortedBy { it.ordinal })
+
+    private fun restart(targets: List<Restart>) {
+        if (targets.isEmpty() || ui.value.restarting != null) return
+        viewModelScope.launch {
+            for (target in targets) {
+                late -= target
+                ui.update { it.copy(restarting = target) }
+                val result = withContext(Dispatchers.IO) { root.restart(target) }
+                // What was written while the process went down may have missed it.
+                if (result.success && target !in late) setPending(ui.value.pendingRestart - target)
+                ui.update { it.copy(restarting = null) }
+                report(result, t("${target.title} перезапущен", "${target.title} restarted"))
+                if (!result.success) break
+            }
         }
     }
 
@@ -225,10 +292,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }) { result ->
         result.onSuccess { count ->
+            AppLanguage.init(app)
+            // The app's own look is in the file too.
+            val now = initialState()
             ui.update {
-                it.copy(values = readValues(), pendingRestart = it.pendingRestart + Restart.LAUNCHER + Restart.SYSTEMUI,
-                    message = t("Загружено настроек: $count", "Loaded $count settings"), success = true)
+                it.copy(values = now.values, language = now.language, appThemeMode = now.appThemeMode, monetColors = now.monetColors, uiScale = now.uiScale,
+                    icons = now.icons, restartLater = false, message = t("Загружено настроек: $count", "Loaded $count settings"), success = true)
             }
+            reloadIconPacks()
+            setPending(Restart.entries.toSet())
         }.onFailure { fail(it.message ?: "Import failed") }
     }
 
@@ -248,6 +320,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** About phone specs as they are being typed, by key. */
+    val specsDraft = mutableStateMapOf<String, String>()
+
     /** Writes the About phone spec texts and restarts Settings; an empty text keeps vivo's. */
     fun setAboutSpecs(texts: Map<String, String>) = background({
         root.setAboutSpecs(texts.mapValues { AboutSpecs.encode(it.value.trim()) })
@@ -255,6 +330,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshValues()
         // Root may answer fine and still leave the keys empty: that is not applied.
         val stored = texts.filterValues { it.isNotBlank() }.keys.all { !ui.value.values[it].isNullOrEmpty() }
+        if (result.success && stored) specsDraft.clear()
         ui.update {
             it.copy(message = when {
                 !result.success -> result.message
@@ -289,7 +365,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result to PredictiveBack.read()
         }) { (result, actual) ->
             ui.update {
-                it.copy(predictiveBack = actual ?: !enabled, message = result.message.takeUnless { result.success },
+                it.copy(predictiveBack = actual ?: !enabled, message = (t("Не сохранилось: ", "Not saved: ") + result.message).takeUnless { result.success },
                     success = false.takeUnless { result.success })
             }
         }
@@ -336,11 +412,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         icons { it.copy(loading = true) }
         background({ converter.installedPacks() }) { packs ->
             val active = activePack()?.let { name -> packs.firstOrNull { it.packageName == name } }
-            icons {
-                it.copy(packs = packs, source = if (active == null) IconSource.SYSTEM else IconSource.PACK, selected = active,
-                    coverage = null, loading = false)
-            }
+            val aosp = active == null && appliedLook()?.startsWith(IconPackState.LOOK_AOSP) == true
+            val source = if (active != null) IconSource.PACK else if (aosp) IconSource.AOSP_THEMED else IconSource.SYSTEM
+            icons { it.copy(packs = packs, source = source, selected = active, coverage = null, loading = aosp) }
+            refreshApplied()
+            refreshPreview()
         }
+    }
+
+    private fun refreshApplied() = icons { it.copy(applied = appliedLook()) }
+
+    /** The look the home screen has: as it was last applied, unless the pack has been taken off since. */
+    private fun appliedLook(): String? {
+        val pack = activePack().orEmpty()
+        if (pack.isNotEmpty()) return IconPackState.LOOK_PACK + pack
+        return memory.getString(MEMORY_LOOK, null)?.takeUnless { it.startsWith(IconPackState.LOOK_PACK) }
     }
 
     fun selectSystem() = icons { it.copy(source = IconSource.SYSTEM, selected = null, coverage = null, loading = false) }
@@ -354,8 +440,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun select(pack: IconPack) {
         icons { it.copy(source = IconSource.PACK, selected = pack, coverage = null, loading = true) }
-        val full = ui.value.icons.fullConversion
-        background({ runCatching { converter.previewPack(pack, full) }.getOrNull() }) { coverage ->
+        background({ runCatching { converter.previewPack(pack) }.getOrNull() }) { coverage ->
             icons { if (it.selected != pack) it else it.copy(coverage = coverage, loading = false) }
         }
     }
@@ -377,9 +462,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         iconOption(PREF_TINTED, tint != null, { it.copy(aospTint = tint) }, ::refreshPreview)
     }
 
-    fun setFullConversion(enabled: Boolean) =
-        iconOption(PREF_FULL, enabled, { it.copy(fullConversion = enabled) }) { ui.value.icons.selected?.let(::select) }
-
     /** The live pack's options change at once when that pack is the one in use. */
     private fun pushPackOptions() {
         val icons = ui.value.icons
@@ -393,14 +475,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** The look as it was asked for; a preview counts only while the look is still the same. */
-    private fun IconPackState.look() = listOf(source, aospTint, aospInverted, aospScale)
-
+    /** A preview counts only while the look is still the one it was asked for. */
     private fun refreshPreview() {
         val asked = ui.value.icons
         if (asked.source != IconSource.AOSP_THEMED) return
         background({ converter.previewThemed(asked.aospTint, asked.aospInverted, asked.aospScale) }) { coverage ->
-            icons { if (it.look() == asked.look()) it.copy(coverage = coverage, loading = false) else it }
+            icons { if (it.look == asked.look) it.copy(coverage = coverage, loading = false) else it }
         }
     }
 
@@ -410,7 +490,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         background({ installIcons(asked) }) { result ->
             icons { it.copy(applying = false, progress = if (result.success) 1f else 0f) }
             report(result, t("Значки применены", "Icons applied"))
-            if (result.success && asked.source == IconSource.PACK) refreshValues()
+            if (result.success) {
+                memory.edit { putString(MEMORY_LOOK, asked.look) }
+                refreshValues()
+                refreshApplied()
+            }
         }
     }
 
@@ -426,19 +510,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun showProgress(done: Int, total: Int) = icons { it.copy(progress = if (total > 0) done.toFloat() / total else 0f) }
 
-    private companion object {
-        const val SLIDER_SETTLE_MS = 250L
-        const val PACK_OPTIONS_SETTLE_MS = 150L
-        const val PREF_INTRO_SEEN = "intro_seen"
+    companion object {
+        private const val SLIDER_SETTLE_MS = 250L
+        /** How long Vector has to bind its service before the module counts as off. */
+        private const val VECTOR_ANSWERS_MS = 2000L
+        private const val MEMORY_RESTART = "pending_restart"
+        private const val MEMORY_BOOT = "pending_restart_boot"
+        private const val MEMORY_LOOK = "icons_applied"
+        const val PREFS = "settings"
+        private const val PACK_OPTIONS_SETTLE_MS = 150L
+        private const val PREF_INTRO_SEEN = "intro_seen"
         const val PREF_THEME = "app_theme_mode"
         const val PREF_MONET = "monet_colors"
-        const val PREF_SCALE = "ui_scale"
-        const val PREF_FULL = "full_conversion"
-        const val PREF_RECOLOR = "auto_recolor"
-        const val PREF_BACKGROUND = "replace_icon_background"
-        const val PREF_TINTED = "aosp_filter"
-        const val PREF_TINT = "aosp_tint"
-        const val PREF_INVERTED = "aosp_inverted"
-        const val PREF_AOSP_SCALE = "aosp_scale"
+        private const val PREF_SCALE = "ui_scale"
+        private const val PREF_RECOLOR = "auto_recolor"
+        private const val PREF_BACKGROUND = "replace_icon_background"
+        private const val PREF_TINTED = "aosp_filter"
+        private const val PREF_TINT = "aosp_tint"
+        private const val PREF_INVERTED = "aosp_inverted"
+        private const val PREF_AOSP_SCALE = "aosp_scale"
     }
 }

@@ -1,11 +1,10 @@
 package zrx.zeroxware
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,23 +18,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 
 /** The notice and every license text the APK ships, in the order they are shown. */
 private val LICENSE_FILES = listOf("NOTICE.txt", "Apache-2.0.txt", "OFL-1.1-GoogleSansFlex.txt")
 
-/** The About screen's last line: open-source components, and their licenses on a tap. */
+/** The About screen's last row: every license on a tap. */
 @Composable
-internal fun LicensesFooter() {
+internal fun LicensesRow(place: Place) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Text(
-        t("Использует открытый код: libxposed, AndroidX, miuix, Backdrop, Material Icons и шрифты Google Sans Flex и Montserrat. Лицензии",
-            "Uses open-source code: libxposed, AndroidX, miuix, Backdrop, Material Icons and the Google Sans Flex and Montserrat fonts. Licenses"),
-        Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    LinkRow(t("Лицензии", "Licenses"), t("Открытый код и шрифты", "Open-source code and fonts"), place, Icons.Rounded.Description, trailing = { Chevron() }) { open = true }
     if (open) LicensesDialog { open = false }
 }
 

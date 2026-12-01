@@ -7,7 +7,6 @@ import androidx.compose.material.icons.rounded.LockClock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
-import androidx.compose.material.icons.rounded.SmartButton
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -53,7 +52,9 @@ class SwitchOption(
     /** Extra root commands for a new value, run before the restart. */
     val extra: ((Boolean) -> String)? = null,
     /** A second process that needs the restart too. */
-    val restartToo: Restart? = null
+    val restartToo: Restart? = null,
+    /** What has taken this setting's place for now, said instead of its summary; null when nothing has. */
+    val blocked: (Values) -> Txt? = { null }
 ) : Option(key, title, summary, restart, visible, help)
 
 /** A slider shows its name and value only; what it does goes to [help], behind the info button. */
@@ -79,6 +80,9 @@ class TintOption(
 
 /** A block the screen draws itself: icon packs, the Pop Out editor, predictive back. */
 class BlockOption(id: String, title: Txt, visible: (Values) -> Boolean = { true }) : Option(id, title, null, null, visible)
+
+/** A row that leads to settings which live on another page; [focus] is the one of them to show. */
+class ShortcutOption(val page: String, val focus: String?, title: Txt, summary: Txt) : Option("shortcut:$page:$focus", title, summary, null, { true })
 
 /** A row that opens a page; a page with a [Page.master] switch can be turned on right from the row. */
 class PageOption(val page: Page) : Option("page:${page.id}", page.title, page.summary, null, { true })
@@ -140,6 +144,10 @@ object FeatureCatalog {
     private fun genieTilts(values: Values) = genie(values) && values.int(AppLaunchMotion.SETTING_TILT, AppLaunchMotion.TILT_DEFAULT) > 0
     private fun iconTilt(values: Values) = values.on(IconParallax.SETTING)
     private fun sheet(values: Values) = values.on(CoverSheet.SETTING)
+    private fun pack(values: Values) = values.text(LiveIconPack.SETTING_PACK, "").isNotBlank()
+    /** The launcher shows a pack before Flux, and Flux before themed and glass icons ([OriginOs7IconHook]). */
+    private fun byPack(values: Values) = if (pack(values)) Txt("Сейчас работает набор значков", "An icon pack is in use") else null
+    private fun byPackOrFlux(values: Values) = byPack(values) ?: if (flux(values)) Txt("Сейчас работает Flux", "Flux is in use") else null
     private fun popOut(values: Values) = values.on(EdgeKeys.SETTING_ENABLED)
     private fun highlights(values: Values) = values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true)
     private fun animeClock(values: Values) = values.on(Keys.LOCK_CLOCK_ANIME)
@@ -155,12 +163,12 @@ object FeatureCatalog {
 
     private val glassIconsPage = Page(
         "glass_icons", Txt("Стеклянные значки", "Glass icons"), Txt("Подложки, как у виджетов", "Plates like the widgets"),
-        master = SwitchOption(ThemedIcons.SETTING_THEMED_GLASS, Txt("Стеклянные значки", "Glass icons"), null, restart = Restart.LAUNCHER),
+        master = SwitchOption(ThemedIcons.SETTING_THEMED_GLASS, Txt("Стеклянные значки", "Glass icons"), null, restart = Restart.LAUNCHER, blocked = ::byPackOrFlux),
         groups = listOf(Group(null, listOf(
             SwitchOption(Keys.GLASS_KEEP_ICONS, Txt("Не менять значки", "Keep icons"), Txt("Стекло поверх исходных значков", "Glass over the original icons"),
-                restart = Restart.LAUNCHER, visible = ::glassIcons),
-            SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Части логотипа сохраняют прозрачность", "Parts of a logo keep their opacity"),
-                restart = Restart.LAUNCHER, visible = { glassIcons(it) && !it.on(Keys.GLASS_KEEP_ICONS) }),
+                restart = Restart.LAUNCHER, visible = { glassIcons(it) && it.on(Keys.THEMED_ICONS) }),
+            SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Прозрачность частей логотипа", "Parts of a logo keep their opacity"),
+                restart = Restart.LAUNCHER, visible = { glassIcons(it) && it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) }),
             SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("И под маленькими значками", "Under the small icons too"),
                 restart = Restart.LAUNCHER, visible = ::glassIcons),
             SwitchOption(Keys.GLASS_DOCK_DIM, Txt("Тёмный док", "Darker dock"), Txt("Стекло значков в доке темнее", "Darker glass on dock icons"),
@@ -170,7 +178,7 @@ object FeatureCatalog {
 
     private val fluxPage = Page(
         "flux", Txt("Flux", "Flux"), Txt("Двухцветные значки OxygenOS 16", "OxygenOS 16's two-tone icons"),
-        master = SwitchOption(FluxIcons.SETTING, Txt("Flux", "Flux"), null, restart = Restart.LAUNCHER),
+        master = SwitchOption(FluxIcons.SETTING, Txt("Flux", "Flux"), null, restart = Restart.LAUNCHER, blocked = ::byPack),
         intro = Txt("Значки под цвет обоев вместо тематических и стеклянных. Новые цвета обоев применятся, когда вы уйдёте с рабочего стола.",
             "Icons matching the wallpaper instead of themed and glass ones. New wallpaper colours apply once you leave the home screen."),
         groups = listOf(Group(null, listOf(
@@ -195,24 +203,24 @@ object FeatureCatalog {
                 ChoiceOption(AppLaunchMotion.SETTING_SCOPE, Txt("Для каких значков", "Which icons"), null, "0", listOf(
                     Choice("0", Txt("Док", "Dock")), Choice("1", Txt("Все", "All"))
                 ), visible = ::genie),
-                ChoiceOption(AppLaunchMotion.SETTING_STYLE, Txt("Стиль закрытия", "Close style"), null,
+                ChoiceOption(AppLaunchMotion.SETTING_STYLE, Txt("Полёт в значок", "Flight into the icon"), null,
                     AppLaunchMotion.STYLE_DEFAULT.toString(), listOf(
-                        Choice(AppLaunchMotion.STYLE_V1.toString(), Txt("v1", "v1")), Choice(AppLaunchMotion.STYLE_V2.toString(), Txt("v2", "v2"))
+                        Choice(AppLaunchMotion.STYLE_V1.toString(), Txt("Прежний", "Former")), Choice(AppLaunchMotion.STYLE_V2.toString(), Txt("Мягкий", "Soft"))
                     ), visible = ::genie,
-                    help = Txt("v1 — как в 2.4.0: карточка держит наклон до самого значка, значок проявляется в её середине. v2 — карточка мягче летит в значок и ложится в него своим контуром.",
-                        "v1 is 2.4.0's: the card keeps its tilt down to the icon, which comes in at the card's middle. v2 flies into the icon more softly and turns into it in its own outline."))
+                    help = Txt("Прежний — как в 2.4.0: карточка держит наклон до самого значка, значок проявляется в её середине. Мягкий — карточка мягче летит в значок и ложится в него своим контуром.",
+                        "The former is 2.4.0's: the card keeps its tilt down to the icon, which comes in at the card's middle. The soft one flies into the icon more softly and turns into it in its own outline."))
             )),
             Group(Txt("Форма", "Shape"), listOf(
                 SliderOption(AppLaunchMotion.SETTING_STRENGTH, Txt("Сила изгиба", "Funnel depth"), AppLaunchMotion.STRENGTH_DEFAULT, AppLaunchMotion.STRENGTHS, "%", visible = ::genie,
                     help = Txt("Насколько дальний край окна обгоняет ближний к значку.", "How far the window's far edge runs ahead of the edge near the icon.")),
-                SliderOption(AppLaunchMotion.SETTING_TILT, Txt("Закрытие", "Close"), AppLaunchMotion.TILT_DEFAULT, AppLaunchMotion.TILTS, "%", typed = AppLaunchMotion.TILTS_TYPED, visible = ::genie,
+                SliderOption(AppLaunchMotion.SETTING_TILT, Txt("Вид закрытия", "Close look"), AppLaunchMotion.TILT_DEFAULT, AppLaunchMotion.TILTS, "%", typed = AppLaunchMotion.TILTS_TYPED, visible = ::genie,
                     help = Txt("0 % — окно втягивается воронкой, как в macOS; 100 % — наклоняется карточкой с прямыми краями, как в iOS.",
                         "0 % draws the window back as a funnel, as on macOS; 100 % tilts it like a card with straight sides, as on iOS."),
                     ends = Txt("Воронка", "Funnel") to Txt("Карточка", "Card")),
                 SliderOption(AppLaunchMotion.SETTING_PERSPECTIVE, Txt("Перспектива", "Perspective"), AppLaunchMotion.PERSPECTIVE_DEFAULT, AppLaunchMotion.PERSPECTIVES, "%", visible = ::genieTilts,
                     help = Txt("Насколько содержимое закрывающегося окна сжимается к узкому краю, как у карточки, наклонённой от вас.",
                         "How much a closing window's content bunches up toward its narrow end, like a card tilted away from you.")),
-                SliderOption(AppLaunchMotion.SETTING_HOLD, Txt("Наклон до значка", "Tilt to the icon"), AppLaunchMotion.HOLD_DEFAULT, AppLaunchMotion.HOLDS, "%", visible = ::genieTilts,
+                SliderOption(AppLaunchMotion.SETTING_HOLD, Txt("Наклон у значка", "Tilt at the icon"), AppLaunchMotion.HOLD_DEFAULT, AppLaunchMotion.HOLDS, "%", visible = ::genieTilts,
                     help = Txt("Сколько наклона окно сохраняет у самого значка: 0 % — выпрямляется заранее, 100 % — держит до посадки.",
                         "How much tilt the window keeps right at the icon: 0 % straightens it out early, 100 % keeps it until it lands."))
             )),
@@ -237,31 +245,21 @@ object FeatureCatalog {
         )))
     )
 
-    private val jigglePage = Page(
-        "jiggle", Txt("Тряска значков", "Jiggling icons"), Txt("При редактировании, как в iOS", "While editing, as on iOS"),
-        master = SwitchOption(IconJiggle.SETTING, Txt("Тряска значков", "Jiggling icons"), null),
-        intro = Txt("Пока рабочий стол редактируется или значок перетаскивается, значки, папки и виджеты покачиваются, каждый в своём ритме.",
-            "While the home screen is being edited or an icon is dragged, icons, folders and widgets rock, each to its own beat."),
-        groups = listOf(Group(null, listOf(
-            SliderOption(IconJiggle.SETTING_STRENGTH, Txt("Сила тряски", "Jiggle strength"), IconJiggle.STRENGTH_DEFAULT, IconJiggle.STRENGTHS, "%", visible = { it.on(IconJiggle.SETTING) })
-        )))
-    )
-
     private val packsPage = Page(
-        "icon_packs", Txt("Наборы значков", "Icon packs"), Txt("AOSP и установленные паки", "AOSP and installed packs"),
+        "icon_packs", Txt("Наборы значков", "Icon packs"), Txt("AOSP и установленные наборы", "AOSP and installed packs"),
         groups = listOf(Group(null, listOf(BlockOption("icon_packs", Txt("Наборы значков", "Icon packs")))))
     )
 
     private val desktop = Section(Icons.Rounded.GridView, Page(
-        "desktop", Txt("Рабочий стол", "Home screen"), Txt("Значки, анимации, наклон, физика", "Icons, motion, tilt, physics"),
+        "desktop", Txt("Рабочий стол", "Home screen"), Txt("Значки, анимации, движение, виджеты", "Icons, animations, motion, widgets"),
         groups = listOf(
             Group(Txt("Значки", "Icons"), listOf(
-                SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("В цветах Material You", "In Material You colours"), restart = Restart.LAUNCHER, extra = { on ->
+                SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("В цветах Material You", "In Material You colours"), restart = Restart.LAUNCHER, blocked = ::byPackOrFlux, extra = { on ->
                     val v = if (on) 1 else 0
                     "settings delete global ${LiveIconPack.SETTING_PACK}; settings delete global zeroxware_force_monet_icons; settings put system themed_icon_enabled $v; settings put secure themed_icon_enabled $v; settings put system key_icon_color_follow_system $v; settings put system key_system_color_change \$(date +%s);"
                 }),
                 SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, ThemedIcons.SCALES, "%", Restart.LAUNCHER, typed = ThemedIcons.SCALES_TYPED,
-                    visible = { it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) }),
+                    visible = { it.on(Keys.THEMED_ICONS) && !(glassIcons(it) && it.on(Keys.GLASS_KEEP_ICONS)) && byPackOrFlux(it) == null }),
                 PageOption(glassIconsPage),
                 PageOption(fluxPage),
                 PageOption(packsPage)
@@ -273,8 +271,11 @@ object FeatureCatalog {
             )),
             Group(Txt("Движение", "Motion"), listOf(
                 PageOption(iconTiltPage),
-                PageOption(jigglePage),
-                SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Встряхнуть — и всё упадёт", "Shake to fall"), Txt("Значки и виджеты падают вниз", "Icons and widgets fall down"),
+                SwitchOption(IconJiggle.SETTING, Txt("Тряска значков", "Jiggling icons"), Txt("При редактировании, как в iOS", "While editing, as on iOS"),
+                    help = Txt("Пока рабочий стол редактируется или значок перетаскивается, значки, папки и виджеты покачиваются, каждый в своём ритме.",
+                        "While the home screen is being edited or an icon is dragged, icons, folders and widgets rock, each to its own beat.")),
+                SliderOption(IconJiggle.SETTING_STRENGTH, Txt("Сила тряски", "Jiggle strength"), IconJiggle.STRENGTH_DEFAULT, IconJiggle.STRENGTHS, "%", visible = { it.on(IconJiggle.SETTING) }),
+                SwitchOption(ShakeToFall.SETTING_ENABLED, Txt("Падение значков", "Falling icons"), Txt("Встряхните телефон", "Shake the phone"),
                     help = Txt("Встряхните ещё раз или коснитесь дважды — всё вернётся на место.", "Shake again or double tap to put everything back."))
             )),
             Group(Txt("Виджеты и экран слева", "Widgets & left screen"), listOf(
@@ -299,27 +300,20 @@ object FeatureCatalog {
         ), Txt("Часы встают на место часов выбранного стиля OriginOS.", "The clock takes the place of the chosen OriginOS clock style.")))
     )
 
-    private val lockTiltPage = Page(
-        "lock_tilt", Txt("Сдвиг от наклона", "Shift with tilt"), Txt("Часы, виджеты, кнопки, уведомления", "Clock, widgets, buttons, notifications"),
-        master = SwitchOption(ShadeParallax.SETTING_LOCK, Txt("Сдвиг от наклона", "Shift with tilt"), null),
-        intro = Txt("Работает и в центре уведомлений: там смещаются шапка с часами и список.", "Works in the notification center too: its header with the clock and the list shift there."),
-        groups = listOf(Group(null, listOf(
-            SliderOption(ShadeParallax.SETTING_LOCK_STRENGTH, Txt("Смещение", "Shift"), 100, 25..300, "%", visible = { it.on(ShadeParallax.SETTING_LOCK) })
-        )))
-    )
-
     private val lockscreen = Section(Icons.Rounded.LockClock, Page(
         "lockscreen", Txt("Экран блокировки", "Lock screen"), Txt("Часы, наклон, уведомления", "Clock, tilt, notifications"),
         groups = listOf(
             Group(Txt("Вид", "Look"), listOf(
                 PageOption(lockClockPage),
-                PageOption(lockTiltPage),
-                SwitchOption(LockIslandHook.SETTING, Txt("Замок в островке", "Lock in the island"), Txt("Замок и Face ID вокруг камеры", "Lock and Face ID around the camera"),
+                SwitchOption(ShadeParallax.SETTING_LOCK, Txt("Сдвиг от наклона", "Shift with tilt"), Txt("Часы, виджеты, кнопки, уведомления", "Clock, widgets, buttons, notifications"),
+                    help = Txt("Работает и в центре уведомлений: там смещаются шапка с часами и список.", "Works in the notification center too: its header with the clock and the list shift there.")),
+                SliderOption(ShadeParallax.SETTING_LOCK_STRENGTH, Txt("Смещение при наклоне", "Tilt shift"), 100, 25..300, "%", visible = { it.on(ShadeParallax.SETTING_LOCK) }),
+                SwitchOption(LockIslandHook.SETTING, Txt("Замок в островке", "Lock in the island"), Txt("Замок и скан лица вокруг камеры", "Lock and face scan around the camera"),
                     help = Txt("Как на iPhone: пока телефон заблокирован, островок показывает замок, при сканировании лица — кольцо, при неудаче замок покачивается. Значок лица vivo и подсказки над часами скрываются.",
                         "Like the iPhone: while the phone is locked the island shows a lock, a ring while the face is scanned, and the lock shakes when it fails. vivo's face icon and its tips above the clock are hidden."))
             )),
             Group(Txt("Уведомления", "Notifications"), listOf(
-                SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Всегда показывать", "Always show"), Txt("Остаются и после разблокировки", "They stay after an unlock"),
+                SwitchOption(Keys.LOCK_NOTIFICATIONS_ALWAYS, Txt("Не убирать уведомления", "Keep notifications"), Txt("Остаются и после разблокировки", "They stay after an unlock"),
                     help = Txt("Остальные правила vivo сохраняются: переключатель у приложения, тихие уведомления, фокус-режим и скрытие деталей.",
                         "vivo's other rules stay: the app's own switch, silent notifications, focus mode and hidden details.")),
                 SwitchOption(Keys.LOCK_NOTIFICATIONS_OVERLAP, Txt("Список поверх часов", "List over the clock"), Txt("Длинный список не обрезается", "A long list is not cut off"))
@@ -330,13 +324,13 @@ object FeatureCatalog {
     // ---------------------------------------------------------------- shade
 
     private val sheetPage = Page(
-        "cover_sheet", Txt("Как в iOS", "Like iOS"), Txt("Стеклянный лист с часами", "A sheet of glass with the clock"),
-        master = SwitchOption(CoverSheet.SETTING, Txt("Центр уведомлений как в iOS", "iOS notification center"), null),
+        "cover_sheet", Txt("Центр уведомлений iOS", "iOS notification center"), Txt("Стеклянный лист с часами", "A sheet of glass with the clock"),
+        master = SwitchOption(CoverSheet.SETTING, Txt("Центр уведомлений iOS", "iOS notification center"), null),
         intro = Txt("Свайп сверху опускает лист с крупными часами и уведомлениями, свайп вверх поднимает его. Только на разблокированном телефоне; пункт управления остаётся как у vivo.",
             "A swipe from the top brings the sheet down with a big clock and the notifications, a swipe up sends it back. Only on an unlocked phone; the control center stays vivo's."),
         groups = listOf(
             Group(Txt("Лист", "Sheet"), listOf(
-                SwitchOption(CoverSheet.GLASS_ONLY, Txt("Без обоев", "No wallpaper"), Txt("Лист остаётся стеклом", "The sheet stays glass"), visible = ::sheet),
+                SwitchOption(CoverSheet.GLASS_ONLY, Txt("Лист без обоев", "Sheet without wallpaper"), Txt("Вместо них стекло", "Glass in its place"), visible = ::sheet),
                 SwitchOption(CoverSheet.UNLOCK, Txt("Закрытие как разблокировка", "Closes like an unlock"), Txt("Значки влетают на места", "The icons fly in"),
                     default = true, visible = { sheet(it) && !it.on(CoverSheet.GLASS_ONLY) },
                     help = Txt("На рабочем столе значки влетают в стиле анимации разблокировки из настроек vivo, приложение приближается на место.",
@@ -366,32 +360,25 @@ object FeatureCatalog {
         )
     )
 
-    private val tileTiltPage = Page(
-        "tile_tilt", Txt("Плитки от наклона", "Tiles follow tilt"), Txt("Смещаются, как значки стола", "They shift like the home screen icons"),
-        master = SwitchOption(ShadeParallax.SETTING_PANEL, Txt("Плитки от наклона", "Tiles follow tilt"), null),
-        groups = listOf(Group(null, listOf(
-            SliderOption(ShadeParallax.SETTING_PANEL_STRENGTH, Txt("Смещение плиток", "Tile shift"), 100, 25..300, "%", visible = { it.on(ShadeParallax.SETTING_PANEL) })
-        )))
-    )
-
     private val shade = Section(Icons.Rounded.Notifications, Page(
         "shade", Txt("Шторка", "Shade"), Txt("Уведомления и пункт управления", "Notifications and control center"),
         groups = listOf(
             Group(Txt("Центр уведомлений", "Notification center"), listOf(
                 PageOption(sheetPage),
                 PageOption(notificationGlassPage),
-                SwitchOption(ClearAllButton.SETTING, Txt("Убрать крестик", "No clear all button"), Txt("Кнопка «очистить всё» под списком", "The button under the list"))
+                SwitchOption(ClearAllButton.SETTING, Txt("Скрыть кнопку очистки", "Hide the clear button"), Txt("Крестик под списком", "The cross under the list"))
             )),
             Group(Txt("Пункт управления", "Control center"), listOf(
-                PageOption(tileTiltPage),
-                SwitchOption(ShakeToFall.SETTING_CONTROL_CENTER, Txt("Встряхнуть плитки", "Shake to drop tiles"), Txt("Плитки падают внутри панели", "Tiles fall inside the panel"),
+                SwitchOption(ShadeParallax.SETTING_PANEL, Txt("Плитки от наклона", "Tiles follow tilt"), Txt("Смещаются, как значки стола", "They shift like the home screen icons")),
+                SliderOption(ShadeParallax.SETTING_PANEL_STRENGTH, Txt("Смещение плиток", "Tile shift"), 100, 25..300, "%", visible = { it.on(ShadeParallax.SETTING_PANEL) }),
+                SwitchOption(ShakeToFall.SETTING_CONTROL_CENTER, Txt("Падение плиток", "Falling tiles"), Txt("Встряхните телефон", "Shake the phone"),
                     help = Txt("Пока плитки лежат, свайпы не закрывают панель: верните их встряхиванием или двойным касанием либо закройте жестом домой от самого края.",
                         "While the tiles lie there swipes keep the panel open: shake or double tap to put them back, or close with a home gesture from the very edge."))
             )),
             Group(Txt("Фон", "Backdrop"), listOf(
                 SliderOption(GlassStyleHook.SETTING_SHADE_BLUR, Txt("Размытие шторки", "Shade blur"), 100, 0..200, "%",
                     help = Txt("Фон шторки и пункта управления, поверх общего размытия стекла.", "The shade and control center backdrop, on top of the glass blur.")),
-                SwitchOption(GlassStyleHook.SETTING_SHADE_NO_ZOOM, Txt("Без зума", "No zoom"), Txt("Экран за шторкой не отдаляется", "The screen behind does not zoom out"))
+                SwitchOption(GlassStyleHook.SETTING_SHADE_NO_ZOOM, Txt("Не отдалять экран", "No zoom out"), Txt("Экран за шторкой остаётся на месте", "The screen behind stays in place"))
             ))
         )
     ))
@@ -399,7 +386,7 @@ object FeatureCatalog {
     // ---------------------------------------------------------------- glass
 
     private val glass = Section(Icons.Rounded.BlurOn, Page(
-        "glass", Txt("Стекло", "Glass"), Txt("Цвет, материал и блики", "Colour, material and highlights"),
+        "glass", Txt("Стекло", "Glass"), Txt("Цвет, материал, блики, места", "Colour, material, highlights, places"),
         // iOS-style folders (FolderGlassHook) are parked: hidden and not installed, see FolderGlassHook.ENABLED.
         header = "glass_preview", tabs = true,
         groups = listOf(
@@ -414,7 +401,7 @@ object FeatureCatalog {
                     help = Txt("Насколько цветными выглядят обои и приложения сквозь стекло.", "How colourful the wallpaper and apps look through the glass."))
             )),
             Group(Txt("Материал", "Material"), listOf(
-                SwitchOption(GlassShader.SETTING, Txt("Как у Apple", "Like Apple"), Txt("Линза и кайма, как в iOS 26", "The lens and fringes of iOS 26"),
+                SwitchOption(GlassShader.SETTING, Txt("Линза как у Apple", "Apple-like lens"), Txt("Линза и кайма, как в iOS 26", "The lens and fringes of iOS 26"),
                     restart = Restart.LAUNCHER, restartToo = Restart.SYSTEMUI,
                     help = Txt("В лаунчере и SystemUI. «Преломление» и «Ширина изгиба» меняют и эту линзу.", "In the launcher and SystemUI. Refraction and Bend width change this lens too.")),
                 SliderOption(GlassStyleHook.SETTING_FRINGE, Txt("Аберрации", "Colour fringes"), 100, 0..300, "%", visible = { it.on(GlassShader.SETTING) },
@@ -432,6 +419,11 @@ object FeatureCatalog {
                 SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Кромка поворачивается, как в iOS 26", "The edge turns, as in iOS 26"), visible = ::highlights),
                 SliderOption(GlassStyleHook.SETTING_STROKE_WIDTH, Txt("Толщина", "Thickness"), 100, 50..400, "%", visible = ::highlights),
                 SliderOption(GlassStyleHook.SETTING_STROKE_ALPHA, Txt("Яркость", "Brightness"), 100, 0..300, "%", visible = ::highlights)
+            )),
+            Group(Txt("Где", "Where"), listOf(
+                ShortcutOption("glass_icons", null, Txt("Значки", "Icons"), Txt("Рабочий стол", "Home screen")),
+                ShortcutOption("desktop", Keys.GLASS_WIDGETS, Txt("Виджеты", "Widgets"), Txt("Рабочий стол", "Home screen")),
+                ShortcutOption("notification_glass", null, Txt("Уведомления", "Notifications"), Txt("Шторка", "Shade"))
             ))
         )
     ))
@@ -439,8 +431,8 @@ object FeatureCatalog {
     // ---------------------------------------------------------------- island and player
 
     private val progressPage = Page(
-        "island_progress", Txt("Любой прогресс", "Any progress"), Txt("Загрузки и таймеры карточками", "Downloads and timers as cards"),
-        master = SwitchOption(Island.SETTING_ANY_PROGRESS, Txt("Любой прогресс", "Any progress"), null, restart = Restart.SYSTEMUI),
+        "island_progress", Txt("Прогресс из уведомлений", "Notification progress"), Txt("Загрузки и таймеры карточками", "Downloads and timers as cards"),
+        master = SwitchOption(Island.SETTING_ANY_PROGRESS, Txt("Прогресс из уведомлений", "Notification progress"), null, restart = Restart.SYSTEMUI),
         groups = listOf(Group(null, listOf(
             BlockOption("progress_exclusions", Txt("Приложения без островка", "Apps kept out of the island"), visible = { it.on(Island.SETTING_ANY_PROGRESS) })
         )))
@@ -454,7 +446,7 @@ object FeatureCatalog {
         )))
     )
 
-    private val island = Section(Icons.Rounded.SmartButton, Page(
+    private val island = Section(IslandIcon, Page(
         "island", Txt("Origin Island", "Origin Island"), Txt("Карточки, события, положение", "Cards, events, position"),
         groups = listOf(
             Group(Txt("Карточки", "Cards"), listOf(
@@ -501,8 +493,8 @@ object FeatureCatalog {
     // ---------------------------------------------------------------- keys and About phone
 
     private val popOutPage = Page(
-        "pop_out", Txt("Выдвижные кнопки", "Pop Out buttons"), Txt("Край вдавливается у нажатой кнопки", "The edge dents next to a pressed key"),
-        master = SwitchOption(EdgeKeys.SETTING_ENABLED, Txt("Выдвижные кнопки", "Pop Out buttons"), null),
+        "pop_out", Txt("Прогиб у кнопок", "Pop Out buttons"), Txt("Край экрана прогибается у нажатой", "The edge dents next to a pressed key"),
+        master = SwitchOption(EdgeKeys.SETTING_ENABLED, Txt("Прогиб у кнопок", "Pop Out buttons"), null),
         groups = listOf(
             Group(null, listOf(
                 SliderOption(EdgeKeys.SETTING_DEPTH, Txt("Глубина", "Depth"), EdgeKeys.DEFAULT_DEPTH.toInt(), EdgeKeys.DEPTHS, " dp", visible = ::popOut),
@@ -519,8 +511,10 @@ object FeatureCatalog {
     private val controls = Section(Icons.Rounded.TouchApp, Page(
         "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, панели AOSP", "Back gesture, assistant, AOSP panels"),
         groups = listOf(
-            Group(Txt("Жесты и кнопки", "Gestures & keys"), listOf(
-                BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture")),
+            Group(Txt("Жесты", "Gestures"), listOf(
+                BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture"))
+            )),
+            Group(Txt("Боковые кнопки", "Side keys"), listOf(
                 PageOption(popOutPage),
                 SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Gemini на кнопке питания", "Gemini on power hold"), Txt("Удержание 0,5 с вместо меню питания", "0.5 s hold instead of the power menu"),
                     help = Txt("Питание + громкость вверх по-прежнему открывают меню питания.", "Power + volume up still opens the power menu."))
@@ -540,20 +534,20 @@ object FeatureCatalog {
     )
 
     private val about = Section(Icons.Rounded.PhoneAndroid, Page(
-        "settings", Txt("О телефоне", "About phone"), Txt("Баннер и характеристики", "Banner and specs"),
+        "settings", Txt("Экран «О телефоне»", "About phone screen"), Txt("Баннер и характеристики", "Banner and specs"),
         groups = listOf(
             Group(Txt("Баннер", "Banner"), listOf(BlockOption("about_banner", Txt("Своя картинка или GIF", "Your own picture or GIF"))),
                 Txt("Обрезается по центру, GIF и анимированный WebP играют по кругу. При первом включении подтвердите доступ к «Настройкам» в Vector.",
                     "Centre-cropped; GIFs and animated WebP loop. On first use, allow Settings in Vector.")),
-            Group(Txt("Строки", "Rows"), listOf(PageOption(specsPage)))
+            Group(null, listOf(PageOption(specsPage)))
         )
     ))
 
     /** The home screen's two lists: what the phone looks like, and what it does. */
     val home: List<List<Section>> = listOf(listOf(desktop, lockscreen, shade, glass), listOf(island, player, controls, about))
 
-    /** One setting with the pages it sits behind, outermost first. */
-    class Found(val option: Option, val pages: List<Page>) {
+    /** One setting with the pages it sits behind, outermost first, and the group it is in (none: the page's own switch). */
+    class Found(val option: Option, val pages: List<Page>, val group: Group?) {
         val page get() = pages.last()
     }
 
@@ -562,8 +556,15 @@ object FeatureCatalog {
 
     private fun flatten(page: Page, above: List<Page>): List<Found> {
         val path = above + page
-        return listOfNotNull(page.master).map { Found(it, path) } + page.groups.flatMap { group ->
-            group.options.flatMap { if (it is PageOption) flatten(it.page, path) else listOf(Found(it, path)) }
+        return listOfNotNull(page.master).map { Found(it, path, null) } + page.groups.flatMap { group ->
+            group.options.flatMap {
+                when (it) {
+                    is PageOption -> flatten(it.page, path)
+                    // Listed where they live.
+                    is ShortcutOption -> emptyList()
+                    else -> listOf(Found(it, path, group))
+                }
+            }
         }
     }
 
@@ -571,9 +572,10 @@ object FeatureCatalog {
 
     fun page(id: String): Page? = pages[id]
 
-    val keys: List<String> = all.map { it.option }.filter { it !is BlockOption }.map { it.key } + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
+    val keys: List<String> = all.map { it.option }.filter { it !is BlockOption }.map { it.key } + LiveIconPack.SETTING_PACK + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
         ProgressExclusions.SETTING + BluetoothIsland.SETTING_EXCLUDED + BluetoothIsland.SETTING_SEEN
 
-    /** Switches that count as features on the home screen. */
-    val features: List<SwitchOption> = all.mapNotNull { it.option as? SwitchOption }
+    /** Switches that count as features on the home screen: not the ones inside a feature, nor those on to begin with. */
+    val features: List<SwitchOption> = all.filter { it.page.master == null || it.option === it.page.master }
+        .mapNotNull { it.option as? SwitchOption }.filter { !it.default }
 }
