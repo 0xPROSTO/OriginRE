@@ -18,39 +18,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The icon screen: where the icons come from, the look chosen for them, and a conversion in progress. */
+/** The icon page: the packs there are, the options the app keeps for a look, and a look being put on. */
 data class IconPackState(
-    val source: IconSource = IconSource.SYSTEM,
     val packs: List<IconPack> = emptyList(),
-    val selected: IconPack? = null,
-    /** Preview and counts for the current choice; null until computed. */
-    val coverage: IconPreview? = null,
-    val loading: Boolean = true,
+    /** What the shown pack has icons for; null until counted. */
+    val coverage: PackCoverage? = null,
     val applying: Boolean = false,
-    /** 0..1 while [applying]. */
+    /** 0..1 while AOSP icons are drawn. */
     val progress: Float = 0f,
     // Pack options.
     val autoRecolor: Boolean = true,
     val replaceIconBackground: Boolean = false,
-    // AOSP themed look; a null tint keeps the glyphs uncoloured.
+    // AOSP look; a null tint keeps the glyphs uncoloured.
     val aospTint: Int? = DEFAULT_TINT,
     val aospInverted: Boolean = false,
     val aospScale: Float = 1f,
-    /** The [look] on the home screen now; null when it cannot be told. */
-    val applied: String? = null,
 ) {
-    /** What "Apply" would put on the home screen. */
-    val look: String get() = when (source) {
-        IconSource.SYSTEM -> LOOK_SYSTEM
-        IconSource.PACK -> LOOK_PACK + selected?.packageName
-        IconSource.AOSP_THEMED -> "$LOOK_AOSP$aospTint:$aospInverted:$aospScale"
-    }
-
     companion object {
         const val DEFAULT_TINT = 0xFFA5C8E8.toInt()
-        const val LOOK_SYSTEM = "system"
-        const val LOOK_PACK = "pack:"
-        const val LOOK_AOSP = "aosp:"
     }
 }
 
@@ -100,6 +85,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val late = HashSet<Restart>()
     private var packOptionsWrite: Job? = null
     private var vectorHadTime = false
+    /** The look the icon page shows; null shows the one in use. */
+    private var chosenLook: String? = null
 
     private val ui = MutableStateFlow(initialState())
     val state: StateFlow<UiState> = ui.asStateFlow()
@@ -183,7 +170,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun readValues(): Values {
         val resolver = app.contentResolver
-        return FeatureCatalog.keys.associateWith { Settings.Global.getString(resolver, it) }
+        val stored = FeatureCatalog.keys.associateWith { Settings.Global.getString(resolver, it) }
+        return stored + looks(stored)
     }
 
     fun refreshValues() = ui.update { it.copy(values = readValues()) }
@@ -195,17 +183,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Writes [option]; sliders send every frame, so their write waits until the value rests. */
     fun set(option: Option, value: String) {
         showValue(option.key, value)
-        val extra = (option as? SwitchOption)?.extra?.invoke(value == "1").orEmpty()
-        queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value, extra) }) {
-            val needed = setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo)
-            if (needed.isNotEmpty()) {
-                ui.update { it.copy(restartLater = false) }
-                late += needed
-                setPending(ui.value.pendingRestart + needed)
-            }
-            // Themed icons take the icon pack off.
-            if (extra.isNotEmpty()) { refreshValues(); refreshApplied() }
+        // A look that is not in use yet is set up without a restart: putting it on is one.
+        val idle = option in FeatureCatalog.lookOptions && !IconLook.chosen(ui.value.values)
+        queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value) }) {
+            if (!idle) needRestart(setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo))
         }
+    }
+
+    private fun needRestart(targets: Set<Restart>) {
+        if (targets.isEmpty()) return
+        ui.update { it.copy(restartLater = false) }
+        late += targets
+        setPending(ui.value.pendingRestart + targets)
     }
 
     /** Writes a list a block edits (exclusions, Bluetooth devices); it has no catalog option. */
@@ -252,6 +241,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // After a reboot nothing else starts the key reader: vivo keeps SystemUI's request from
         // starting this app, so opening it brings the power-hold assistant back.
         if (granted) PopOutKeyDaemon.ensureRunning(app)
+        if (granted) checkPictures()
+    }
+
+    /** No setting tells of AOSP icons: they are files in vivo's theme folder. */
+    private fun checkPictures() = background({ root.hasPictures() }) { there ->
+        val known = memory.getString(MEMORY_LOOK, null) == IconLook.AOSP
+        if (there == null || there == known || ui.value.icons.applying) return@background
+        memory.edit { if (there) putString(MEMORY_LOOK, IconLook.AOSP) else remove(MEMORY_LOOK) }
+        refreshValues()
     }
 
     fun requestVectorScope() = LsposedScopeSync.requestAgain()
@@ -293,6 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }) { result ->
         result.onSuccess { count ->
             AppLanguage.init(app)
+            chosenLook = null
             // The app's own look is in the file too.
             val now = initialState()
             ui.update {
@@ -406,67 +405,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun icons(change: (IconPackState) -> IconPackState) = ui.update { it.copy(icons = change(it.icons)) }
 
-    private fun activePack(): String? = Settings.Global.getString(app.contentResolver, LiveIconPack.SETTING_PACK)
+    private fun reloadIconPacks() = background({ converter.installedPacks() }) { packs ->
+        icons { it.copy(packs = packs) }
+        countPack()
+    }
 
-    fun reloadIconPacks() {
-        icons { it.copy(loading = true) }
-        background({ converter.installedPacks() }) { packs ->
-            val active = activePack()?.let { name -> packs.firstOrNull { it.packageName == name } }
-            val aosp = active == null && appliedLook()?.startsWith(IconPackState.LOOK_AOSP) == true
-            val source = if (active != null) IconSource.PACK else if (aosp) IconSource.AOSP_THEMED else IconSource.SYSTEM
-            icons { it.copy(packs = packs, source = source, selected = active, coverage = null, loading = aosp) }
-            refreshApplied()
-            refreshPreview()
+    /** Shows the settings of [look]; null goes back to the one in use. Nothing is applied yet. */
+    fun showLook(look: String?) {
+        chosenLook = look
+        ui.update { it.copy(values = it.values + looks(it.values)) }
+        countPack()
+    }
+
+    /** The looks as [IconLook] keeps them among the values. */
+    private fun looks(values: Values): Values {
+        val used = IconLook.read(values, memory.getString(MEMORY_LOOK, null) == IconLook.AOSP)
+        return mapOf(IconLook.USED to used, IconLook.SHOWN to (chosenLook ?: used))
+    }
+
+    private fun countPack() {
+        val look = IconLook.shown(ui.value.values)
+        icons { it.copy(coverage = null) }
+        val pack = ui.value.icons.packs.firstOrNull { IconLook.PACK + it.packageName == look } ?: return
+        background({ runCatching { converter.coverage(pack) }.getOrNull() }) { coverage ->
+            if (IconLook.shown(ui.value.values) == look) icons { it.copy(coverage = coverage) }
         }
     }
 
-    private fun refreshApplied() = icons { it.copy(applied = appliedLook()) }
+    /** Four icons in [look], drawn with what is set for it now. */
+    fun iconSamples(look: String) = converter.samples(look, ui.value.values, ui.value.icons)
 
-    /** The look the home screen has: as it was last applied, unless the pack has been taken off since. */
-    private fun appliedLook(): String? {
-        val pack = activePack().orEmpty()
-        if (pack.isNotEmpty()) return IconPackState.LOOK_PACK + pack
-        return memory.getString(MEMORY_LOOK, null)?.takeUnless { it.startsWith(IconPackState.LOOK_PACK) }
-    }
-
-    fun selectSystem() = icons { it.copy(source = IconSource.SYSTEM, selected = null, coverage = null, loading = false) }
-
-    fun selectAospThemed() = switchLook(IconSource.AOSP_THEMED)
-
-    private fun switchLook(source: IconSource) {
-        icons { it.copy(source = source, selected = null, loading = true) }
-        refreshPreview()
-    }
-
-    fun select(pack: IconPack) {
-        icons { it.copy(source = IconSource.PACK, selected = pack, coverage = null, loading = true) }
-        background({ runCatching { converter.previewPack(pack) }.getOrNull() }) { coverage ->
-            icons { if (it.selected != pack) it else it.copy(coverage = coverage, loading = false) }
-        }
-    }
-
-    /** Stores one icon option, shows it, and redraws the preview or updates the live pack. */
-    private fun iconOption(key: String, value: Any, change: (IconPackState) -> IconPackState, after: () -> Unit) {
+    /** Stores one of the icon options the app keeps itself, and shows it. */
+    private fun iconOption(key: String, value: Any, change: (IconPackState) -> IconPackState, after: () -> Unit = {}) {
         remember(key, value)
         icons(change)
         after()
     }
 
-    fun setAospInverted(enabled: Boolean) = iconOption(PREF_INVERTED, enabled, { it.copy(aospInverted = enabled) }, ::refreshPreview)
-    fun setAospScale(scale: Float) = iconOption(PREF_AOSP_SCALE, scale, { it.copy(aospScale = scale) }, ::refreshPreview)
+    fun setAospInverted(enabled: Boolean) = iconOption(PREF_INVERTED, enabled, { it.copy(aospInverted = enabled) })
+    fun setAospScale(scale: Float) = iconOption(PREF_AOSP_SCALE, scale, { it.copy(aospScale = scale) })
     fun setAutoRecolor(enabled: Boolean) = iconOption(PREF_RECOLOR, enabled, { it.copy(autoRecolor = enabled) }, ::pushPackOptions)
     fun setReplaceIconBackground(enabled: Boolean) = iconOption(PREF_BACKGROUND, enabled, { it.copy(replaceIconBackground = enabled) }, ::pushPackOptions)
 
     fun setAospTint(tint: Int?) {
         if (tint != null) remember(PREF_TINT, tint)
-        iconOption(PREF_TINTED, tint != null, { it.copy(aospTint = tint) }, ::refreshPreview)
+        iconOption(PREF_TINTED, tint != null, { it.copy(aospTint = tint) })
+    }
+
+    /** The themed glyph on the glass, or the app's own icon under it. */
+    fun setGlassGlyph(themed: Boolean) {
+        showValue(Keys.GLASS_KEEP_ICONS, if (themed) "0" else "1")
+        val inUse = IconLook.used(ui.value.values) == IconLook.GLASS
+        val turnOn = themed && inUse && !ui.value.values.on(Keys.THEMED_ICONS)
+        if (turnOn) showValue(Keys.THEMED_ICONS, "1")
+        queueWrite(Keys.GLASS_KEEP_ICONS, 0L, { root.put(Keys.GLASS_KEEP_ICONS, if (themed) "0" else "1", if (turnOn) root.themed(true) else "") }) {
+            if (inUse) needRestart(setOf(Restart.LAUNCHER))
+            refreshValues()
+        }
     }
 
     /** The live pack's options change at once when that pack is the one in use. */
     private fun pushPackOptions() {
         val icons = ui.value.icons
-        val pack = icons.selected ?: return
-        if (icons.source != IconSource.PACK || activePack() != pack.packageName) return
+        if (!IconLook.chosen(ui.value.values) || !IconLook.used(ui.value.values).startsWith(IconLook.PACK)) return
         packOptionsWrite?.cancel()
         packOptionsWrite = viewModelScope.launch {
             delay(PACK_OPTIONS_SETTLE_MS)
@@ -475,37 +476,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** A preview counts only while the look is still the one it was asked for. */
-    private fun refreshPreview() {
+    /** Puts the shown look on the home screen in place of the one in use; the launcher restarts with it. */
+    fun applyLook() {
+        val look = IconLook.shown(ui.value.values)
         val asked = ui.value.icons
-        if (asked.source != IconSource.AOSP_THEMED) return
-        background({ converter.previewThemed(asked.aospTint, asked.aospInverted, asked.aospScale) }) { coverage ->
-            icons { if (it.look == asked.look) it.copy(coverage = coverage, loading = false) else it }
-        }
-    }
-
-    fun applyIcons() {
-        val asked = ui.value.icons
+        if (asked.applying) return
         icons { it.copy(applying = true, progress = 0f) }
-        background({ installIcons(asked) }) { result ->
+        background({
+            when {
+                look == IconLook.AOSP -> runCatching {
+                    root.apply(converter.buildThemed(asked.aospTint, asked.aospInverted, asked.aospScale, ::showProgress), asked.aospTint)
+                }.getOrElse { RootResult(false, t("Не удалось собрать значки", "Conversion failed")) }
+                look.startsWith(IconLook.PACK) -> root.applyIconPack(look.removePrefix(IconLook.PACK), asked.autoRecolor, asked.replaceIconBackground)
+                else -> root.useLook(look)
+            }
+        }) { result ->
             icons { it.copy(applying = false, progress = if (result.success) 1f else 0f) }
             report(result, t("Значки применены", "Icons applied"))
             if (result.success) {
-                memory.edit { putString(MEMORY_LOOK, asked.look) }
+                memory.edit { putString(MEMORY_LOOK, look) }
                 refreshValues()
-                refreshApplied()
+                setPending(ui.value.pendingRestart - Restart.LAUNCHER)
             }
         }
-    }
-
-    private fun installIcons(asked: IconPackState): RootResult = when (asked.source) {
-        IconSource.SYSTEM -> root.resetIcons()
-        IconSource.PACK -> asked.selected?.let { root.applyIconPack(it.packageName, asked.autoRecolor, asked.replaceIconBackground) }
-            ?: RootResult(false, t("Набор не выбран", "No icon pack selected"))
-        IconSource.AOSP_THEMED -> runCatching {
-            val result = converter.buildThemed(asked.aospTint, asked.aospInverted, asked.aospScale, ::showProgress)
-            root.apply(result, asked.aospTint)
-        }.getOrElse { RootResult(false, t("Не удалось собрать значки", "Conversion failed")) }
     }
 
     private fun showProgress(done: Int, total: Int) = icons { it.copy(progress = if (total > 0) done.toFloat() / total else 0f) }

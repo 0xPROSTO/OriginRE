@@ -180,11 +180,10 @@ fun Segment(place: Place, flash: Boolean = false, pressed: Boolean = false, cont
 }
 
 @Composable
-private fun RowTexts(title: String, summary: String?, modifier: Modifier = Modifier, help: String? = null, muted: Boolean = false) {
+private fun RowTexts(title: String, summary: String?, modifier: Modifier = Modifier, help: String? = null) {
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge,
-                color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyLarge)
             if (help != null) HelpButton(title, help)
         }
         if (!summary.isNullOrEmpty()) Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -221,10 +220,9 @@ private fun HelpButton(title: String, help: String) {
 internal fun RowSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)? = null, modifier: Modifier = Modifier) =
     Switch(checked, onChange, modifier, thumbContent = if (checked) ({ Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) }) else null)
 
-/** [muted]: something else has taken this setting's place, as its summary says; it can still be changed. */
 @Composable
 fun SwitchRow(
-    title: String, summary: String?, checked: Boolean, place: Place, help: String? = null, flash: Boolean = false, muted: Boolean = false, onChange: (Boolean) -> Unit
+    title: String, summary: String?, checked: Boolean, place: Place, help: String? = null, flash: Boolean = false, onChange: (Boolean) -> Unit
 ) {
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
@@ -236,7 +234,7 @@ fun SwitchRow(
                 .padding(ROW_PADDING),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RowTexts(title, summary, Modifier.weight(1f).padding(end = 16.dp), help, muted)
+            RowTexts(title, summary, Modifier.weight(1f).padding(end = 16.dp), help)
             RowSwitch(checked)
         }
     }
@@ -251,7 +249,7 @@ private fun androidx.compose.ui.hapticfeedback.HapticFeedback.toggle(on: Boolean
  */
 @Composable
 fun LinkRow(
-    title: String, summary: String?, place: Place, icon: ImageVector? = null, checked: Boolean? = null, flash: Boolean = false, muted: Boolean = false,
+    title: String, summary: String?, place: Place, icon: ImageVector? = null, checked: Boolean? = null, flash: Boolean = false,
     onChange: (Boolean) -> Unit = {}, trailing: (@Composable RowScope.() -> Unit)? = null, onClick: () -> Unit
 ) {
     val touch = remember { MutableInteractionSource() }
@@ -264,7 +262,7 @@ fun LinkRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (icon != null) { IconBadge(icon); Spacer(Modifier.width(16.dp)) }
-                RowTexts(title, summary, Modifier.weight(1f), muted = muted)
+                RowTexts(title, summary, Modifier.weight(1f))
                 if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
             }
             if (checked != null) {
@@ -296,13 +294,11 @@ fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.se
 
 /** The switch at the top of a page, the only thing there is to a page that is off. */
 @Composable
-fun MainSwitch(title: String, checked: Boolean, note: String? = null, flash: Boolean = false, onChange: (Boolean) -> Unit) {
+fun MainSwitch(title: String, checked: Boolean, flash: Boolean = false, onChange: (Boolean) -> Unit) {
     val c = MaterialTheme.colorScheme
     val spec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
-    // On, but with something else in its place (the note): not lit.
-    val lit = checked && note == null
-    val container by animateColorAsState(if (lit) c.primaryContainer else c.row, spec, label = "container")
-    val content by animateColorAsState(if (lit) c.onPrimaryContainer else if (note != null) c.onSurfaceVariant else c.onSurface, spec, label = "content")
+    val container by animateColorAsState(if (checked) c.primaryContainer else c.row, spec, label = "container")
+    val content by animateColorAsState(if (checked) c.onPrimaryContainer else c.onSurface, spec, label = "content")
     val touch = remember { MutableInteractionSource() }
     val pressed by touch.collectIsPressedAsState()
     val corner by animateDpAsState(if (pressed) 16.dp else 28.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
@@ -311,14 +307,13 @@ fun MainSwitch(title: String, checked: Boolean, note: String? = null, flash: Boo
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(container)
             .drawWithContent { if (glow.value > 0f) drawRect(c.primary, alpha = glow.value * 0.24f); drawContent() }
-            .semantics { contentDescription = listOfNotNull(title, note).joinToString(". ") }
+            .semantics { contentDescription = title }
             .toggleable(checked, touch, ripple(), role = Role.Switch) { haptics.toggle(it); onChange(it) }
             .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(if (checked) t("Включено", "On") else t("Выключено", "Off"), style = MaterialTheme.typography.titleMedium, color = content)
-            if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = content)
         }
         RowSwitch(checked)
     }

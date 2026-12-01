@@ -49,12 +49,8 @@ sealed class Option(
 class SwitchOption(
     key: String, title: Txt, summary: Txt?, val default: Boolean = false, restart: Restart? = null,
     visible: (Values) -> Boolean = { true }, help: Txt? = null,
-    /** Extra root commands for a new value, run before the restart. */
-    val extra: ((Boolean) -> String)? = null,
     /** A second process that needs the restart too. */
-    val restartToo: Restart? = null,
-    /** What has taken this setting's place for now, said instead of its summary; null when nothing has. */
-    val blocked: (Values) -> Txt? = { null }
+    val restartToo: Restart? = null
 ) : Option(key, title, summary, restart, visible, help)
 
 /** A slider shows its name and value only; what it does goes to [help], behind the info button. */
@@ -87,7 +83,8 @@ class ShortcutOption(val page: String, val focus: String?, title: Txt, summary: 
 /** A row that opens a page; a page with a [Page.master] switch can be turned on right from the row. */
 class PageOption(val page: Page) : Option("page:${page.id}", page.title, page.summary, null, { true })
 
-class Group(val title: Txt?, val options: List<Option>, val footer: Txt? = null)
+/** With a [look] the group is there only while the icon page shows that look ([IconLook]). */
+class Group(val title: Txt?, val options: List<Option>, val footer: Txt? = null, val look: String? = null)
 
 class Page(
     val id: String,
@@ -138,16 +135,13 @@ object Keys {
 }
 
 object FeatureCatalog {
-    private fun glassIcons(values: Values) = values.on(ThemedIcons.SETTING_THEMED_GLASS)
-    private fun flux(values: Values) = values.on(FluxIcons.SETTING)
+    /** The page of the icons' looks. */
+    const val ICONS = "icons"
+
     private fun genie(values: Values) = values.on(AppLaunchMotion.SETTING)
     private fun genieTilts(values: Values) = genie(values) && values.int(AppLaunchMotion.SETTING_TILT, AppLaunchMotion.TILT_DEFAULT) > 0
     private fun iconTilt(values: Values) = values.on(IconParallax.SETTING)
     private fun sheet(values: Values) = values.on(CoverSheet.SETTING)
-    private fun pack(values: Values) = values.text(LiveIconPack.SETTING_PACK, "").isNotBlank()
-    /** The launcher shows a pack before Flux, and Flux before themed and glass icons ([OriginOs7IconHook]). */
-    private fun byPack(values: Values) = if (pack(values)) Txt("Сейчас работает набор значков", "An icon pack is in use") else null
-    private fun byPackOrFlux(values: Values) = byPack(values) ?: if (flux(values)) Txt("Сейчас работает Flux", "Flux is in use") else null
     private fun popOut(values: Values) = values.on(EdgeKeys.SETTING_ENABLED)
     private fun highlights(values: Values) = values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true)
     private fun animeClock(values: Values) = values.on(Keys.LOCK_CLOCK_ANIME)
@@ -161,36 +155,47 @@ object FeatureCatalog {
 
     // ---------------------------------------------------------------- home screen
 
-    private val glassIconsPage = Page(
-        "glass_icons", Txt("Стеклянные значки", "Glass icons"), Txt("Подложки, как у виджетов", "Plates like the widgets"),
-        master = SwitchOption(ThemedIcons.SETTING_THEMED_GLASS, Txt("Стеклянные значки", "Glass icons"), null, restart = Restart.LAUNCHER, blocked = ::byPackOrFlux),
-        groups = listOf(Group(null, listOf(
-            SwitchOption(Keys.GLASS_KEEP_ICONS, Txt("Не менять значки", "Keep icons"), Txt("Стекло поверх исходных значков", "Glass over the original icons"),
-                restart = Restart.LAUNCHER, visible = { glassIcons(it) && it.on(Keys.THEMED_ICONS) }),
-            SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Прозрачность частей логотипа", "Parts of a logo keep their opacity"),
-                restart = Restart.LAUNCHER, visible = { glassIcons(it) && it.on(Keys.THEMED_ICONS) && !it.on(Keys.GLASS_KEEP_ICONS) }),
-            SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("И под маленькими значками", "Under the small icons too"),
-                restart = Restart.LAUNCHER, visible = ::glassIcons),
-            SwitchOption(Keys.GLASS_DOCK_DIM, Txt("Тёмный док", "Darker dock"), Txt("Стекло значков в доке темнее", "Darker glass on dock icons"),
-                restart = Restart.LAUNCHER, visible = ::glassIcons)
-        )))
-    )
+    private fun glyphSize(visible: (Values) -> Boolean = { true }) =
+        SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, ThemedIcons.SCALES, "%", Restart.LAUNCHER, typed = ThemedIcons.SCALES_TYPED, visible = visible)
 
-    private val fluxPage = Page(
-        "flux", Txt("Flux", "Flux"), Txt("Двухцветные значки OxygenOS 16", "OxygenOS 16's two-tone icons"),
-        master = SwitchOption(FluxIcons.SETTING, Txt("Flux", "Flux"), null, restart = Restart.LAUNCHER, blocked = ::byPack),
-        intro = Txt("Значки под цвет обоев вместо тематических и стеклянных. Новые цвета обоев применятся, когда вы уйдёте с рабочего стола.",
-            "Icons matching the wallpaper instead of themed and glass ones. New wallpaper colours apply once you leave the home screen."),
-        groups = listOf(Group(null, listOf(
-            BlockOption("flux_colors", Txt("Цвет Flux", "Flux colour"), visible = ::flux),
-            FLUX_COLOR,
-            BlockOption("flux_shapes", Txt("Форма Flux", "Flux shape"), visible = ::flux),
-            FLUX_SHAPE,
-            SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxIcons.RADIUS_DEFAULT, FluxIcons.RADII, "", Restart.LAUNCHER, typed = FluxIcons.RADII_TYPED,
-                visible = { flux(it) && it.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT) == FluxIcons.SHAPE_SQUARE }),
-            SliderOption(FluxIcons.SETTING_SIZE, Txt("Размер значков", "Icon size"), FluxIcons.SIZE_DEFAULT, FluxIcons.SIZES, "", Restart.LAUNCHER, typed = FluxIcons.SIZES_TYPED,
-                visible = ::flux, help = Txt("Шкала OnePlus: 56 — как значки vivo.", "OnePlus's scale: 56 is as large as vivo's icons."))
-        )))
+    /** Every look of the icons on one page: the looks themselves, then what the shown one has to set. */
+    private val iconsPage = Page(
+        ICONS, Txt("Значки", "Icons"), Txt("Системные, стекло, Flux, AOSP", "System, glass, Flux, AOSP"),
+        groups = listOf(
+            Group(null, listOf(BlockOption("icon_looks", Txt("Вид значков", "Icon look")))),
+            Group(null, listOf(BlockOption("vivo_icon_style", Txt("Стиль значков vivo", "vivo icon style"))), look = IconLook.SYSTEM),
+            Group(null, listOf(glyphSize()), look = IconLook.THEMED),
+            Group(null, listOf(
+                BlockOption("glass_art", Txt("Под стеклом", "Under the glass")),
+                glyphSize(IconLook::glassGlyph),
+                SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Прозрачность частей логотипа", "Parts of a logo keep their opacity"),
+                    restart = Restart.LAUNCHER, visible = IconLook::glassGlyph),
+                SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("И под маленькими значками", "Under the small icons too"),
+                    restart = Restart.LAUNCHER),
+                SwitchOption(Keys.GLASS_DOCK_DIM, Txt("Тёмный док", "Darker dock"), Txt("Стекло значков в доке темнее", "Darker glass on dock icons"),
+                    restart = Restart.LAUNCHER)
+            ), look = IconLook.GLASS),
+            Group(null, listOf(
+                BlockOption("flux_colors", Txt("Цвет Flux", "Flux colour")),
+                FLUX_COLOR,
+                BlockOption("flux_shapes", Txt("Форма Flux", "Flux shape")),
+                FLUX_SHAPE,
+                SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxIcons.RADIUS_DEFAULT, FluxIcons.RADII, "", Restart.LAUNCHER, typed = FluxIcons.RADII_TYPED,
+                    visible = { it.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT) == FluxIcons.SHAPE_SQUARE }),
+                SliderOption(FluxIcons.SETTING_SIZE, Txt("Размер значков", "Icon size"), FluxIcons.SIZE_DEFAULT, FluxIcons.SIZES, "", Restart.LAUNCHER, typed = FluxIcons.SIZES_TYPED,
+                    help = Txt("Шкала OnePlus: 56 — как значки vivo.", "OnePlus's scale: 56 is as large as vivo's icons."))
+            ), Txt("Новые цвета обоев применятся, когда вы уйдёте с рабочего стола.", "New wallpaper colours apply once you leave the home screen."), IconLook.FLUX),
+            Group(null, listOf(
+                BlockOption("aosp_colour", Txt("Цвет AOSP", "AOSP colour")),
+                BlockOption("aosp_size", Txt("Размер глифа AOSP", "AOSP glyph size")),
+                BlockOption("aosp_invert", Txt("Инверсия AOSP", "Invert AOSP"))
+            ), Txt("Значки рисуются один раз: поставили приложение или сменили цвет — нажмите «Обновить». Нужна любая тема, применённая в «Темах» vivo.",
+                "Icons are drawn once: after installing an app or changing the colour tap Redraw. Needs any theme applied in vivo's Themes."), IconLook.AOSP),
+            Group(null, listOf(
+                BlockOption("pack_recolor", Txt("Докрашивать недостающие", "Colour missing icons")),
+                BlockOption("pack_background", Txt("Заменять подложки", "Replace backgrounds"))
+            ), look = IconLook.PACK)
+        )
     )
 
     private val geniePage = Page(
@@ -245,25 +250,10 @@ object FeatureCatalog {
         )))
     )
 
-    private val packsPage = Page(
-        "icon_packs", Txt("Наборы значков", "Icon packs"), Txt("AOSP и установленные наборы", "AOSP and installed packs"),
-        groups = listOf(Group(null, listOf(BlockOption("icon_packs", Txt("Наборы значков", "Icon packs")))))
-    )
-
     private val desktop = Section(Icons.Rounded.GridView, Page(
         "desktop", Txt("Рабочий стол", "Home screen"), Txt("Значки, анимации, движение, виджеты", "Icons, animations, motion, widgets"),
         groups = listOf(
-            Group(Txt("Значки", "Icons"), listOf(
-                SwitchOption(Keys.THEMED_ICONS, Txt("Тематические значки", "Themed icons"), Txt("В цветах Material You", "In Material You colours"), restart = Restart.LAUNCHER, blocked = ::byPackOrFlux, extra = { on ->
-                    val v = if (on) 1 else 0
-                    "settings delete global ${LiveIconPack.SETTING_PACK}; settings delete global zeroxware_force_monet_icons; settings put system themed_icon_enabled $v; settings put secure themed_icon_enabled $v; settings put system key_icon_color_follow_system $v; settings put system key_system_color_change \$(date +%s);"
-                }),
-                SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, ThemedIcons.SCALES, "%", Restart.LAUNCHER, typed = ThemedIcons.SCALES_TYPED,
-                    visible = { it.on(Keys.THEMED_ICONS) && !(glassIcons(it) && it.on(Keys.GLASS_KEEP_ICONS)) && byPackOrFlux(it) == null }),
-                PageOption(glassIconsPage),
-                PageOption(fluxPage),
-                PageOption(packsPage)
-            )),
+            Group(null, listOf(PageOption(iconsPage))),
             Group(Txt("Открытие приложений", "App launch"), listOf(
                 PageOption(geniePage),
                 SliderOption(AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT, AppLaunchMotion.DURATIONS, "%", typed = AppLaunchMotion.DURATIONS_TYPED,
@@ -421,7 +411,7 @@ object FeatureCatalog {
                 SliderOption(GlassStyleHook.SETTING_STROKE_ALPHA, Txt("Яркость", "Brightness"), 100, 0..300, "%", visible = ::highlights)
             )),
             Group(Txt("Где", "Where"), listOf(
-                ShortcutOption("glass_icons", null, Txt("Значки", "Icons"), Txt("Рабочий стол", "Home screen")),
+                ShortcutOption(ICONS, IconLook.FOCUS + IconLook.GLASS, Txt("Значки", "Icons"), Txt("Рабочий стол", "Home screen")),
                 ShortcutOption("desktop", Keys.GLASS_WIDGETS, Txt("Виджеты", "Widgets"), Txt("Рабочий стол", "Home screen")),
                 ShortcutOption("notification_glass", null, Txt("Уведомления", "Notifications"), Txt("Шторка", "Shade"))
             ))
@@ -572,10 +562,14 @@ object FeatureCatalog {
 
     fun page(id: String): Page? = pages[id]
 
-    val keys: List<String> = all.map { it.option }.filter { it !is BlockOption }.map { it.key } + LiveIconPack.SETTING_PACK + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
+    val keys: List<String> = all.map { it.option }.filter { it !is BlockOption }.map { it.key } +
+        LiveIconPack.SETTING_PACK + FluxIcons.SETTING + ThemedIcons.SETTING_THEMED_GLASS + Keys.THEMED_ICONS + Keys.GLASS_KEEP_ICONS + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
         ProgressExclusions.SETTING + BluetoothIsland.SETTING_EXCLUDED + BluetoothIsland.SETTING_SEEN
 
+    /** Settings of one look of the icons. */
+    val lookOptions: Set<Option> = all.filter { it.group?.look != null }.map { it.option }.toSet()
+
     /** Switches that count as features on the home screen: not the ones inside a feature, nor those on to begin with. */
-    val features: List<SwitchOption> = all.filter { it.page.master == null || it.option === it.page.master }
+    val features: List<SwitchOption> = all.filter { it.group?.look == null && (it.page.master == null || it.option === it.page.master) }
         .mapNotNull { it.option as? SwitchOption }.filter { !it.default }
 }

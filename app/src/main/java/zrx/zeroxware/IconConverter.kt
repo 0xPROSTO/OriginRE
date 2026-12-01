@@ -1,26 +1,26 @@
 package zrx.zeroxware
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import java.io.File
 import java.util.Locale
 import java.util.zip.ZipFile
 
 /** Where the launcher's icons come from. */
-enum class IconSource { SYSTEM, AOSP_THEMED, PACK }
-
 /** An installed ADW / Nova compatible icon pack. */
 data class IconPack(val packageName: String, val label: String, val icon: Drawable)
 
-/** How many apps a source has icons for: [mapped] by its filter, [fallback] by drawable name; a few samples. */
-data class IconPreview(val mapped: Int, val fallback: Int, val preview: List<Drawable>) {
-    val total: Int get() = mapped + fallback
-}
+/** A pack has icons for [covered] of the [total] apps the launcher lists. */
+data class PackCoverage(val covered: Int, val total: Int)
 
 /** PNGs written to [stage], one per package in [packages], out of [total] tried. */
 data class StagedIcons(val converted: Int, val total: Int, val skipped: Int, val packages: List<String>, val stage: File)
@@ -44,16 +44,12 @@ class IconConverter(private val context: Context) {
     }
 
     /** What [pack] covers of the installed launcher apps. */
-    fun previewPack(pack: IconPack): IconPreview {
+    fun coverage(pack: IconPack): PackCoverage {
         val packContext = context.createPackageContext(pack.packageName, Context.CONTEXT_IGNORE_SECURITY)
         val filtered = IconPackFilter.read(packContext, pack.packageName)?.byPackage.orEmpty()
+        val apps = launcherPackages()
         val named = namedDrawables(pack.packageName, filtered.keys)
-        val installed = launcherPackages()
-        val mapped = filtered.filterKeys(installed::contains)
-        val byName = named.filterKeys(installed::contains)
-        val samples = (mapped.values.asSequence() + byName.values.asSequence()).distinct().take(PREVIEW)
-            .mapNotNull { IconPackFilter.drawable(packContext, pack.packageName, it) }.toList()
-        return IconPreview(mapped.size, byName.size, samples)
+        return PackCoverage(apps.count { it in filtered || it in named }, apps.size)
     }
 
     /**
@@ -79,12 +75,61 @@ class IconConverter(private val context: Context) {
         return found
     }
 
-    fun previewThemed(tint: Int?, inverted: Boolean, scale: Float): IconPreview {
-        val apps = launcherPackages().toList()
-        val samples = apps.take(PREVIEW).mapNotNull { app ->
-            runCatching { BitmapDrawable(context.resources, aospIcon(app, pm.getApplicationIcon(app), tint, inverted, scale, PREVIEW_SIZE)) }.getOrNull()
+    /** The apps a look's sample is drawn with: ones everybody knows, as far as they are there. */
+    private val samples: List<ComponentName> by lazy {
+        val apps = launcherPackages()
+        (SAMPLES.filter { it in apps } + apps).distinct().mapNotNull { pm.getLaunchIntentForPackage(it)?.component }.take(4)
+    }
+
+    /** A few icons in [look], as the settings among [values] and [icons] would have them. */
+    fun samples(look: String, values: Values, icons: IconPackState): List<Bitmap> {
+        val pack = look.takeIf { it.startsWith(IconLook.PACK) }?.removePrefix(IconLook.PACK)
+            ?.let { name -> runCatching { context.createPackageContext(name, Context.CONTEXT_IGNORE_SECURITY) }.getOrNull() }
+        val filter = pack?.let { runCatching { IconPackFilter.read(it, it.packageName) }.getOrNull() }
+        return samples.mapNotNull { app ->
+            runCatching {
+                val icon = pm.getActivityIcon(app)
+                when (look) {
+                    IconLook.THEMED -> onPlate(ThemedIconColors.plate(context)) { glyph(it, app, icon, ThemedIconColors.glyph(context), values) }
+                    IconLook.GLASS -> onGlass { if (IconLook.glassGlyph(values)) glyph(it, app, icon, Color.WHITE, values) else art(it, icon) }
+                    IconLook.FLUX -> FluxIcons.render(context, IconArt.rasterize(icon, SAMPLE_SIZE), app, SystemGlyphs.keyOf(app.packageName, app.className), FluxIcons.Look.of(values))
+                    IconLook.AOSP -> aospIcon(app.packageName, pm.getApplicationIcon(app.packageName), icons.aospTint, icons.aospInverted, icons.aospScale, SAMPLE_SIZE)
+                    else -> {
+                        val name = filter?.let { it.byComponent[app.flattenToString()] ?: it.byPackage[app.packageName] }
+                        IconArt.rasterize(name?.let { IconPackFilter.drawable(pack, pack.packageName, it) } ?: icon, SAMPLE_SIZE)
+                    }
+                }
+            }.getOrNull()
         }
-        return IconPreview(apps.size, 0, samples)
+    }
+
+    private fun onPlate(color: Int, draw: (Canvas) -> Unit): Bitmap = Bitmap.createBitmap(SAMPLE_SIZE, SAMPLE_SIZE, Bitmap.Config.ARGB_8888).also {
+        val canvas = Canvas(it)
+        canvas.clipPath(FluxIcons.smoothRect(SAMPLE_SIZE.toFloat(), SAMPLE_SIZE.toFloat(), SAMPLE_SIZE * SAMPLE_CORNER))
+        canvas.drawColor(color)
+        draw(canvas)
+    }
+
+    private fun onGlass(draw: (Canvas) -> Unit): Bitmap = onPlate(SAMPLE_GLASS) { canvas ->
+        draw(canvas)
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = SAMPLE_SIZE * 0.03f; color = SAMPLE_RIM }
+        canvas.drawPath(FluxIcons.smoothRect(SAMPLE_SIZE.toFloat(), SAMPLE_SIZE.toFloat(), SAMPLE_SIZE * SAMPLE_CORNER), rim)
+    }
+
+    private fun glyph(canvas: Canvas, app: ComponentName, icon: Drawable, color: Int, values: Values) {
+        val key = SystemGlyphs.keyOf(app.packageName, app.className)
+        val twin = SystemGlyphs.googleTwin(context, key)
+        val scale = values.int(Keys.MONET_SCALE, 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
+        ThemedIcons.drawFlat(canvas, twin ?: icon, SAMPLE_SIZE, color, scale, if (twin == null) SystemGlyphs.glyph(context, key) else null)
+    }
+
+    /** The app's own foreground without its background, as glass over untouched icons has it. */
+    private fun art(canvas: Canvas, icon: Drawable) {
+        val foreground = (icon as? AdaptiveIconDrawable)?.foreground
+        if (foreground == null) return canvas.drawBitmap(IconArt.rasterize(icon, SAMPLE_SIZE), 0f, 0f, Paint().apply { alpha = 196 })
+        val over = SAMPLE_SIZE / 4
+        foreground.setBounds(-over, -over, SAMPLE_SIZE + over, SAMPLE_SIZE + over)
+        foreground.draw(canvas)
     }
 
     fun buildThemed(tint: Int?, inverted: Boolean, scale: Float, progress: (Int, Int) -> Unit): StagedIcons =
@@ -132,8 +177,12 @@ class IconConverter(private val context: Context) {
 
     private companion object {
         val PACK_ACTIONS = listOf("org.adw.launcher.THEMES", "com.novalauncher.THEME")
-        const val PREVIEW = 8
-        const val PREVIEW_SIZE = 192
+        val SAMPLES = listOf("com.android.settings", "com.android.chrome", "com.android.vending", "com.android.camera", "com.vivo.gallery",
+            "com.google.android.apps.photos", "com.google.android.youtube", "com.android.contacts", "com.android.mms")
+        const val SAMPLE_SIZE = 128
+        const val SAMPLE_CORNER = 0.28f
+        const val SAMPLE_GLASS = 0x4DFFFFFF
+        const val SAMPLE_RIM = 0x80FFFFFF.toInt()
         /** Size of the PNGs vivo's theme folder gets. */
         const val OUTPUT_SIZE = 620
     }

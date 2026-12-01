@@ -33,12 +33,14 @@ class RootActions(private val context: Context) {
         return su(listOf(
             "settings put global ${LiveIconPack.SETTING_PACK} '$packageName'",
             packOptions(autoRecolor, replaceBackground),
+            "settings put global ${FluxIcons.SETTING} 0",
             "settings put global zeroxware_themed_launcher_icons 0",
             "settings put system themed_icon_enabled 0",
             "settings put secure themed_icon_enabled 0",
             "settings put system key_system_color_change \$(date +%s)",
+            DROP_PICTURES,
             RELAUNCH_FRESH,
-        ).joinToString("; "))
+        ).joinToString("\n"))
     }
 
     fun setLiveIconPackOptions(autoRecolor: Boolean, replaceBackground: Boolean): RootResult =
@@ -48,11 +50,37 @@ class RootActions(private val context: Context) {
         "settings put global ${LiveIconPack.SETTING_AUTO_RECOLOR} ${if (autoRecolor) 1 else 0}; " +
             "settings put global ${LiveIconPack.SETTING_REPLACE_BACKGROUND} ${if (replaceBackground) 1 else 0}"
 
-    fun resetIcons(): RootResult = su(
-        listOf(LiveIconPack.SETTING_PACK, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND, "zeroxware_pixel_search_aosp_tint")
-            .joinToString("; ") { "settings delete global $it" } +
-            "; restorecon -RF /data/bbkcore/theme 2>/dev/null || true; $RELAUNCH_FRESH"
-    )
+    /**
+     * Puts one of the live looks ([IconLook]) on the home screen in place of any other. Flux leaves
+     * themed and glass icons set under it: notification icons on glass follow those.
+     */
+    fun useLook(look: String): RootResult = su(listOf(
+        listOf(LiveIconPack.SETTING_PACK, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND, "zeroxware_pixel_search_aosp_tint", "zeroxware_force_monet_icons")
+            .joinToString("; ") { "settings delete global $it" },
+        "settings put global ${FluxIcons.SETTING} ${if (look == IconLook.FLUX) 1 else 0}",
+        when (look) {
+            IconLook.THEMED -> "settings put global ${ThemedIcons.SETTING_THEMED_GLASS} 0; ${themed(true)}"
+            IconLook.GLASS -> "settings put global ${ThemedIcons.SETTING_THEMED_GLASS} 1; " +
+                "if [ \"\$(settings get global ${Keys.GLASS_KEEP_ICONS})\" != 1 ]; then ${themed(true)}; fi"
+            IconLook.FLUX -> ""
+            // vivo's own themed icons are left alone unless this app had turned them on.
+            else -> "settings put global ${ThemedIcons.SETTING_THEMED_GLASS} 0; if [ \"\$(settings get global ${Keys.THEMED_ICONS})\" = 1 ]; then ${themed(false)}; fi"
+        },
+        DROP_PICTURES,
+        "restorecon -RF /data/bbkcore/theme 2>/dev/null || true",
+        RELAUNCH_FRESH,
+    ).joinToString("\n"))
+
+    /** Whether the AOSP pictures are in the theme folder; a theme applied since takes them away. Null without root. */
+    fun hasPictures(): Boolean? = su("if [ -f /data/bbkcore/theme/icons/$PICTURES_MARK ]; then echo yes; else echo no; fi")
+        .takeIf { it.success }?.message?.let { it == "yes" }
+
+    /** Themed icons on or off, together with vivo's own switches for them. */
+    fun themed(on: Boolean): String {
+        val v = if (on) 1 else 0
+        return "settings put global ${Keys.THEMED_ICONS} $v; settings put system themed_icon_enabled $v; settings put secure themed_icon_enabled $v; " +
+            "settings put system key_icon_color_follow_system $v; settings put system key_system_color_change \$(date +%s)"
+    }
 
     /** Writes a catalog setting; [extra] runs right after, before any restart the setting needs. */
     fun put(key: String, value: String, extra: String = ""): RootResult {
@@ -127,6 +155,25 @@ class RootActions(private val context: Context) {
         /** Restarts the launcher with its icon cache marked stale. */
         const val RELAUNCH_FRESH = "am force-stop com.bbk.launcher2; ${Keys.MARK_LAUNCHER_ICONS_DIRTY} $HOME"
 
+        /** Tells this app's pictures in vivo's theme folder from a theme's own, which stand aside meanwhile. */
+        const val PICTURES_MARK = ".zeroxware"
+        const val PICTURES_OLD = ".icons_zeroxware_old"
+
+        /** Takes the AOSP pictures out of the theme folder, the way [ICON_SCRIPT] puts them in; does nothing without them. */
+        val DROP_PICTURES = """
+            theme=/data/bbkcore/theme
+            if [ -f "${'$'}theme/icons/$PICTURES_MARK" ]; then
+              rm -rf "${'$'}theme/icons"
+              for style in 1 2 1; do
+                settings put global theme_icons_style_explore "${'$'}style"
+                am force-stop com.bbk.launcher2
+                $HOME
+                sleep 2
+              done
+              if [ -d "${'$'}theme/$PICTURES_OLD" ]; then mv "${'$'}theme/$PICTURES_OLD" "${'$'}theme/icons"; fi
+            fi
+        """.trimIndent()
+
         /**
          * $1 staged PNG folder, $2 search bar tint or "none". New icons are copied next to the
          * theme first, the old folder goes, the launcher is cycled through vivo's icon styles so
@@ -168,9 +215,17 @@ class RootActions(private val context: Context) {
               echo "no icons were staged"
               exit 1
             fi
+            # A theme's own icons come back when this look is taken off. Builds before the mark left
+            # their pictures unmarked, owned by root and open to all: those are not a theme's.
+            if [ -d "${'$'}target" ] && [ ! -f "${'$'}target/$PICTURES_MARK" ] && [ "${'$'}(stat -c %u:%a "${'$'}target")" != 0:777 ]; then
+              rm -rf "${'$'}theme/$PICTURES_OLD"
+              mv "${'$'}target" "${'$'}theme/$PICTURES_OLD"
+            fi
             rm -rf "${'$'}target"
             restorecon -RF "${'$'}theme" 2>/dev/null || true
-            settings put global zeroxware_themed_launcher_icons 0
+            for key in zeroxware_themed_launcher_icons ${ThemedIcons.SETTING_THEMED_GLASS} ${FluxIcons.SETTING}; do
+              settings put global "${'$'}key" 0
+            done
             for key in zeroxware_live_icon_pack zeroxware_live_pack_recolor zeroxware_live_pack_background zeroxware_force_monet_icons; do
               settings delete global "${'$'}key"
             done
@@ -179,6 +234,7 @@ class RootActions(private val context: Context) {
               relaunch
             done
             mv "${'$'}pending" "${'$'}target"
+            touch "${'$'}target/$PICTURES_MARK"
             chown -R root:root "${'$'}target"
             chmod 777 "${'$'}target"
             chmod 777 "${'$'}target"/*.png

@@ -141,6 +141,16 @@ internal fun sideRoom(): Dp {
 @Composable
 private fun lowScreen(): Boolean = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 480.dp }
 
+/** The look of the icons that [focus] is or belongs to; null when there is none to choose. */
+private fun lookOf(focus: String, state: UiState): String? {
+    if (focus.startsWith(IconLook.FOCUS)) return focus.removePrefix(IconLook.FOCUS)
+    val looks = FeatureCatalog.all.filter { it.option.key == focus }.mapNotNull { it.group?.look }
+    val used = IconLook.used(state.values)
+    if (looks.isEmpty() || looks.any { IconLook.covers(it, used) }) return null
+    // The settings of a pack are the same with any of them.
+    return looks.first().let { if (it == IconLook.PACK) it + (state.icons.packs.firstOrNull()?.packageName ?: return null) else it }
+}
+
 /** A message with what it says about the outcome. */
 private class Notice(override val message: String, val failed: Boolean) : SnackbarVisuals {
     override val actionLabel: String? = null
@@ -163,19 +173,25 @@ fun ZrxApp(state: UiState, model: MainViewModel) {
     Box(Modifier.fillMaxSize()) {
         // Not over the keyboard: there it would cover what is being typed.
         val asking = state.pendingRestart.isNotEmpty() && !state.restartLater && !WindowInsets.isImeVisible
+        val open: (String) -> Unit = { route ->
+            // The icon page opens at the look in use, or at the one that has the setting looked for.
+            val page = route.removePrefix(Routes.page(FeatureCatalog.ICONS))
+            if (page != route) model.showLook(lookOf(page.removePrefix("?"), state))
+            navigator.open(route)
+        }
         CompositionLocalProvider(LocalBottomRoom provides if (asking) restartBar else 0.dp) {
             NavigationHost(navigator) { route ->
                 val back: () -> Unit = { navigator.back() }
                 when (route) {
-                    Routes.HOME -> HomeScreen(state, model, navigator::open)
-                    Routes.SEARCH -> SearchScreen(state, model, back, navigator::open)
-                    Routes.APP -> AppScreen(state, model, back, navigator::open)
+                    Routes.HOME -> HomeScreen(state, model, open)
+                    Routes.SEARCH -> SearchScreen(state, model, back, open)
+                    Routes.APP -> AppScreen(state, model, back, open)
                     Routes.HOOKS -> HooksScreen(state, model, back)
                     Routes.ABOUT -> AboutScreen(back)
                     else -> {
                         val target = route.removePrefix("page:")
                         val page = FeatureCatalog.page(target.substringBefore('?'))
-                        if (page != null) PageScreen(page, target.substringAfter('?', "").ifEmpty { null }, state, model, back, navigator::open)
+                        if (page != null) PageScreen(page, target.substringAfter('?', "").ifEmpty { null }, state, model, back, open)
                     }
                 }
             }
@@ -349,7 +365,7 @@ private fun StatusCard(state: UiState, model: MainViewModel, onClick: () -> Unit
         !scopeOk -> Triple(t("Нужен доступ в Vector", "Vector access needed"), t("Разрешите его в уведомлении Vector", "Allow it in Vector's notification"), model::requestVectorScope)
         else -> null
     }
-    val on = FeatureCatalog.features.count { state.values.on(it.key) && it.visible(state.values) }
+    val on = FeatureCatalog.features.count { state.values.on(it.key) && it.visible(state.values) } + if (IconLook.used(state.values) == IconLook.SYSTEM) 0 else 1
     val container = if (problem != null) c.errorContainer else c.row
     val content = if (problem != null) c.onErrorContainer else c.onSurface
     Surface(onClick, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(28.dp), color = container, contentColor = content) {
@@ -385,7 +401,7 @@ private fun SearchScreen(state: UiState, model: MainViewModel, onBack: () -> Uni
     var asked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!asked) { asked = true; focus.requestFocus() } }
     val list = rememberLazyListState()
-    val found = remember(query) { find(query, model) }
+    val found = remember(query, state.icons.packs) { find(query, state, model) }
     val c = MaterialTheme.colorScheme
     val hint = t("Найти настройку", "Find a setting")
     Frame(
@@ -431,13 +447,17 @@ private fun plain(text: String) = text.lowercase().replace('ё', 'е').replace(I
 private fun Txt?.has(word: String) = this != null && (word in plain(ru) || word in plain(en))
 
 /** What has every word of [query] in its own texts or in the names of its pages, best first. */
-private fun find(query: String, model: MainViewModel): List<Hit> {
+private fun find(query: String, state: UiState, model: MainViewModel): List<Hit> {
     val words = plain(query).split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return emptyList()
     val settings = FeatureCatalog.all
         .filter { it.option !== FeatureCatalog.FLUX_COLOR && it.option !== FeatureCatalog.FLUX_SHAPE }
+        // Without an icon pack there is no place to show its settings.
+        .filter { it.group?.look != IconLook.PACK || state.icons.packs.isNotEmpty() }
+        // One that two looks of the icons share is listed once.
+        .distinctBy { it.option.key }
         .mapNotNull { found ->
-            val tab = found.group?.title?.takeIf { found.page.tabs }
+            val tab = found.group?.title?.takeIf { found.page.tabs } ?: found.group?.look?.takeIf { it != IconLook.PACK }?.let { IconLook.title(it) }
             val scores = words.map { w ->
                 when {
                     found.option.title.has(w) -> 4
@@ -454,6 +474,13 @@ private fun find(query: String, model: MainViewModel): List<Hit> {
             val path = above.map { it.title.toString() } + listOfNotNull(tab?.toString())
             Hit(found.option.key, found.option.title.toString(), path.joinToString(" › "), scores.sum(), Routes.page(found.page.id, found.option.key))
         }
+    val icons = Txt("Значки", "Icons")
+    val iconsAt = Txt("Рабочий стол › Значки", "Home screen › Icons")
+    val looks = IconLook.own.map { it to IconLook.title(it) }.mapNotNull { (look, title) ->
+        val scores = words.map { w -> if (title.has(w)) 4 else if (IconLook.summary(look, null).has(w)) 3 else if (icons.has(w) || iconsAt.has(w)) 2 else 0 }
+        if (scores.any { it == 0 }) null
+        else Hit(IconLook.FOCUS + look, "$title", iconsAt.toString(), scores.sum(), Routes.page(FeatureCatalog.ICONS, IconLook.FOCUS + look))
+    }
     val app = Txt("Приложение", "App")
     // A restart is an action behind one tap: only for who asks for it by name.
     val asks = words.any { w -> w.length > 2 && listOf("перезапустить", "перезапуск", "restart").any { it.startsWith(w) } }
@@ -469,7 +496,7 @@ private fun find(query: String, model: MainViewModel): List<Hit> {
         Restart.entries.map { target -> target to Txt("Перезапустить: ${target.title.ru}", "Restart: ${target.title.en}") }
             .filter { (_, title) -> asks && words.all { title.has(it) || restart.has(it) } }
             .map { (target, title) -> Hit("restart:$target", title.toString(), t("Действие", "Action"), 3 * words.size) { model.restart(target) } }
-    return (settings + rest).sortedByDescending { it.score }
+    return (looks + settings + rest).sortedByDescending { it.score }
 }
 
 // ------------------------------------------------------------------ a page of settings
@@ -488,6 +515,7 @@ private fun lines(page: Page, groups: List<Group>, values: Values, header: Boole
     page.master?.let { add(Line.Master(it)) }
     page.intro?.let { add(Line.Text("intro", Line.Kind.INTRO, it)) }
     groups.forEachIndexed { i, group ->
+        if (group.look != null && !IconLook.covers(group.look, IconLook.shown(values))) return@forEachIndexed
         val options = group.options.filter { it.visible(values) }
         if (options.isEmpty()) return@forEachIndexed
         group.title?.takeIf { !page.tabs }?.let { add(Line.Text("label:$i", Line.Kind.LABEL, it)) }
@@ -585,7 +613,7 @@ private fun Lines(
                 when (line) {
                     is Line.Header -> PageHeader(line.id, state.values, Modifier.padding(bottom = 12.dp))
                     is Line.Master -> MainSwitch(
-                        page.title.toString(), state.values.on(line.option.key, line.option.default), line.option.blocked(state.values)?.toString(), flash == line.key
+                        page.title.toString(), state.values.on(line.option.key, line.option.default), flash == line.key
                     ) { model.set(line.option, if (it) "1" else "0") }
                     is Line.Text -> when (line.kind) {
                         Line.Kind.INTRO -> Intro(line.text.toString())
@@ -611,10 +639,7 @@ private fun SettingRow(option: Option, place: Place, flash: Boolean, state: UiSt
     val summary = option.summary?.toString()
     val help = option.help?.toString()
     when (option) {
-        is SwitchOption -> {
-            val blocked = option.blocked(values)?.toString()
-            SwitchRow(title, blocked ?: summary, values.on(option.key, option.default), place, help, flash, blocked != null) { model.set(option, if (it) "1" else "0") }
-        }
+        is SwitchOption -> SwitchRow(title, summary, values.on(option.key, option.default), place, help, flash) { model.set(option, if (it) "1" else "0") }
         is SliderOption -> SliderRow(title, values.int(option.key, option.default), option.default, option.range, option.typed, option.unit, place, help,
             option.ends?.let { it.first.toString() to it.second.toString() }, flash) { model.set(option, it.toString()) }
         is ChoiceOption -> {
@@ -626,8 +651,8 @@ private fun SettingRow(option: Option, place: Place, flash: Boolean, state: UiSt
         is TintOption -> Segment(place, flash) { TintBlock(title, values.int(option.key, 0)) { model.set(option, it.toString()) } }
         is PageOption -> {
             val master = option.page.master
-            val blocked = master?.blocked?.invoke(values)?.toString()
-            LinkRow(title, blocked ?: summary, place, checked = master?.let { values.on(it.key, it.default) }, flash = flash, muted = blocked != null,
+            val now = if (option.page.id == FeatureCatalog.ICONS) t("Сейчас: ", "Now: ") + IconLook.title(IconLook.used(values), state.icons.packs) else summary
+            LinkRow(title, now, place, checked = master?.let { values.on(it.key, it.default) }, flash = flash,
                 trailing = if (master == null) ({ Chevron() }) else null,
                 onChange = { on -> master?.let { model.set(it, if (on) "1" else "0") } }) { open(Routes.page(option.page.id)) }
         }

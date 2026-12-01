@@ -7,15 +7,12 @@ import android.widget.ImageView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,8 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,10 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -51,13 +43,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposePath
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -67,7 +57,20 @@ import kotlin.math.roundToInt
 internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, state: UiState, model: MainViewModel) {
     val values = state.values
     when (option.key) {
-        "icon_packs" -> IconPacksBlock(state, model, flash)
+        "icon_looks" -> IconLooksBlock(state, model, flash)
+        "vivo_icon_style" -> VivoIconStyleRow(option.title.toString(), place, flash)
+        "glass_art" -> ChoiceRow(option.title.toString(), null, listOf(t("Исходные", "Original"), t("Тематические", "Themed")),
+            if (IconLook.glassGlyph(values)) 1 else 0, place, flash = flash) { model.setGlassGlyph(it == 1) }
+        "aosp_colour" -> Segment(place, flash) { TintBlock(t("Цвет", "Colour"), state.icons.aospTint ?: 0) { model.setAospTint(it.takeIf { c -> c != 0 }) } }
+        "aosp_size" -> SliderRow(t("Размер глифа", "Glyph size"), (state.icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%", place, flash = flash) {
+            model.setAospScale(it / 100f)
+        }
+        "aosp_invert" -> SwitchRow(t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"), state.icons.aospInverted, place, flash = flash,
+            onChange = model::setAospInverted)
+        "pack_recolor" -> SwitchRow(option.title.toString(), t("Средним цветом набора", "In the pack's average colour"), state.icons.autoRecolor, place, flash = flash,
+            onChange = model::setAutoRecolor)
+        "pack_background" -> SwitchRow(option.title.toString(), t("На iconmask.png набора", "With the pack's iconmask.png"), state.icons.replaceIconBackground, place, flash = flash,
+            onChange = model::setReplaceIconBackground)
         "predictive_back" -> SwitchRow(option.title.toString(), t("Видно, куда вернётесь", "You see where you will return"), state.predictiveBack, place,
             flash = flash, onChange = model::setPredictiveBack)
         "pop_out_editor" -> PopOutEditorRow(place, flash, model)
@@ -83,6 +86,14 @@ internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, sta
         }
         "progress_exclusions" -> Segment(place, flash) { ProgressExclusionsBlock(values) { model.setRaw(ProgressExclusions.SETTING, it) } }
         "bluetooth_devices" -> Segment(place, flash) { BluetoothDevicesBlock(values) { model.setRaw(BluetoothIsland.SETTING_EXCLUDED, it) } }
+    }
+}
+
+@Composable
+private fun VivoIconStyleRow(title: String, place: Place, flash: Boolean) {
+    val context = LocalContext.current
+    LinkRow(title, t("Форма и размер, настройки рабочего стола", "Shape and size, home screen settings"), place, flash = flash, trailing = { RowMark(Icons.AutoMirrored.Rounded.OpenInNew) }) {
+        runCatching { context.startActivity(Intent().setClassName("com.bbk.launcher2", "com.bbk.launcher2.settings.iconstyle.IconStyleDeformSetting")) }
     }
 }
 
@@ -253,76 +264,4 @@ private fun BlockFrame(title: String, summary: String, content: @Composable () -
     Text(summary, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     // Six of them fill a phone's width; at a bigger scale they scroll.
     Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-}
-
-// ------------------------------------------------------------------ icon packs
-
-/** Where the icons come from, what that look can change, and the button that puts it on the home screen. */
-@Composable
-private fun IconPacksBlock(state: UiState, model: MainViewModel, flash: Boolean) {
-    val icons = state.icons
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
-        val rows = when (icons.source) { IconSource.SYSTEM -> 1; IconSource.AOSP_THEMED -> 4; IconSource.PACK -> 3 }
-        Segment(Place(0, rows), flash) { IconSourceBlock(icons, model) }
-        when (icons.source) {
-            IconSource.SYSTEM -> Unit
-            IconSource.AOSP_THEMED -> {
-                Segment(Place(1, rows)) { TintBlock(t("Цвет", "Colour"), icons.aospTint ?: 0) { model.setAospTint(it.takeIf { c -> c != 0 }) } }
-                SliderRow(t("Размер", "Size"), (icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%", Place(2, rows)) { model.setAospScale(it / 100f) }
-                SwitchRow(t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"), icons.aospInverted, Place(3, rows), onChange = model::setAospInverted)
-            }
-            IconSource.PACK -> {
-                SwitchRow(t("Докрашивать недостающие", "Colour missing icons"), t("Средним цветом набора", "In the pack's average colour"), icons.autoRecolor, Place(1, rows), onChange = model::setAutoRecolor)
-                SwitchRow(t("Заменять подложки", "Replace backgrounds"), t("На iconmask.png набора", "With the pack's iconmask.png"), icons.replaceIconBackground, Place(2, rows), onChange = model::setReplaceIconBackground)
-            }
-        }
-        // AOSP icons are pictures of the apps there were: they are drawn again for new ones.
-        val ready = icons.source == IconSource.AOSP_THEMED || icons.look != icons.applied
-        Button(model::applyIcons, Modifier.padding(top = 16.dp).fillMaxWidth().height(56.dp), enabled = !icons.loading && !icons.applying && ready) {
-            if (icons.applying) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }
-            Text(if (icons.applying) t("Применяю…", "Applying…") else t("Применить", "Apply"))
-        }
-        if (icons.applying) LinearProgressIndicator({ icons.progress }, Modifier.padding(vertical = 12.dp).fillMaxWidth())
-        Spacer(Modifier.height(16.dp))
-        LinkRow(t("Стиль значков vivo", "vivo icon style"), t("Настройки рабочего стола", "Home screen settings"), Place.ALONE, trailing = { RowMark(Icons.AutoMirrored.Rounded.OpenInNew) }) {
-            runCatching { context.startActivity(Intent().setClassName("com.bbk.launcher2", "com.bbk.launcher2.settings.iconstyle.IconStyleDeformSetting")) }
-        }
-    }
-}
-
-@Composable
-private fun IconSourceBlock(icons: IconPackState, model: MainViewModel) {
-    val sources = buildList {
-        add(Triple(t("Системные", "System"), IconSource.SYSTEM, null as IconPack?))
-        add(Triple("AOSP", IconSource.AOSP_THEMED, null))
-        icons.packs.forEach { add(Triple(it.label, IconSource.PACK, it)) }
-    }
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        LazyRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
-            items(sources) { (label, source, pack) ->
-                val on = icons.source == source && (pack == null || icons.selected?.packageName == pack.packageName)
-                FilterChip(on, {
-                    when (source) {
-                        IconSource.SYSTEM -> model.selectSystem()
-                        IconSource.AOSP_THEMED -> model.selectAospThemed()
-                        IconSource.PACK -> pack?.let(model::select)
-                    }
-                }, { Text(label) })
-            }
-        }
-        val preview = icons.coverage?.preview.orEmpty()
-        if (preview.isNotEmpty()) {
-            LazyRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
-                items(preview.take(10)) { drawable ->
-                    val bitmap = remember(drawable) { runCatching { drawable.toBitmap(144, 144).asImageBitmap() }.getOrNull() }
-                    if (bitmap != null) Image(bitmap, null, Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)))
-                }
-            }
-            icons.coverage?.let {
-                Text(t("Покрытие: ${it.mapped} из ${it.total}", "Coverage: ${it.mapped} of ${it.total}"), Modifier.padding(start = 20.dp, top = 8.dp),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
 }

@@ -53,11 +53,15 @@ object ThemedIcons {
         val saved = canvas.save()
         shape.iconMask?.let(canvas::clipPath)
         canvas.drawColor(plateColor)
+        drawGlyph(canvas, glyph, size, scale)
+        canvas.restoreToCount(saved)
+    }
+
+    private fun drawGlyph(canvas: Canvas, glyph: Drawable, size: Int, scale: Float) {
         val span = size * (1f + 2f * AdaptiveIconDrawable.getExtraInsetFraction()) * scale.coerceIn(SCALES_TYPED.first / 100f, SCALES_TYPED.last / 100f)
         val start = ((size - span) / 2f).roundToInt()
         glyph.setBounds(start, start, start + span.roundToInt(), start + span.roundToInt())
         glyph.draw(canvas)
-        canvas.restoreToCount(saved)
     }
 
     /**
@@ -794,6 +798,14 @@ object ThemedIcons {
         return context.packageManager.getResourcesForApplication(app).getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)
     }
 
+
+    /** The glyph of [icon] ([glyph] when given) by itself, for the app's samples of a look. */
+    fun drawFlat(canvas: Canvas, icon: Drawable, size: Int, color: Int, scale: Float, glyph: Drawable?) {
+        val adaptive = asAdaptive(icon, Color.TRANSPARENT).apply { setBounds(0, 0, size, size) }
+        val monochrome = glyphOf(adaptive, size, glyph, true) ?: return
+        monochrome.colorFilter = solidFilter(color)
+        drawGlyph(canvas, monochrome, size, scale)
+    }
 
     /**
      * An icon for the offline AOSP converter: [glyph] (or the icon's own or a made-up monochrome
