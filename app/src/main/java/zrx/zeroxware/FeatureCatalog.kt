@@ -173,8 +173,12 @@ object FeatureCatalog {
                 )),
                 Group(Txt("Стекло", "Glass"), listOf(
                     SwitchOption(GlassShader.SETTING, Txt("Как у Apple", "Like Apple"),
-                        Txt("Линза, цветная кайма и блики как в iOS 26. Пробная версия: сначала лаунчер и SystemUI", "Lens, colour fringes and highlights as in iOS 26. A trial: the launcher and SystemUI first"),
+                        Txt("Линза, цветная кайма и блики как в iOS 26, в лаунчере и SystemUI. «Преломление» и «Ширина изгиба» ниже меняют и эту линзу", "Lens, colour fringes and highlights as in iOS 26, in the launcher and SystemUI. Refraction and Bend width below change this lens too"),
                         restart = Restart.LAUNCHER, restartToo = Restart.SYSTEMUI),
+                    SliderOption(GlassStyleHook.SETTING_FRINGE, Txt("Аберрации", "Colour fringes"), 100, 0..300, "%",
+                        visible = { it.on(GlassShader.SETTING) },
+                        summary = Txt("Радужная кайма по краю. Видна, когда фон за стеклом не слишком размыт", "The rainbow at the edge. It shows when the backdrop is not too blurred"),
+                        ends = Txt("Нет", "None") to Txt("Радуга", "Rainbow")),
                     SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%",
                         summary = Txt("Насколько размыто то, что за стеклом", "How blurred things behind the glass are"),
                         ends = Txt("Чётко", "Sharp") to Txt("Сильно размыто", "Very blurred")),

@@ -9,10 +9,14 @@ import android.graphics.RuntimeShader
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.View
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.Collections
+import java.util.WeakHashMap
+import kotlin.math.roundToInt
 
 /**
  * Own body of vivo's glass shader, with the optics of iOS 26: a soft ring instead of the mirrored
@@ -36,12 +40,16 @@ internal object GlassShader {
     val PACKAGES = setOf(HookRouter.LAUNCHER, HookRouter.SYSTEMUI)
 
     /** What of vivo's GlassFilter is replaced: from its first line under `uNeedLiquidGlass` to its return. */
+    private const val FUNCTION = "half4 GlassFilter(float2 coord, float3 sdf, float2 halfSize, float2 centers, float2 lightNormal, float anisotropyScale){"
     private const val START = "float minSize = min(size.x, size.y);"
     private const val END = "return half4(col.rgb * sdf_alpha, srcCol.a * sdf_alpha);"
     private const val OLD_LENGTH = 8187
     private const val OLD_SHA = "7bbfa401e93d7342d16e313f1bf749670c71b8b43697cac6b6be865fa5114ee8"
 
     private var installed = false
+    /** The glass of this process is drawn by [BODY]. */
+    @Volatile var active = false
+        private set
 
     fun install(processName: String?) {
         // SystemUI's and the launcher's helper processes draw no glass worth the trouble.
@@ -72,25 +80,43 @@ internal object GlassShader {
         val begun = SystemClock.elapsedRealtimeNanos()
         val texts = find()
         val found = SystemClock.elapsedRealtimeNanos()
-        val fresh = texts.map { it to replaced(it) }
+        // The shortest text is only the function the others were made of: nothing compiles it again.
+        val whole = texts.filter { String(it.bytes, Charsets.ISO_8859_1).contains("half4 main(") }
+        val fresh = whole.map { it to replaced(it) }
         if (fresh.isEmpty() || fresh.any { it.second == null }) {
             HookDiagnostics.event(TAG, "NOT_APPLIED", "vivo's shader is not the known one: ${texts.map { it.bytes.size }}")
             return
         }
-        // The shortest text is only the function the others are made of; the rest are whole shaders.
-        val whole = fresh.filter { String(it.second!!).contains("half4 main(") }
-        if (whole.isEmpty()) {
-            HookDiagnostics.event(TAG, "NOT_APPLIED", "no whole shader among ${texts.map { it.bytes.size }}")
-            return
-        }
-        whole.forEach { RuntimeShader(String(it.second!!)) }
+        fresh.forEach { RuntimeShader(String(it.second!!, Charsets.ISO_8859_1)) }
         val compiled = SystemClock.elapsedRealtimeNanos()
         fresh.forEach { (text, bytes) -> Memory.write(text.address, bytes!!) }
         val written = SystemClock.elapsedRealtimeNanos()
         // A failed write would show as a wrong read here and not as a broken shader later.
         val good = fresh.count { (text, bytes) -> Memory.read(text.address, bytes!!.size).contentEquals(bytes) }
-        HookDiagnostics.applied(TAG, "$good of ${fresh.size} texts ${texts.map { it.bytes.size }}, whole ${whole.size}: " +
+        active = good > 0
+        HookDiagnostics.applied(TAG, "$good of ${fresh.size} texts ${whole.map { it.bytes.size }}: " +
             "find ${(found - begun) / 1000} us, compile ${(compiled - found) / 1000} us, write ${(written - compiled) / 1000} us")
+    }
+
+    private val setFringe by lazy { View::class.java.getDeclaredMethod("setGlassEffectDispersion", Float::class.java) }
+    private val setLens by lazy { View::class.java.getDeclaredMethod("setGlassEffectDispersionSaturation", Float::class.java) }
+    /** Views whose sliders were not all at 100 %: they need a call to get back there too. */
+    private val tuned = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+
+    /**
+     * Gives [view]'s glass the sliders, through vivo's dispersion setters (see [BODY]): they reach
+     * the shader at the next frame. Only for glass drawn by this process; SurfaceFlinger has its own
+     * shader, which would take the numbers for a real dispersion.
+     */
+    fun tune(view: View, style: GlassStyleHook.Style) {
+        if (!active) return
+        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f
+        if (plain && view !in tuned) return
+        tuned += view
+        runCatching {
+            setFringe.invoke(view, 1f + style.fringe)
+            setLens.invoke(view, (style.liquid * 100).roundToInt().coerceAtLeast(1) * 2048f + (style.refraction * 100).roundToInt())
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "tune", it) }
     }
 
     /** A shader text in memory. */
@@ -98,19 +124,24 @@ internal object GlassShader {
 
     /** [text] with [BODY] instead of vivo's, padded to the same length; null when vivo's is not the known one. */
     private fun replaced(text: Text): ByteArray? {
+        // One char per byte: vivo's comments are not ASCII.
         val source = String(text.bytes, Charsets.ISO_8859_1)
-        val from = source.indexOf(START)
-        if (from < 0 || from + OLD_LENGTH > source.length) return null
-        val old = text.bytes.copyOfRange(from, from + OLD_LENGTH)
-        if (!source.startsWith(END, from + OLD_LENGTH - END.length)) return null
-        val sha = MessageDigest.getInstance("SHA-256").digest(old).joinToString("") { "%02x".format(it) }
+        val function = source.indexOf(FUNCTION)
+        val from = source.indexOf(START, function)
+        val to = from + OLD_LENGTH
+        if (function < 0 || from < 0 || to > source.length || !source.startsWith(END, to - END.length)) return null
+        val sha = MessageDigest.getInstance("SHA-256").digest(text.bytes.copyOfRange(from, to)).joinToString("") { "%02x".format(it) }
         if (sha != OLD_SHA) return null
-        val body = BODY.toByteArray()
-        if (body.size > OLD_LENGTH) return null
-        return text.bytes.copyOf().also { bytes ->
-            body.copyInto(bytes, from)
-            bytes.fill(' '.code.toByte(), from + body.size, from + OLD_LENGTH)
+        val fusion = source.contains(MOVED_FUSION[1])
+        var rest = source.substring(to)
+        (if (fusion) MOVED_FUSION else MOVED).forEach { line ->
+            val at = source.indexOf(line)
+            if (at < to || source.indexOf(line, at + 1) >= 0) return null
+            rest = rest.replace(line, "")
         }
+        val fresh = source.substring(0, function) + (if (fusion) HEAD_FUSION else HEAD) + "\n" + source.substring(function, from) + BODY + rest
+        if (fresh.length > source.length) return null
+        return fresh.padEnd(source.length).toByteArray(Charsets.ISO_8859_1)
     }
 
     /** The glass shaders among libhwui's global strings. */
@@ -275,29 +306,88 @@ internal object GlassShader {
     }
 
     /**
-     * Uses only what vivo's function has at this point: `coord`, `sdf` (distance, then the outward
-     * normal; inside is negative), `size`, `srcCol`, `sdf_alpha`, `lightNormal` and the uniforms.
+     * The helpers put before vivo's function in the plain and the glowing glass: the corner the
+     * point belongs to (radius, exponent) and the real normal.
+     */
+    private val HEAD = """
+        uniform int uIsG2Style;
+        uniform float4 uCornerRadius;
+        uniform float4 uRadiusCurvature;
+        float2 zrxCorner(float2 c) {
+            if (c.x < 0.0) { return c.y < 0.0 ? float2(uCornerRadius.x, uRadiusCurvature.x) : float2(uCornerRadius.w, uRadiusCurvature.w); }
+            return c.y < 0.0 ? float2(uCornerRadius.y, uRadiusCurvature.y) : float2(uCornerRadius.z, uRadiusCurvature.z);
+        }
+        float2 zrxNormal(float2 c, float2 halfSize, float2 n) {
+            return gradSdRoundedRect(c, halfSize, uCornerRadius, uRadiusCurvature, uIsG2Style);
+        }
+        """.trimIndent()
+
+    /** The same for shapes that melt together: their common outline has only the normal it came with. */
+    private val HEAD_FUSION = """
+        uniform int uIsG2Style;
+        uniform float uCornerRadius[3];
+        uniform float uRadiusCurvature[3];
+        float2 zrxCorner(float2 c) { return float2(uCornerRadius[0], uRadiusCurvature[0]); }
+        float2 zrxNormal(float2 c, float2 halfSize, float2 n) { return n; }
+        """.trimIndent()
+
+    /** What [HEAD] and [HEAD_FUSION] declare moves up from vivo's main. */
+    private val MOVED = listOf("uniform int uIsG2Style;", "uniform float4 uCornerRadius;", "uniform float4 uRadiusCurvature;")
+    private val MOVED_FUSION = listOf("uniform int uIsG2Style;", "uniform float uCornerRadius[kMaxShapes];", "uniform float uRadiusCurvature[kMaxShapes];")
+
+    /**
+     * Uses only what vivo's function has at this point: `coord`, `sdf` (distance on the screen, then
+     * the outward normal; inside is negative), `size`, `srcCol`, `sdf_alpha`, `lightNormal`, the uniforms.
      * ASCII only: the length in memory is counted in bytes.
+     *
+     * The two dispersion uniforms carry the sliders ([tune]): `uDispersionIntensity` is 1 + the
+     * fringes' strength, `uDispersionSaturation` is 2048 * width + strength of the lens, percents.
+     * Vivo's own values (0 and 1) stand for all sliders at 100 %.
      */
     private val BODY = """
-            float k = clamp(uRefractionIntensity / 100.0, 0.0, 1.6);
-            float W = min(uRefractionRange, min(size.x, size.y) * 0.5);
+            float zFringe = uDispersionIntensity >= 1.0 ? uDispersionIntensity - 1.0 : 1.0;
+            float zWide = 1.0, zLens = 1.0;
+            if (uDispersionSaturation >= 2048.0) {
+                zWide = floor(uDispersionSaturation / 2048.0);
+                zLens = (uDispersionSaturation - zWide * 2048.0) / 100.0;
+                zWide = zWide / 100.0;
+            }
+            // The lens is 0.6 of the corner radius wide; a superellipse counts as the circle that
+            // cuts its corner as deep. Vivo fades the glass in and out through its intensity.
+            float2 local = coord - centers;
+            float zMin = min(halfSize.x, halfSize.y);
+            float2 corner = zrxCorner(local);
+            float R = min(corner.x, zMin);
+            if (uIsG2Style == 1) { R *= mix(1.0, (1.0 - exp2(-1.0 / max(corner.y, 2.0))) / 0.2929, 0.35); }
+            float capsule = smoothstep(0.7, 0.98, R / zMin);
+            float W = min(0.6 * max(R, 0.16 * zMin) * zWide, 0.9 * zMin);
+            float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin));
             float x = -sdf.x;
-            if (x > max(max(W, uLight2StrokeWidth), uLight1StrokeWidth * 8.0)) { return srcCol; }
-            float2 n = safeNormalize(sdf.yz);
+            float wide = W * anisotropyScale;
+            if (x > max(max(wide, uLight2StrokeWidth), uLight1StrokeWidth * 8.0)) { return srcCol; }
+            float2 n = zrxNormal(local, halfSize, safeNormalize(sdf.yz));
             float4 col = srcCol;
-            if (x < W && k > 0.0) {
-                // The outer third shows one ring from 0.55 W inside; past 0.76 W nothing is bent.
-                float t = x / W;
-                float s = mix(0.55, t, smoothstep(0.30, 0.76, t)) + 0.09 * (1.0 - smoothstep(0.0, 0.14, t));
-                float2 p = coord - max(s - t, 0.0) * W * k * n;
-                // Red comes from deeper than blue, the same all the way round.
-                float a = max(uDispersionIntensity, 0.07) * W * k * (1.0 - smoothstep(0.05, 0.45, t));
-                if (a > 0.05) {
-                    float4 g = uBackdropImage.eval(p);
-                    float4 r1 = uBackdropImage.eval(p - n * a), r2 = uBackdropImage.eval(p - n * a * 0.5);
-                    float4 b1 = uBackdropImage.eval(p + n * a), b2 = uBackdropImage.eval(p + n * a * 0.5);
-                    col = float4((r1.r + r2.r) * 0.5, (r2.g + g.g * 2.0 + b2.g) * 0.25, (b1.b + b2.b) * 0.5, g.a);
+            if (x < wide && k > 0.0) {
+                // The outer quarter shows one ring from 0.64 W inside, past 0.9 W nothing is bent. A
+                // second, thin lens at the very edge shows what is deeper again, as a mirror does.
+                float t = x / wide;
+                float s = mix(0.64, t, smoothstep(0.24, 0.90, t)) + 0.32 * pow(1.0 - min(t / 0.30, 1.0), 2.0);
+                // Corners and capsules bend in full, a card's straight sides less.
+                float bend = mix(mix(0.8, 1.0, capsule), 1.0, smoothstep(0.0, 0.7, 2.0 * abs(n.x * n.y)));
+                float d = max(s - t, 0.0) * W * k * bend;
+                float2 p = coord - d * n;
+                // Red comes from deeper than blue, the same all the way round, and only in the bent part.
+                float a = 0.13 * zFringe * W * min(k, 1.5) * mix(0.6, 1.0, bend) * (1.0 - smoothstep(0.10, 0.7, t));
+                if (a > 0.1) {
+                    float3 sum = float3(0.0);
+                    float alpha = 0.0;
+                    for (int i = -3; i <= 3; i++) {
+                        float o = float(i) / 3.0;
+                        float4 c = uBackdropImage.eval(p - n * a * o);
+                        sum += c.rgb * clamp(1.0 - abs(float3(o) - float3(0.6667, 0.0, -0.6667)) * 1.5, 0.0, 1.0);
+                        alpha += c.a;
+                    }
+                    col = float4(sum * 0.5, alpha / 7.0);
                 } else {
                     col = uBackdropImage.eval(p);
                 }

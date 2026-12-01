@@ -46,6 +46,8 @@ internal object GlassStyleHook {
     const val SETTING_REFRACTION = "zeroxware_glass_refraction"
     /** Percent of vivo's refraction range: how far in from the edge the glass bends, its "liquid" look. */
     const val SETTING_LIQUID = "zeroxware_glass_liquid"
+    /** Percent of the colour fringes of the glass [GlassShader] draws. */
+    const val SETTING_FRINGE = "zeroxware_glass_fringe"
     /** Percent of vivo's plain mask opacity: under 100 clearer, over 100 more frosted. */
     const val SETTING_FROST = "zeroxware_glass_frost"
     /** Percent of vivo's edge light brightness. */
@@ -59,13 +61,14 @@ internal object GlassStyleHook {
 
     val KEYS = listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE,
         SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST,
-        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM)
+        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM, SETTING_FRINGE)
 
     class Style(
         val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float,
         val blur: Float = 1f, val shadeBlur: Float = 1f, val refraction: Float = 1f, val liquid: Float = 1f, val frost: Float = 1f,
         val strokeAlpha: Float = 1f, val strokeWidth: Float = 1f, val saturation: Float = 1f,
-        val shadeZoom: Boolean = true
+        val shadeZoom: Boolean = true,
+        val fringe: Float = 1f
     ) {
         /** vivo's edge light [alpha] at the chosen brightness. */
         fun strokeAlpha(alpha: Float) = (alpha * strokeAlpha).coerceIn(0f, 1f)
@@ -151,7 +154,8 @@ internal object GlassStyleHook {
             percent(resolver, SETTING_STROKE_ALPHA, 0),
             percent(resolver, SETTING_STROKE_WIDTH, 1),
             percent(resolver, SETTING_SATURATION, 0),
-            Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1
+            Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1,
+            percent(resolver, SETTING_FRINGE, 0)
         ).also {
             cached = it
             cachedAt = now
@@ -248,6 +252,11 @@ internal object GlassStyleHook {
                 }
 
                 override fun afterSafe(param: MethodHookParam) {
+                    if (GlassShader.active && method.name in SHAPING) (param.thisObject as? View)?.let { view ->
+                        if (method.name == "setMaterial" && param.args.size >= 2) (param.args[1] as? Int)?.let { contentTypes[view] = it }
+                        // Plates made to measure (0) and plain blurs (-1) have no lens yet.
+                        if (method.name != "setMaterial" || (param.args[0] as? Int ?: 0) > 0) tune(view)
+                    }
                     // Presets (the control center's tiles, the lock screen buttons) resolve their
                     // masks inside the framework: the tint goes on top as an extra light mask.
                     if (method.name == "setMaterial" && param.args.firstOrNull() is Int) {
@@ -264,6 +273,16 @@ internal object GlassStyleHook {
             })
         }
         HookDiagnostics.event(TAG, "REGISTERED", "${methods.size} View glass setters")
+    }
+
+    /** The setters after which a view's dispersion may be vivo's again. */
+    private val SHAPING = setOf("setMaterial", "setMaterialCustomized", "setGlassEffectCustomized")
+
+    /** Where a view's glass was last asked to be drawn: 1, 2 and 3 by its own process, 0 and 4 by SurfaceFlinger. */
+    private val contentTypes = Collections.synchronizedMap(WeakHashMap<View, Int>())
+
+    private fun tune(view: View) {
+        if (contentTypes[view] in 1..3) GlassShader.tune(view, style(view.context))
     }
 
     /** Keeps the call (in call order, Bundles copied) before the hook rewrites its arguments. */
@@ -378,6 +397,9 @@ internal object GlassStyleHook {
                 }
                 view.invalidate()
             }
+        }
+        if (GlassShader.active) synchronized(contentTypes) { contentTypes.keys.toList() }.forEach { view ->
+            view.post { tune(view); view.invalidate() }
         }
         HookDiagnostics.event(TAG, "RESTYLED", "${replay.size} views, ${tinted.size} presets")
     }
