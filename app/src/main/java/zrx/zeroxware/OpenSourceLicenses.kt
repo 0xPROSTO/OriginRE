@@ -32,7 +32,7 @@ internal fun LicensesFooter() {
     Text(
         t("Использует открытый код: libxposed, AndroidX, miuix, Backdrop, Material Icons и шрифты Google Sans Flex и Montserrat. Лицензии",
             "Uses open-source code: libxposed, AndroidX, miuix, Backdrop, Material Icons and the Google Sans Flex and Montserrat fonts. Licenses"),
-        Modifier.fillMaxWidth().clickable { open = true }.padding(start = 8.dp, end = 8.dp, top = 8.dp),
+        Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
         style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

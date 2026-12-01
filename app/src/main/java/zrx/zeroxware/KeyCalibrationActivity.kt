@@ -25,8 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -66,7 +70,7 @@ class KeyCalibrationActivity : ComponentActivity() {
         })
         AppLanguage.init(this)
         setContent {
-            ZrxTheme(zrxMonet(dynamicDarkColorScheme(this), dark = true), zrxType(assets)) {
+            ZeroXTheme(dark = true, wallpaperColours = true) {
                 Calibration(
                     spots = spots,
                     start = before,
@@ -165,20 +169,20 @@ private fun Calibration(
     onSide: (Int, Boolean) -> Unit,
     onDone: (Boolean) -> Unit,
 ) {
-    val c = zrx
+    val c = MaterialTheme.colorScheme
     val positions = remember { start.map { mutableFloatStateOf(it.px) } }
     val sides = remember { start.map { mutableStateOf(it.left) } }
     val held = remember { mutableIntStateOf(-1) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.surface)) {
         // The activity is full screen, so its height is the display's; scale anyway in case it is not.
         val toLocal = constraints.maxHeight / displayHeight
         val screenWidth = constraints.maxWidth.toFloat()
         Column(Modifier.align(Alignment.Center).padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Headline(t("Кнопки на краю", "Edge keys"), size = 28)
-            Body(
+            Text(t("Кнопки на краю", "Edge keys"), style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
+            Text(
                 t("Ведите метку вдоль края, пока серая вмятина не встанет напротив своей кнопки: её длина — длина кнопки. Кнопка на другом крае — перетащите метку туда.",
                     "Slide each marker along the edge until its grey dent sits opposite its key: the dent is as long as the key. A key on the other edge: drag its marker across."),
-                Modifier.padding(top = 8.dp), size = 14
+                Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center
             )
         }
         spots.forEachIndexed { i, spot ->
@@ -207,15 +211,15 @@ private fun Calibration(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 36.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ZrxButton(t("Отмена", "Cancel"), { onDone(false) }, Modifier.weight(1f), primary = false)
-            ZrxButton(t("Сброс", "Reset"), {
+            FilledTonalButton({ onDone(false) }, Modifier.weight(1f).height(48.dp)) { Text(t("Отмена", "Cancel")) }
+            FilledTonalButton({
                 spots.forEachIndexed { i, spot ->
                     positions[i].floatValue = spot.defaultPx.toFloat()
                     onMove(i, spot.defaultPx.toFloat())
                     if (sides[i].value) { sides[i].value = false; onSide(i, false) }
                 }
-            }, Modifier.weight(1f), primary = false)
-            ZrxButton(t("Готово", "Done"), { onDone(true) }, Modifier.weight(1f))
+            }, Modifier.weight(1f).height(48.dp)) { Text(t("Сброс", "Reset")) }
+            Button({ onDone(true) }, Modifier.weight(1f).height(48.dp)) { Text(t("Готово", "Done")) }
         }
     }
 }
@@ -239,12 +243,12 @@ private fun BoxWithConstraintsScope.KeyMarker(
     onMove: (Float) -> Unit,
     onCross: () -> Unit,
 ) {
-    val c = zrx
+    val c = MaterialTheme.colorScheme
     val sideways = remember { mutableFloatStateOf(0f) }
     val markerHeight = maxOf(keyLength + 16.dp, 48.dp)
     val markerPx = with(LocalDensity.current) { markerHeight.toPx() }
     val y = px * toLocal - markerPx / 2f
-    val tint = if (active) c.accent else c.dim.copy(alpha = 0.7f)
+    val tint = if (active) c.primary else c.outline
     Row(
         Modifier
             .align(if (left) Alignment.TopStart else Alignment.TopEnd)
@@ -275,10 +279,10 @@ private fun BoxWithConstraintsScope.KeyMarker(
         val tag: @Composable () -> Unit = {
             Box(
                 Modifier
-                    .background(if (active) c.accent else c.raised, RoundedCornerShape(14.dp))
+                    .background(if (active) c.primary else c.surfaceContainerHighest, CircleShape)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Figure("$label · ${px.roundToInt()} px", color = if (active) c.onAccent else c.text)
+                Text("$label · ${px.roundToInt()} px", style = MaterialTheme.typography.labelLarge, color = if (active) c.onPrimary else c.onSurface)
             }
         }
         if (left) { gap(); tick(); tag() } else { tag(); tick(); gap() }

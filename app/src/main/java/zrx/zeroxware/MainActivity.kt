@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             ZeroXTheme(dark, ui.monetColors) {
                 Box(Modifier.fillMaxSize()) {
                     ZrxApp(ui, model)
-                    AnimatedVisibility(ui.showIntro, enter = fadeIn(), exit = fadeOut(tween(450))) { IntroScreen(ui, model) }
+                    AnimatedVisibility(ui.showIntro, enter = fadeIn(), exit = fadeOut(tween(450))) { IntroScreen(model) }
                 }
             }
         }
