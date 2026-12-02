@@ -226,7 +226,7 @@ internal object GlassStyleHook {
                             else if (args[0] is Bundle) args[0] = Bundle(args[0] as Bundle).apply { putBoolean("enable", false) }
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
-                            (args[0] as? Float)?.let { args[0] = it * style.blur }
+                            (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
                             (args[1] as? Float)?.let { args[1] = it * style.saturation }
                             if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
                         }
@@ -449,6 +449,15 @@ internal object GlassStyleHook {
 
     private fun systemUi() = android.app.Application.getProcessName() == SYSTEM_UI
 
+    /**
+     * The blur radius [wanted] for glass vivo gave [vivo], kept off the grid when the glass is
+     * [GlassShader]'s. Vivo blurs a texture shrunk about eight times; under 0.01 its blur no longer
+     * hides the shrinking, and thin lines behind the glass break into dots (checked on the X300).
+     * Vivo's own small radii (the control center's tiles, over a backdrop already blurred) stay.
+     */
+    private fun clean(vivo: Float, wanted: Float) =
+        if (GlassShader.active && vivo >= MIN_CLEAN_BLUR && wanted < MIN_CLEAN_BLUR) MIN_CLEAN_BLUR else wanted
+
     private fun luminance(color: Int) = (0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)) / 255f
 
     private val presets = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
@@ -477,6 +486,7 @@ internal object GlassStyleHook {
     }
 
     private const val LIGHT_MASK = 0.6f
+    private const val MIN_CLEAN_BLUR = 0.01f
     private const val MAX_STROKE_PX = 24
     private const val SYSTEM_UI = "com.android.systemui"
     private const val LAUNCHER = "com.bbk.launcher2"
