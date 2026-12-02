@@ -181,7 +181,7 @@ object FeatureCatalog {
                         ends = Txt("Нет", "None") to Txt("Радуга", "Rainbow")),
                     SliderOption(GlassStyleHook.SETTING_BACKDROP_TONE, Txt("Тон по фону", "Tone from the backdrop"), 100, 0..200, "%",
                         visible = { it.on(GlassShader.SETTING) },
-                        summary = Txt("Как в iOS: над тёмным стекло светлеет, над светлым темнеет; значки сильнее, док и виджеты слабее", "As on iOS: the glass lightens over dark and darkens over light; icons more, the dock and widgets less"),
+                        summary = Txt("Как в iOS: стекло ближе к среднему серому, над тёмным светлее, над светлым темнее, одинаково у значков, папок, виджетов и дока", "As on iOS: the glass moves towards a middle grey, lighter over dark and darker over light, the same for icons, folders, widgets and the dock"),
                         ends = Txt("Как у vivo", "As vivo") to Txt("Сильнее", "Stronger")),
                     SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%",
                         summary = Txt("Насколько размыто то, что за стеклом", "How blurred things behind the glass are"),

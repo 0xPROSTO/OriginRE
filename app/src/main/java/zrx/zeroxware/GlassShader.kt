@@ -309,11 +309,13 @@ internal object GlassShader {
      * The helpers put before vivo's function in the plain and the glowing glass: the corner the
      * point belongs to (radius, exponent), the real normal, and the tone.
      *
-     * The tone is iOS's shell glass (home screen, dock, control centre), measured by a third
-     * party: it ignores light and dark mode and pulls what is behind it towards a grey, small
-     * glass hard (icons: 128 + 0.535 (x - 128)), wide and large glass a little (the dock:
-     * 92 + 0.85 (x - 92)), and keeps the colour a little stronger. Half of the pull follows the
-     * pixel, half the element's mean [m] (two points across it), so detail stays and the whole element moves together.
+     * The tone is iOS's shell glass (home screen, dock, control centre): on the user's own
+     * picture icons, widgets and the dock all keep about 0.6 of the backdrop's lightness around a
+     * grey of their own and most of its colour, one rule for every size. Vivo's masks darken a
+     * widget more than an icon, so the same rule on top brings them together. The grey is low
+     * (0.27): iOS's own, near the middle, turned the icons white over a dark wallpaper (build 482).
+     * Half of the pull follows the pixel, half the element's mean [m] (two points across it), so
+     * detail stays and the whole element moves together.
      */
     private val HEAD = """
         uniform int uIsG2Style;
@@ -326,10 +328,10 @@ internal object GlassShader {
         float2 zrxNormal(float2 c, float2 halfSize, float2 n) {
             return gradSdRoundedRect(c, halfSize, uCornerRadius, uRadiusCurvature, uIsG2Style);
         }
-        float3 zrxTone(float3 c, float m, float small, float amount) {
+        float3 zrxTone(float3 c, float m, float amount) {
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-            float lift = (mix(0.36, 0.5, small) - mix(y, m, 0.5)) * mix(0.15, 0.45, small) * amount;
-            return clamp(y + lift + (c - y) * (1.0 + 0.2 * amount), 0.0, 1.0);
+            float lift = (0.27 - mix(y, m, 0.5)) * 0.4 * amount;
+            return clamp(y + lift + (c - y) * (1.0 + 0.15 * amount), 0.0, 1.0);
         }
         """.trimIndent()
 
@@ -340,10 +342,10 @@ internal object GlassShader {
         uniform float uRadiusCurvature[3];
         float2 zrxCorner(float2 c) { return float2(uCornerRadius[0], uRadiusCurvature[0]); }
         float2 zrxNormal(float2 c, float2 halfSize, float2 n) { return n; }
-        float3 zrxTone(float3 c, float m, float small, float amount) {
+        float3 zrxTone(float3 c, float m, float amount) {
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-            float lift = (mix(0.36, 0.5, small) - mix(y, m, 0.5)) * mix(0.15, 0.45, small) * amount;
-            return clamp(y + lift + (c - y) * (1.0 + 0.2 * amount), 0.0, 1.0);
+            float lift = (0.27 - mix(y, m, 0.5)) * 0.4 * amount;
+            return clamp(y + lift + (c - y) * (1.0 + 0.15 * amount), 0.0, 1.0);
         }
         """.trimIndent()
 
@@ -382,8 +384,6 @@ internal object GlassShader {
             float R = min(corner.x, zMin);
             if (uIsG2Style == 1) { R *= mix(1.0, (1.0 - exp2(-1.0 / max(corner.y, 2.0))) / 0.2929, 0.35); }
             float capsule = smoothstep(0.7, 0.98, R / zMin);
-            // Small glass is an icon or a round button; wide or large glass a dock, a card, a panel.
-            float zSmall = (1.0 - smoothstep(95.0, 150.0, zMin)) * (1.0 - smoothstep(1.6, 2.6, max(halfSize.x, halfSize.y) / max(zMin, 1.0)));
             float zMean = 0.0;
             if (zTone > 0.0) {
                 // Two points across the element: the backdrop is blurred, they stand for all of it.
@@ -395,7 +395,7 @@ internal object GlassShader {
             float x = -sdf.x;
             float wide = W * anisotropyScale;
             if (x > max(max(wide, uLight2StrokeWidth), uLight1StrokeWidth * 8.0)) {
-                return zTone > 0.0 ? half4(zrxTone(srcCol.rgb, zMean, zSmall, zTone), srcCol.a) : srcCol;
+                return zTone > 0.0 ? half4(zrxTone(srcCol.rgb, zMean, zTone), srcCol.a) : srcCol;
             }
             float2 n = zrxNormal(local, halfSize, safeNormalize(sdf.yz));
             float4 col = srcCol;
@@ -424,7 +424,7 @@ internal object GlassShader {
                     col = uBackdropImage.eval(p);
                 }
             }
-            if (zTone > 0.0) { col.rgb = zrxTone(col.rgb, zMean, zSmall, zTone); }
+            if (zTone > 0.0) { col.rgb = zrxTone(col.rgb, zMean, zTone); }
             if (uLight1Intensity > 0.0 && uLight1StrokeWidth > 0.0) {
                 // A line on the very edge, about two pixels wide and gone by the fourth.
                 float d = max(x - 1.0, 0.0) / (0.26 * uLight1StrokeWidth);
