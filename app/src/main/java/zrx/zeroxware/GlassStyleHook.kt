@@ -242,10 +242,15 @@ internal object GlassStyleHook {
                         }
                         // The shade's blurred backdrop (VivoDynamicBlurBg) shrinks to 92 % as it opens.
                         "setMaterialScale" -> if (!style.shadeZoom && systemUi() && args.firstOrNull() is Float) args[0] = 1f
+                        // vivo's second lens along the top and bottom of SurfaceFlinger's cards, and
+                        // its rainbow in their corners: under Like Apple neither (see surfaceFlinger).
+                        "setGlassEffectLensRefraction" -> if (surfaceFlinger(view) && args.firstOrNull() is Float) args[0] = -1f
+                        "setGlassEffectDispersion" -> if (surfaceFlinger(view) && args.firstOrNull() is Float) args[0] = 0f
                         // (refractionIntensity, refractionRange): the lens of the launcher's glass.
                         "setGlassEffectCustomized" -> if (args.size == 2 && args[0] is Float && args[1] is Float) {
-                            args[0] = (args[0] as Float) * style.refraction
-                            args[1] = (args[1] as Float) * style.liquid
+                            val flinger = surfaceFlinger(view)
+                            args[0] = (args[0] as Float) * style.refraction * (if (flinger) FLINGER_LENS else 1f)
+                            args[1] = (args[1] as Float) * style.liquid * (if (flinger) FLINGER_RANGE else 1f)
                         }
                         "setMaterial" -> if (args.size == 1 && args[0] is Bundle) {
                             // RemoteViews (widgets) carry the stroke light as a nested bundle.
@@ -258,7 +263,12 @@ internal object GlassStyleHook {
 
                 override fun afterSafe(param: MethodHookParam) {
                     if (GlassShader.active && method.name in SHAPING) (param.thisObject as? View)?.let { view ->
-                        if (method.name == "setMaterial" && param.args.size >= 2) (param.args[1] as? Int)?.let { contentTypes[view] = it }
+                        if (method.name == "setMaterial" && param.args.size >= 2) (param.args[1] as? Int)?.let {
+                            val was = contentTypes.put(view, it)
+                            // The lens may have come first: once the glass turns out to be
+                            // SurfaceFlinger's, it is given again and made shallow.
+                            if (was != it && surfaceFlinger(view)) relens(view)
+                        }
                         // Plates made to measure (0) and plain blurs (-1) have no lens yet.
                         if (method.name != "setMaterial" || (param.args[0] as? Int ?: 0) > 0) tune(view)
                     }
@@ -289,6 +299,30 @@ internal object GlassStyleHook {
     private fun tune(view: View) {
         if (contentTypes[view] in 1..3) GlassShader.tune(view, style(view.context))
     }
+
+    /**
+     * Glass SurfaceFlinger draws (the notification cards) with vivo's own shader, which
+     * [GlassShader] cannot reach. Under Like Apple its lens is made about as shallow and narrow as
+     * GlassShader's (vivo's 100 px over 60, the button next to the cards 48 over 42), and vivo's
+     * second lens goes: it bends a band along the top and bottom by 0.42 of its range whatever the
+     * first lens does, and that band showed the text of the card folded into its edge, with the
+     * rainbow vivo's dispersion puts in the corners.
+     */
+    private fun surfaceFlinger(view: View) = GlassShader.active && contentTypes[view].let { it == 0 || it == 4 }
+
+    private fun relens(view: View) {
+        val call = synchronized(calls) { calls[view]?.entries?.firstOrNull { it.key.name == "setGlassEffectCustomized" } }
+        view.post {
+            runCatching { call?.key?.invoke(view, *copied(call.value)) }
+            // Through the hook, which turns them off; vivo may never call them itself.
+            runCatching { secondLens?.invoke(view, -1f) }
+            runCatching { dispersion?.invoke(view, 0f) }
+            view.invalidate()
+        }
+    }
+
+    private val secondLens: Method? by lazy { runCatching { View::class.java.getDeclaredMethod("setGlassEffectLensRefraction", Float::class.java) }.getOrNull() }
+    private val dispersion: Method? by lazy { runCatching { View::class.java.getDeclaredMethod("setGlassEffectDispersion", Float::class.java) }.getOrNull() }
 
     /** Keeps the call (in call order, Bundles copied) before the hook rewrites its arguments. */
     private fun remember(view: View, method: Method, args: Array<Any?>) {
@@ -487,6 +521,8 @@ internal object GlassStyleHook {
 
     private const val LIGHT_MASK = 0.6f
     private const val MIN_CLEAN_BLUR = 0.01f
+    private const val FLINGER_LENS = 0.48f
+    private const val FLINGER_RANGE = 0.75f
     private const val MAX_STROKE_PX = 24
     private const val SYSTEM_UI = "com.android.systemui"
     private const val LAUNCHER = "com.bbk.launcher2"
@@ -501,6 +537,7 @@ internal object GlassStyleHook {
         "setGlassEffectInnerStrokeLight", "setGlassEffectHighInnerStrokeLight",
         "setGlassEffectTimelineEnable", "setGlassEffectTimelineEnableDelayed",
         "setMaterialCustomized", "setMaterial", "setMaterialMaskFusion",
-        "setMaterialBlurRadius", "setGlassEffectCustomized", "setMaterialScale"
+        "setMaterialBlurRadius", "setGlassEffectCustomized", "setMaterialScale",
+        "setGlassEffectLensRefraction", "setGlassEffectDispersion"
     )
 }
