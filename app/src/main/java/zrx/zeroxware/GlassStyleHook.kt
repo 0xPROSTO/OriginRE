@@ -48,6 +48,8 @@ internal object GlassStyleHook {
     const val SETTING_LIQUID = "zeroxware_glass_liquid"
     /** Percent of the colour fringes of the glass [GlassShader] draws. */
     const val SETTING_FRINGE = "zeroxware_glass_fringe"
+    /** Percent of how far the glass [GlassShader] draws takes its tone from what is behind it. */
+    const val SETTING_BACKDROP_TONE = "zeroxware_glass_backdrop_tone"
     /** Percent of vivo's plain mask opacity: under 100 clearer, over 100 more frosted. */
     const val SETTING_FROST = "zeroxware_glass_frost"
     /** Percent of vivo's edge light brightness. */
@@ -61,14 +63,16 @@ internal object GlassStyleHook {
 
     val KEYS = listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE,
         SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST,
-        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM, SETTING_FRINGE)
+        SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM, SETTING_FRINGE,
+        SETTING_BACKDROP_TONE)
 
     class Style(
         val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float,
         val blur: Float = 1f, val shadeBlur: Float = 1f, val refraction: Float = 1f, val liquid: Float = 1f, val frost: Float = 1f,
         val strokeAlpha: Float = 1f, val strokeWidth: Float = 1f, val saturation: Float = 1f,
         val shadeZoom: Boolean = true,
-        val fringe: Float = 1f
+        val fringe: Float = 1f,
+        val backdropTone: Float = 1f
     ) {
         /** vivo's edge light [alpha] at the chosen brightness. */
         fun strokeAlpha(alpha: Float) = (alpha * strokeAlpha).coerceIn(0f, 1f)
@@ -155,7 +159,8 @@ internal object GlassStyleHook {
             percent(resolver, SETTING_STROKE_WIDTH, 1),
             percent(resolver, SETTING_SATURATION, 0),
             Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1,
-            percent(resolver, SETTING_FRINGE, 0)
+            percent(resolver, SETTING_FRINGE, 0),
+            percent(resolver, SETTING_BACKDROP_TONE, 0)
         ).also {
             cached = it
             cachedAt = now
