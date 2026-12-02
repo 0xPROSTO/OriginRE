@@ -349,12 +349,14 @@ internal object GlassShader {
      * point belongs to (radius, exponent), the real normal, and the tone.
      *
      * The tone is iOS's shell glass (home screen, dock, control centre), measured on the user's
-     * own pictures right inside the edge against the backdrop right outside it: icons and widgets
-     * keep about 0.65 of the backdrop's lightness around a grey of about 150 of 255 (a dark
-     * backdrop 80 becomes 103, a light 198 becomes 160), one rule for every size. Under Like Apple
-     * the launcher's glass all wears the light masks of its big folders ([GlassStyleHook]), so this
-     * rule is what shows. Build 483 pulled towards 0.27 under vivo's black mask on icons: the
-     * glass went darker than what is behind it, which iOS's never does over a mid backdrop.
+     * own pictures right inside the edge against the backdrop right outside it: over a dark
+     * backdrop it lifts it by about 25 of 255 (13 becomes 37, 80 becomes 103), over a light one it
+     * takes off 20 to 40 (198 becomes 160, 210 becomes 191), one rule for every size. Under Like
+     * Apple the launcher's glass all wears the light masks of its big folders ([GlassStyleHook]),
+     * which already lift a dark backdrop by about 20, so the pull goes to 0.27 at 0.26: on the
+     * phone 30 becomes about 55 and 200 about 168. Build 490 pulled to 0.58 at 0.35, after the
+     * user's pastel pictures (81 became 143): over dark trees 30 became 85, and the user found
+     * icons, folders and the dock white (build 491).
      * Half of the pull follows the pixel, half the element's mean [m] (two points across it), so
      * detail stays and the whole element moves together.
      */
@@ -371,7 +373,7 @@ internal object GlassShader {
         }
         float3 zrxTone(float3 c, float m, float amount) {
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-            float lift = (0.58 - mix(y, m, 0.5)) * 0.35 * amount;
+            float lift = (0.27 - mix(y, m, 0.5)) * 0.26 * amount;
             return clamp(y + lift + (c - y) * (1.0 + 0.15 * amount), 0.0, 1.0);
         }
         """.trimIndent()
@@ -385,7 +387,7 @@ internal object GlassShader {
         float2 zrxNormal(float2 c, float2 halfSize, float2 n) { return n; }
         float3 zrxTone(float3 c, float m, float amount) {
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-            float lift = (0.58 - mix(y, m, 0.5)) * 0.35 * amount;
+            float lift = (0.27 - mix(y, m, 0.5)) * 0.26 * amount;
             return clamp(y + lift + (c - y) * (1.0 + 0.15 * amount), 0.0, 1.0);
         }
         """.trimIndent()
