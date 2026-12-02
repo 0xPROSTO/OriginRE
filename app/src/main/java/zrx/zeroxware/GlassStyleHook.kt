@@ -231,7 +231,7 @@ internal object GlassStyleHook {
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
                             (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
-                            (args[1] as? Float)?.let { args[1] = it * style.saturation }
+                            (args[1] as? Float)?.let { args[1] = (if (folderGlass(view)) GROUP_SATURATION else it) * style.saturation }
                             if (GlassShader.active && !systemUi()) lighten(view, args)
                             if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
                         }
@@ -552,6 +552,17 @@ internal object GlassStyleHook {
     private fun systemUi() = android.app.Application.getProcessName() == SYSTEM_UI
 
     /**
+     * Under Like Apple the launcher's app icons wear the glass of its folder plates. vivo draws
+     * those as children of a batch (MaterialEffectManager.S): the page's ShortcutAndWidgetContainer
+     * draws all their shapes with its own material (saturation 20, no edge light) through its batch
+     * shader (`uLiquidGlass_Params`), which [GlassShader] does not replace: vivo's lens, no fringes,
+     * no tone. Icons drawn with Like Apple's glass looked another material beside them (the user,
+     * builds 489 to 493); the batch itself cannot take an icon, whose glass is a region of the view
+     * (the plate without the label), so [GlassShader] draws that glass for them instead.
+     */
+    fun folderGlass(view: View) = GlassShader.active && view.javaClass.name == MORPH_ICON && !systemUi()
+
+    /**
      * Under Like Apple the launcher's icons, small folders and widgets wear the masks of its big
      * folders, dock and search pill instead of vivo's black one at 35 %: over a light wallpaper
      * that black made them dark grey tiles next to light folders. One glass everywhere, its tone
@@ -620,6 +631,9 @@ internal object GlassStyleHook {
     private const val LIGHT_SHADE = 0x262626
     private const val LIGHT_SHADE_FUSION = 7
     private const val MIN_CLEAN_BLUR = 0.01f
+    private const val MORPH_ICON = "com.bbk.launcher2.icon.morph.MorphItemIcon"
+    /** The saturation of the batch group's material that draws vivo's folder plates. */
+    private const val GROUP_SATURATION = 20f
     private const val FLINGER_LENS = 0.48f
     private const val PRESS_IN_MS = 40L
     private const val PRESS_OUT_MS = 400L

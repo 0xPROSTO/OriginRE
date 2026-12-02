@@ -113,14 +113,15 @@ internal object GlassShader {
     fun tune(view: View, style: GlassStyleHook.Style) {
         if (!active) return
         val press = presses[view] ?: 0
-        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f && press == 0 && !style.saver
+        val folder = GlassStyleHook.folderGlass(view)
+        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f && press == 0 && !style.saver && !folder
         if (plain && view !in tuned) return
         tuned += view
         // The finger's point only while held: at rest the fringes keep their full precision.
         val hot = if (press > 0 && !style.saver) spots[view] ?: 0 else 0
         runCatching {
-            val fringe = if (style.saver) 0f else style.fringe.coerceIn(0f, 7.9f)
-            val tone = (style.backdropTone * 100).roundToInt().coerceIn(0, 250)
+            val fringe = if (style.saver || folder) 0f else style.fringe.coerceIn(0f, 7.9f)
+            val tone = if (folder) FOLDER_TONE else (style.backdropTone * 100).roundToInt().coerceIn(0, 250)
             setFringe.invoke(view, hot * 2048f + 1f + fringe + 8f * tone)
             setLens.invoke(view, press * PRESS_UNIT + (style.liquid * 100).roundToInt().coerceIn(1, 511) * 2048f + (style.refraction * 100).roundToInt().coerceIn(0, 2047))
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "tune", it) }
@@ -157,6 +158,8 @@ internal object GlassShader {
     private const val PRESS_STEPS = 15
     /** The press rides above the width in the lens uniform: 15 * 2^20 + 2048 * 200 + 200 < 2^24, still exact. */
     private const val PRESS_UNIT = 1048576f
+    /** The tone code [BODY] takes for the glass of vivo's folder plates: past the tone slider's 250. */
+    private const val FOLDER_TONE = 255
 
     /** A shader text in memory. */
     private class Text(val address: Long, val bytes: ByteArray)
@@ -405,7 +408,10 @@ internal object GlassShader {
      * the finger's point ([spot], only while held) + 1 + the fringes' strength + 8 * the tone's
      * percent, `uDispersionSaturation` is 2^20 * press (0..15, [press]) + 2048 * width + strength
      * of the lens, percents.
-     * Vivo's own values (0 and 1) stand for all sliders at 100 %.
+     * Vivo's own values (0 and 1) stand for all sliders at 100 %. A tone of 255 % ([FOLDER_TONE])
+     * asks for the glass of vivo's folder plates instead: its own lens (the backdrop taken up to the
+     * full refraction strength inwards at the edge, on a circle over the refraction range), its own
+     * edge light, no fringes, no tone; the finger's swell stays.
      */
     private val BODY = """
             float zFringe = 1.0, zTone = 1.0, zHot = 0.0;
@@ -416,6 +422,8 @@ internal object GlassShader {
                 zFringe = zCode - 1.0 - zTone * 8.0;
                 zTone = zTone / 100.0;
             }
+            bool zVivo = zTone > 2.5;
+            if (zVivo) { zTone = 0.0; zFringe = 0.0; }
             float zWide = 1.0, zLens = 1.0, zPress = 0.0;
             if (uDispersionSaturation >= 2048.0) {
                 zPress = floor(uDispersionSaturation / 1048576.0);
@@ -443,6 +451,7 @@ internal object GlassShader {
             float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin)) * (1.0 + 0.5 * zPress);
             float x = -sdf.x;
             float wide = W * anisotropyScale;
+            if (zVivo) { wide = min(uRefractionRange, zMin) - 1.0; }
             // A held finger: the glass swells towards it like a drop and lights up a little from
             // inside, strongest under the finger and gone a glass-width away.
             float2 zShift = float2(0.0);
@@ -465,7 +474,9 @@ internal object GlassShader {
             }
             float2 n = zrxNormal(local, halfSize, safeNormalize(sdf.yz));
             float4 col = srcCol;
-            if (x < wide && k > 0.0) {
+            if (zVivo) {
+                if (x < wide) { col = uBackdropImage.eval(coord + zShift - circleMap(1.0 - (x + 1.0) / (wide + 1.0)) * uRefractionIntensity / anisotropyScale * n); }
+            } else if (x < wide && k > 0.0) {
                 // The outer quarter shows one ring from 0.64 W inside, past 0.9 W nothing is bent. A
                 // second, thin lens at the very edge shows what is deeper again, as a mirror does.
                 float t = x / wide;
@@ -494,7 +505,28 @@ internal object GlassShader {
             }
             if (zTone > 0.0) { col.rgb = zrxTone(col.rgb, zMean, zTone); }
             col.rgb = mix(col.rgb, float3(1.0), zGlow);
-            if (uLight1Intensity > 0.0 && uLight1StrokeWidth > 0.0) {
+            if (zVivo) {
+                // Vivo's edge light, as its batch draws it on the folder plates.
+                float e = abs(x + 1.0);
+                float g = max(halfSize.x, halfSize.y) * 2.8284;
+                float2 ln = safeNormalize(lightNormal);
+                if (e <= uLight1StrokeWidth) {
+                    float t = lerp(uLight1StrokeWidth, 0.0, e);
+                    t *= t;
+                    if (uLight1LengthL != -2.0 && uLight1LengthR != -2.0) {
+                        float a = max(dot(ln, normalize(calcLightPosition(centers, g * (0.5 + 0.5 * uLight1LengthL), uLight1Rad) - coord)), 0.0)
+                            + max(dot(ln, normalize(calcLightPosition(centers, g * (0.5 + 0.5 * uLight1LengthR), uLight1Rad + PI) - coord)), 0.0);
+                        t *= a * a;
+                    }
+                    col = mix(col, float4(saturation(col.rgb, uLight1Saturation), 1.0) + uLightColor * uLight1Intensity, t);
+                }
+                if (e <= uLight2StrokeWidth) {
+                    float t = lerp(uLight2StrokeWidth, 0.0, e);
+                    float a = max(dot(ln, normalize(calcLightPosition(centers, g * (0.5 + 0.5 * uLight2Length), uLight2Rad) - coord)), 0.0);
+                    col = mix(col, float4(saturation(col.rgb, uLight1Saturation), 2.0) + uLightColor * uLight2Intensity, t * t * a * a);
+                }
+            }
+            if (!zVivo && uLight1Intensity > 0.0 && uLight1StrokeWidth > 0.0) {
                 // A line on the very edge, about two pixels wide and gone by the fourth.
                 float d = max(x - 1.0, 0.0) / (0.26 * uLight1StrokeWidth);
                 float b = exp(-d * d);
@@ -514,7 +546,7 @@ internal object GlassShader {
                 // White mixed in, as on iOS: much over a dark backdrop, little over a light one.
                 col.rgb = mix(col.rgb, uLightColor.rgb, clamp(power * lit * b, 0.0, 1.0));
             }
-            if (x <= uLight2StrokeWidth) {
+            if (!zVivo && x <= uLight2StrokeWidth) {
                 float l2 = max(dot(safeNormalize(lightNormal), float2(sin(uLight2Rad), -cos(uLight2Rad))), 0.0);
                 float b2 = 1.0 - x / max(uLight2StrokeWidth, 1.0);
                 col.rgb += uLightColor.rgb * uLight2Intensity * b2 * b2 * l2 * l2;
