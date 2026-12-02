@@ -217,6 +217,12 @@ object ThemedIcons {
     internal val dockDim = ThreadLocal<Boolean>()
 
     /**
+     * Set while an icon renders for a view that wears vivo's folder glass under its picture
+     * ([GlassIconMaterial.folderGlassUnder]): its plate is only marked, see [drawPlateMark].
+     */
+    internal val markOnly = ThreadLocal<Boolean>()
+
+    /**
      * Graphite for vivo's coloured extras on glass icons (notification dots, shortcut badges):
      * white (digits, glyphs) stays white, everything coloured turns a translucent graphite.
      */
@@ -692,6 +698,10 @@ object ThemedIcons {
      * gets a frosted plate from [GlassIconMaterial] instead.
      */
     private fun drawGlassPlate(canvas: Canvas, plate: Plate, dark: Boolean) {
+        if (markOnly.get() == true) {
+            drawPlateMark(canvas, plate)
+            return
+        }
         // A plain colour filter on the mask: a gradient shader composited with SRC_IN came out
         // black in the launcher process (white in a bare app_process).
         val tint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
@@ -700,6 +710,37 @@ object ThemedIcons {
         }
         canvas.drawBitmap(plate.mask, 0f, 0f, tint)
     }
+
+    /**
+     * The plate of an icon that wears vivo's folder glass: the tint over that glass made icons
+     * darker than the folders beside them (at night grey 58 at 18 %: -29 over a light sky). The
+     * plate is only marked for [GlassIconMaterial]: barely inside (3 levels at most), a little
+     * more along a 2 px edge, which the drag snapshot's search needs above the snapshot's faint
+     * drop shadow. Pictures shown without that glass (folder previews without their own glass,
+     * shortcut badges) keep the tint.
+     */
+    private fun drawPlateMark(canvas: Canvas, plate: Plate) {
+        fun grey(alpha: Int, level: Int) = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = PorterDuffColorFilter(Color.argb(alpha, level, level, level), PorterDuff.Mode.SRC_IN)
+        }
+        canvas.drawBitmap(plate.mask, 0f, 0f, grey(MARK_ALPHA, MARK_GREY))
+        val box = plate.bounds
+        if (box.width() <= 4 * MARK_EDGE || box.height() <= 4 * MARK_EDGE) return
+        val layer = canvas.saveLayer(null, null)
+        canvas.drawBitmap(plate.mask, 0f, 0f, grey(MARK_EDGE_ALPHA, MARK_EDGE_GREY))
+        // The plate's own silhouette, scaled in by the edge's width, cuts out the inside.
+        canvas.scale((box.width() - 2 * MARK_EDGE) / box.width(), (box.height() - 2 * MARK_EDGE) / box.height(), box.exactCenterX(), box.exactCenterY())
+        canvas.drawBitmap(plate.mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) })
+        canvas.restoreToCount(layer)
+    }
+
+    /** Alpha of [drawPlateMark] inside the plate, and its grey, near the glass's own. */
+    internal const val MARK_ALPHA = 8
+    private const val MARK_GREY = 170
+    /** Alpha of the edge over the inside, which brings it to about 28, and its grey, near vivo's edge light. */
+    private const val MARK_EDGE_ALPHA = 21
+    private const val MARK_EDGE_GREY = 200
+    private const val MARK_EDGE = 2f
 
     /**
      * Hard-edged silhouette of the launcher's own icon at [width] x [height], without its soft shadow. Null when

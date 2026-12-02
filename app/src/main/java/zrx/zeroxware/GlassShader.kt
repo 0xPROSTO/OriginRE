@@ -443,9 +443,10 @@ internal object GlassShader {
             float capsule = smoothstep(0.7, 0.98, R / zMin);
             float zMean = 0.0;
             if (zTone > 0.0) {
-                // Two points across the element: the backdrop is blurred, they stand for all of it.
-                float3 m = uBackdropImage.eval(centers + halfSize * 0.5).rgb + uBackdropImage.eval(centers - halfSize * 0.5).rgb;
-                zMean = dot(m * 0.5, float3(0.2126, 0.7152, 0.0722));
+                // Around each point, not the element: moved over a still backdrop it keeps its tone.
+                float2 r = float2(min(0.5 * zMin, 120.0), 0.0);
+                float4 m = uBackdropImage.eval(coord + r) + uBackdropImage.eval(coord - r) + uBackdropImage.eval(coord + r.yx) + uBackdropImage.eval(coord - r.yx);
+                zMean = dot(m.rgb / max(m.a, 0.01), float3(0.2126, 0.7152, 0.0722));
             }
             float W = min(0.6 * max(R, 0.16 * zMin) * zWide, 0.9 * zMin);
             float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin)) * (1.0 + 0.5 * zPress);

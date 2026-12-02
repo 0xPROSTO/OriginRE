@@ -560,10 +560,9 @@ internal object GlassStyleHook {
      * the host of vivo's card widgets such as the clock); the launcher's own menus, drawer and
      * recents keep Like Apple's glass.
      */
-    fun folderGlass(view: View): Boolean {
-        if (!GlassShader.active || android.app.Application.getProcessName() != LAUNCHER) return false
-        return view.javaClass.name in FOLDER_GLASS || inWidget(view)
-    }
+    fun folderGlass(view: View): Boolean = launcherGlass() && (view.javaClass.name in FOLDER_GLASS || inWidget(view))
+
+    private fun launcherGlass() = GlassShader.active && android.app.Application.getProcessName() == LAUNCHER
 
     private fun inWidget(view: View): Boolean {
         var parent = view.parent
@@ -589,8 +588,8 @@ internal object GlassStyleHook {
      * and pass through [folderGlass] with the widget around them.
      */
     private fun widgetLater(view: View) {
-        if (view.isAttachedToWindow || view.javaClass.name in FOLDER_GLASS || !GlassShader.active) return
-        if (android.app.Application.getProcessName() != LAUNCHER || detached.put(view, true) != null) return
+        if (view.isAttachedToWindow || view.javaClass.name in FOLDER_GLASS || !launcherGlass()) return
+        if (detached.put(view, true) != null) return
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
                 v.removeOnAttachStateChangeListener(this)
@@ -681,9 +680,10 @@ internal object GlassStyleHook {
     private const val LIGHT_SHADE = 0x262626
     private const val LIGHT_SHADE_FUSION = 7
     private const val MIN_CLEAN_BLUR = 0.01f
-    /** App icons, the dock's plate and the small icons on a folder's plate. */
+    /** App icons (in place and dragged), the dock's plate and the small icons on a folder's plate. */
     private val FOLDER_GLASS = setOf(
         "com.bbk.launcher2.icon.morph.MorphItemIcon",
+        "com.bbk.launcher2.ui.dragndrop.j",
         "com.bbk.launcher2.ui.hotseat.NinePatchInsideBlurView",
         "com.bbk.launcher2.folder.OriginFolderClickIcon",
     )

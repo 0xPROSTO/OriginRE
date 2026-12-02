@@ -193,11 +193,14 @@ object OriginOs7IconHook {
         val source = (incoming as? Drawable) ?: BitmapDrawable(view.resources, original)
         val night = view.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
         val dim = options[Keys.GLASS_DOCK_DIM] == "1" && inDock(view)
+        // Under vivo's folder glass the plate is only marked (a tint over it darkened the icons).
+        val mark = !dim && GlassIconMaterial.folderGlassUnder(view)
         // Flux colours follow the wallpaper's: its seed is part of the key.
         val seed = if (flux) FluxIcons.seed(view.context) else 0
-        val key = "${System.identityHashCode(original)}:${original.generationId}:${target.flattenToString()}:$night:$keep:$dim:$seed:${options.hashCode()}"
+        val key = "${System.identityHashCode(original)}:${original.generationId}:${target.flattenToString()}:$night:$keep:$dim:$mark:$seed:${options.hashCode()}"
         val result = cache.get(key) ?: run {
             ThemedIcons.dockDim.set(dim)
+            ThemedIcons.markOnly.set(mark)
             try {
                 val bitmap = when {
                     selectedPack.isNotBlank() -> (pack ?: LiveIconPack(view.context.applicationContext).also { pack = it })
@@ -220,6 +223,7 @@ object OriginOs7IconHook {
                 bitmap
             } finally {
                 ThemedIcons.dockDim.remove()
+                ThemedIcons.markOnly.remove()
             }
         }
         args[0] = if (incoming is Bitmap) result else sameKind(incoming as Drawable, view, result)

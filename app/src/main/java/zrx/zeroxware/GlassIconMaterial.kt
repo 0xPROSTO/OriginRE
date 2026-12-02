@@ -130,6 +130,13 @@ internal object GlassIconMaterial {
 
     private fun isFolderPreview(view: View) = view.javaClass.name.endsWith("OriginFolderClickIcon")
 
+    /**
+     * Whether [view] will wear vivo's folder glass under its picture ([bind], [bindFolderPreview],
+     * GlassStyleHook.folderGlass): ThemedIcons then only marks the plate.
+     */
+    fun folderGlassUnder(view: View) = view is TextView && !view.javaClass.name.contains("FolderIcon") &&
+        (!isFolderPreview(view) || folderGlass(view)) && GlassStyleHook.folderGlass(view)
+
     private fun folderGlass(view: View) =
         Settings.Global.getInt(view.context.contentResolver, ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, 0) == 1
 
@@ -418,10 +425,11 @@ internal object GlassIconMaterial {
         )
         val glass = IntArray(w * h)
         out.getPixels(glass, 0, w, 0, 0, w, h)
-        val tint = ThemedIcons.glassTintAlpha(isDark(view.context))
+        val tint = markAlpha(pixels) ?: ThemedIcons.glassTintAlpha(isDark(view.context))
+        val edge = edgeAlpha(tint)
         for (i in pixels.indices) {
             val a = pixels[i] ushr 24
-            val coverage = if (a <= FROST_EDGE_ALPHA) 0f else ((a - FROST_EDGE_ALPHA) / (tint - FROST_EDGE_ALPHA).toFloat()).coerceAtMost(1f)
+            val coverage = if (a <= edge) 0f else ((a - edge) / (tint - edge).toFloat()).coerceAtMost(1f)
             glass[i] = ((coverage * (glass[i] ushr 24) + 0.5f).toInt() shl 24) or (glass[i] and 0xFFFFFF)
         }
         out.setPixels(glass, 0, w, 0, 0, w, h)
@@ -449,22 +457,23 @@ internal object GlassIconMaterial {
             readable.getPixels(pixels, 0, w, 0, 0, w, h)
         }.getOrElse { return null }
         val dark = isDark(context)
-        val tint = ThemedIcons.glassTintAlpha(dark)
+        val tint = markAlpha(pixels) ?: ThemedIcons.glassTintAlpha(dark)
+        val edge = edgeAlpha(tint)
         val style = GlassStyleHook.style(context)
         val frost = style.color(if (dark) FROST_DARK else FROST_LIGHT)
         // With the layer blurring behind it, the plate only has to tint like the glass at rest.
         val base = if (blurRadiusSetter != null) (if (dark) FROST_ALPHA_BLURRED_DARK else FROST_ALPHA_BLURRED) else Color.alpha(frost) / 255f
         val frostAlpha = style.opacity(base, 0)
-        val edge = if (style.highlights) rim(pixels, w, h) else null
+        val rimLight = if (style.highlights) rim(pixels, w, h, edge) else null
         var plate = false
         for (i in pixels.indices) {
             val p = pixels[i]
             val a = p ushr 24
-            if (a <= FROST_EDGE_ALPHA) continue
-            val coverage = ((a - FROST_EDGE_ALPHA) / (tint - FROST_EDGE_ALPHA).toFloat()).coerceAtMost(1f)
+            if (a <= edge) continue
+            val coverage = ((a - edge) / (tint - edge).toFloat()).coerceAtMost(1f)
             val cover = coverage * frostAlpha
             // Edge light over the frost, under the glyph and the tint.
-            val light = (edge?.get(i) ?: 0f) * coverage
+            val light = (rimLight?.get(i) ?: 0f) * coverage
             val source = a / 255f
             val under = (cover + light * (1f - cover)) * (1f - source)
             val out = source + under
@@ -485,13 +494,13 @@ internal object GlassIconMaterial {
      * distance is counted along the column, so the light thins out where the corners turn into
      * the sides and is absent along them.
      */
-    private fun rim(pixels: IntArray, w: Int, h: Int): FloatArray {
+    private fun rim(pixels: IntArray, w: Int, h: Int, edge: Int): FloatArray {
         val light = FloatArray(w * h)
         var height = 0
         for (x in 0 until w) {
             var run = 0
             for (y in 0 until h) {
-                if (pixels[y * w + x] ushr 24 > FROST_EDGE_ALPHA) run++ else run = 0
+                if (pixels[y * w + x] ushr 24 > edge) run++ else run = 0
                 if (run > height) height = run
             }
         }
@@ -501,14 +510,14 @@ internal object GlassIconMaterial {
             var depth = -1
             for (y in 0 until h) {
                 val i = y * w + x
-                if (pixels[i] ushr 24 <= FROST_EDGE_ALPHA) { depth = -1; continue }
+                if (pixels[i] ushr 24 <= edge) { depth = -1; continue }
                 depth++
                 light[i] = RIM_ALPHA * exp(-depth / fade)
             }
             depth = -1
             for (y in h - 1 downTo 0) {
                 val i = y * w + x
-                if (pixels[i] ushr 24 <= FROST_EDGE_ALPHA) { depth = -1; continue }
+                if (pixels[i] ushr 24 <= edge) { depth = -1; continue }
                 depth++
                 light[i] = max(light[i], RIM_ALPHA * exp(-depth / fade))
             }
@@ -587,6 +596,27 @@ internal object GlassIconMaterial {
     private const val SNAPSHOT_SHARP_SHARE = 0.5f
     /** Below this a pixel is anti-aliasing or shadow, not plate. */
     private const val FROST_EDGE_ALPHA = 8
+
+    /** [FROST_EDGE_ALPHA], or a quarter of a plate mark too faint for it (ThemedIcons.MARK_ALPHA). */
+    private fun edgeAlpha(tint: Int) = if (tint > 2 * FROST_EDGE_ALPHA) FROST_EDGE_ALPHA else max(tint / 4, 1)
+
+    /**
+     * The alpha of the plate in [pixels]: the most common one between anti-aliasing and the glyph,
+     * which is the plate's bare inside. A picture may carry the tint or only the faint mark of an
+     * icon under vivo's folder glass (ThemedIcons.drawPlateMark). Null without a plate.
+     */
+    private fun markAlpha(pixels: IntArray): Int? {
+        val counts = IntArray(MARK_SEARCH + 1)
+        for (p in pixels) {
+            val a = p ushr 24
+            if (a in 3..MARK_SEARCH) counts[a]++
+        }
+        val best = counts.indices.maxBy { counts[it] }
+        return best.takeIf { counts[it] > 0 }
+    }
+
+    /** Above the tints (30 and 46) and below the glyph. */
+    private const val MARK_SEARCH = 63
     /** Dark enough that the blurred backdrop reads at about 0.6 of itself, as through the live glass. */
     private val FROST_DARK = Color.argb(174, 31, 31, 33)
     /** Not measured: light mode keeps a mid grey so the white glyph still reads. */
