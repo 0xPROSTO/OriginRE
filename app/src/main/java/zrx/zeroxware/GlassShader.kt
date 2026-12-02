@@ -110,14 +110,31 @@ internal object GlassShader {
      */
     fun tune(view: View, style: GlassStyleHook.Style) {
         if (!active) return
-        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f
+        val press = presses[view] ?: 0
+        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f && press == 0
         if (plain && view !in tuned) return
         tuned += view
         runCatching {
             setFringe.invoke(view, 1f + style.fringe + 8f * (style.backdropTone * 100).roundToInt())
-            setLens.invoke(view, (style.liquid * 100).roundToInt().coerceAtLeast(1) * 2048f + (style.refraction * 100).roundToInt())
+            setLens.invoke(view, press * PRESS_UNIT + (style.liquid * 100).roundToInt().coerceAtLeast(1) * 2048f + (style.refraction * 100).roundToInt())
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "tune", it) }
     }
+
+    /** How hard each pressed glass is held, 0..[PRESS_STEPS], for [BODY]'s lens. */
+    private val presses = Collections.synchronizedMap(WeakHashMap<View, Int>())
+
+    /** [view]'s glass held at [amount] (0..1): the lens folds as under a finger on iOS. */
+    fun press(view: View, amount: Float, style: GlassStyleHook.Style) {
+        val level = (amount * PRESS_STEPS).roundToInt().coerceIn(0, PRESS_STEPS)
+        if ((presses[view] ?: 0) == level) return
+        if (level == 0) presses.remove(view) else presses[view] = level
+        tune(view, style)
+        view.invalidate()
+    }
+
+    private const val PRESS_STEPS = 15
+    /** The press rides above the width in the lens uniform: 15 * 2^20 + 2048 * 200 + 200 < 2^24, still exact. */
+    private const val PRESS_UNIT = 1048576f
 
     /** A shader text in memory. */
     private class Text(val address: Long, val bytes: ByteArray)
@@ -359,8 +376,8 @@ internal object GlassShader {
      * ASCII only: the length in memory is counted in bytes.
      *
      * The two dispersion uniforms carry the sliders ([tune]): `uDispersionIntensity` is 1 + the
-     * fringes' strength + 8 * the tone's percent, `uDispersionSaturation` is 2048 * width +
-     * strength of the lens, percents.
+     * fringes' strength + 8 * the tone's percent, `uDispersionSaturation` is 2^20 * press (0..15,
+     * [press]) + 2048 * width + strength of the lens, percents.
      * Vivo's own values (0 and 1) stand for all sliders at 100 %.
      */
     private val BODY = """
@@ -370,11 +387,14 @@ internal object GlassShader {
                 zFringe = uDispersionIntensity - 1.0 - zTone * 8.0;
                 zTone = zTone / 100.0;
             }
-            float zWide = 1.0, zLens = 1.0;
+            float zWide = 1.0, zLens = 1.0, zPress = 0.0;
             if (uDispersionSaturation >= 2048.0) {
-                zWide = floor(uDispersionSaturation / 2048.0);
-                zLens = (uDispersionSaturation - zWide * 2048.0) / 100.0;
+                zPress = floor(uDispersionSaturation / 1048576.0);
+                float zRest = uDispersionSaturation - zPress * 1048576.0;
+                zWide = floor(zRest / 2048.0);
+                zLens = (zRest - zWide * 2048.0) / 100.0;
                 zWide = zWide / 100.0;
+                zPress = zPress / 15.0;
             }
             // The lens is 0.6 of the corner radius wide; a superellipse counts as the circle that
             // cuts its corner as deep. Vivo fades the glass in and out through its intensity.
@@ -391,7 +411,7 @@ internal object GlassShader {
                 zMean = dot(m * 0.5, float3(0.2126, 0.7152, 0.0722));
             }
             float W = min(0.6 * max(R, 0.16 * zMin) * zWide, 0.9 * zMin);
-            float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin));
+            float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin)) * (1.0 + 0.5 * zPress);
             float x = -sdf.x;
             float wide = W * anisotropyScale;
             if (x > max(max(wide, uLight2StrokeWidth), uLight1StrokeWidth * 8.0)) {
@@ -404,6 +424,8 @@ internal object GlassShader {
                 // second, thin lens at the very edge shows what is deeper again, as a mirror does.
                 float t = x / wide;
                 float s = mix(0.64, t, smoothstep(0.24, 0.90, t)) + 0.32 * pow(1.0 - min(t / 0.30, 1.0), 2.0);
+                // Held by a finger the ring becomes the full fold, deep at the edge and wide.
+                s = mix(s, max(s, 1.0 - 0.35 * t), zPress);
                 // Corners and capsules bend in full, a card's straight sides less.
                 float bend = mix(mix(0.8, 1.0, capsule), 1.0, smoothstep(0.0, 0.7, 2.0 * abs(n.x * n.y)));
                 float d = max(s - t, 0.0) * W * k * bend;

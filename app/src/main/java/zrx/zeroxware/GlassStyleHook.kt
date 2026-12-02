@@ -288,6 +288,44 @@ internal object GlassStyleHook {
             })
         }
         HookDiagnostics.event(TAG, "REGISTERED", "${methods.size} View glass setters")
+        runCatching {
+            HookBridge.hookMethod(View::class.java.getMethod("setPressed", Boolean::class.javaPrimitiveType), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (!GlassShader.active) return
+                    val view = param.thisObject as? View ?: return
+                    pressed(view, param.args[0] as? Boolean ?: return)
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "setPressed", it) }
+    }
+
+    /**
+     * A finger on glass drawn by [GlassShader] (the view itself, or a glass background among its
+     * children): the lens folds within about two frames and lets go over 400 ms, as on iOS
+     * (third-party measurements: full fold two frames after the touch, back in 330-460 ms).
+     */
+    private fun pressed(view: View, down: Boolean) {
+        val glass = if (contentTypes[view] in 1..3) listOf(view)
+        else (view as? android.view.ViewGroup)?.takeIf { it.childCount <= PRESS_CHILDREN }?.let { group ->
+            (0 until group.childCount).map { group.getChildAt(it) }.filter { contentTypes[it] in 1..3 }
+        } ?: return
+        glass.forEach { press(it, down) }
+    }
+
+    private val holds = Collections.synchronizedMap(WeakHashMap<View, android.animation.ValueAnimator>())
+
+    private fun press(view: View, down: Boolean) {
+        val from = holds.remove(view)?.let { it.cancel(); it.animatedValue as? Float } ?: if (down) 0f else return
+        val to = if (down) 1f else 0f
+        if (from == to) return
+        val style = style(view.context)
+        val hold = android.animation.ValueAnimator.ofFloat(from, to).apply {
+            duration = if (down) PRESS_IN_MS else PRESS_OUT_MS
+            interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addUpdateListener { GlassShader.press(view, it.animatedValue as Float, style) }
+        }
+        holds[view] = hold
+        hold.start()
     }
 
     /** The setters after which a view's dispersion may be vivo's again. */
@@ -522,6 +560,9 @@ internal object GlassStyleHook {
     private const val LIGHT_MASK = 0.6f
     private const val MIN_CLEAN_BLUR = 0.01f
     private const val FLINGER_LENS = 0.48f
+    private const val PRESS_IN_MS = 40L
+    private const val PRESS_OUT_MS = 400L
+    private const val PRESS_CHILDREN = 6
     private const val FLINGER_RANGE = 0.75f
     private const val MAX_STROKE_PX = 24
     private const val SYSTEM_UI = "com.android.systemui"
