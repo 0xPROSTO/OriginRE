@@ -393,23 +393,24 @@ internal object GlassShader {
                 }
             }
             if (uLight1Intensity > 0.0 && uLight1StrokeWidth > 0.0) {
-                // A thin line on the very edge: brightest in the first two pixels, gone a stroke deeper.
-                float b = pow(clamp(1.0 - max(x - 1.0, 0.0) / uLight1StrokeWidth, 0.0, 1.0), 3.0);
+                // A line on the very edge, about two pixels wide and gone by the fourth.
+                float d = max(x - 1.0, 0.0) / (0.26 * uLight1StrokeWidth);
+                float b = exp(-d * d);
                 float lit = 0.55;
                 if (uLight1LengthL != -2.0 && uLight1LengthR != -2.0) {
-                    // Broad arcs facing the light, a little from the left, and weaker ones facing
-                    // away; in between the line thins out but stays all the way round.
-                    float c = dot(safeNormalize(lightNormal), float2(sin(uLight1Rad - 0.4), -cos(uLight1Rad - 0.4)));
-                    float side = c > 0.0 ? (uLight1LengthL > 0.0 ? 1.0 : 0.0) : (uLight1LengthR > 0.0 ? 0.7 : 0.0);
-                    lit = uLight1LengthL > 0.0 || uLight1LengthR > 0.0 ? mix(0.1, 1.0, side * clamp(1.25 * abs(c) - 0.05, 0.0, 1.0)) : 0.0;
+                    // Lit where the edge faces the light (from above, a little from the left) and,
+                    // weaker, where it faces away; the sides keep only a hairline.
+                    float c = dot(safeNormalize(lightNormal), float2(sin(uLight1Rad - 0.2), -cos(uLight1Rad - 0.2)));
+                    float side = c > 0.0 ? (uLight1LengthL > 0.0 ? 1.0 : 0.0) : (uLight1LengthR > 0.0 ? 0.6 : 0.0);
+                    lit = uLight1LengthL > 0.0 || uLight1LengthR > 0.0 ? 0.06 + 0.94 * side * pow(abs(c), 1.5) : 0.0;
                 }
-                float power = uLight1Intensity * 0.8;
+                float power = uLight1Intensity * 1.3;
                 // Vivo's own care for an HDR screen: a bright backdrop needs less light on it.
                 if (uHdrSdrRatio > 1.0 && uLight1Intensity != 0.24 && uLight1Intensity != 0.48) {
                     power *= mix(1.0, 0.15 / uHdrSdrRatio, smoothstep(0.0, 0.5, dot(col.rgb, float3(0.299, 0.587, 0.114))));
                 }
-                // Light added, not the backdrop's colour made vivid: the line is nearly white.
-                col.rgb += uLightColor.rgb * power * lit * b;
+                // White mixed in, as on iOS: much over a dark backdrop, little over a light one.
+                col.rgb = mix(col.rgb, uLightColor.rgb, clamp(power * lit * b, 0.0, 1.0));
             }
             if (x <= uLight2StrokeWidth) {
                 float l2 = max(dot(safeNormalize(lightNormal), float2(sin(uLight2Rad), -cos(uLight2Rad))), 0.0);
