@@ -230,7 +230,7 @@ internal object GlassStyleHook {
                             else if (args[0] is Bundle) args[0] = Bundle(args[0] as Bundle).apply { putBoolean("enable", false) }
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
-                            (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
+                            (args[0] as? Float)?.let { args[0] = if (clearIcon(view)) 0f else clean(it, it * style.blur) }
                             (args[1] as? Float)?.let { args[1] = it * style.saturation }
                             if (GlassShader.active && !systemUi()) lighten(view, args)
                             if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
@@ -584,6 +584,14 @@ internal object GlassStyleHook {
     private fun clean(vivo: Float, wanted: Float) =
         if (GlassShader.active && vivo >= MIN_CLEAN_BLUR && wanted < MIN_CLEAN_BLUR) MIN_CLEAN_BLUR else wanted
 
+    /**
+     * Under Like Apple the launcher's app icons are clear glass, as its big folders: vivo draws
+     * those in its batch glass, whose group has no blur, so the wallpaper shows sharp through the
+     * plate. The user's verdict on build 490: the icons' blurred plates looked white next to the
+     * folders. No blur at all has no grid either (it comes with a small blur, see [clean]).
+     */
+    private fun clearIcon(view: View) = GlassShader.active && view.javaClass.name == MORPH_ICON && !systemUi()
+
     private fun luminance(color: Int) = (0.2126f * Color.red(color) + 0.7152f * Color.green(color) + 0.0722f * Color.blue(color)) / 255f
 
     private val presets = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
@@ -620,6 +628,7 @@ internal object GlassStyleHook {
     private const val LIGHT_SHADE = 0x262626
     private const val LIGHT_SHADE_FUSION = 7
     private const val MIN_CLEAN_BLUR = 0.01f
+    private const val MORPH_ICON = "com.bbk.launcher2.icon.morph.MorphItemIcon"
     private const val FLINGER_LENS = 0.48f
     private const val PRESS_IN_MS = 40L
     private const val PRESS_OUT_MS = 400L

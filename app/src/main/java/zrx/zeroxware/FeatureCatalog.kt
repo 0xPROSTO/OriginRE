@@ -184,7 +184,7 @@ object FeatureCatalog {
                         summary = Txt("Как в iOS: стекло ближе к среднему серому, над тёмным светлее, над светлым темнее, одинаково у значков, папок, виджетов и дока", "As on iOS: the glass moves towards a middle grey, lighter over dark and darker over light, the same for icons, folders, widgets and the dock"),
                         ends = Txt("Как у vivo", "As vivo") to Txt("Сильнее", "Stronger")),
                     SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%",
-                        summary = Txt("Насколько размыто то, что за стеклом. С включённым «Как у Apple» ниже половины не опускается: дальше у vivo за стеклом видна сетка", "How blurred things behind the glass are. With «Like Apple» on it stops at half: below that vivo shows a grid behind the glass"),
+                        summary = Txt("Насколько размыто то, что за стеклом. С включённым «Как у Apple» значки прозрачные, как большие папки, а остальное ниже половины не опускается: дальше у vivo за стеклом видна сетка", "How blurred things behind the glass are. With «Like Apple» on the icons are clear, as the big folders, and the rest stops at half: below that vivo shows a grid behind the glass"),
                         ends = Txt("Чётко", "Sharp") to Txt("Сильно размыто", "Very blurred")),
                     SliderOption(GlassStyleHook.SETTING_FROST, Txt("Матовость", "Frost"), 100, 0..300, "%",
                         summary = Txt("Плотность стекла: прозрачное, как в iOS 26, или молочное", "Density: clear like iOS 26, or milky"),
