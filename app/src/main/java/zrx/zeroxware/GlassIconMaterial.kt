@@ -629,7 +629,7 @@ internal object GlassIconMaterial {
     private val FROST_LIGHT = Color.argb(150, 112, 112, 118)
     private const val FROST_ALPHA_BLURRED = 0.46f
     /** The shell glass's mask (GlassStyleHook.SHELL_GREY at SHELL_OPACITY) as a frost. */
-    private val SHELL_FROST = Color.argb((255 * GlassStyleHook.SHELL_OPACITY).toInt(), 150, 150, 150)
+    private val SHELL_FROST = GlassStyleHook.SHELL_GREY or ((255 * GlassStyleHook.SHELL_OPACITY).toInt() shl 24)
     private const val FROST_ALPHA_BLURRED_DARK = 0.39f
     /** Edge light on the outermost plate pixel. */
     private const val RIM_ALPHA = 0.46f

@@ -617,17 +617,19 @@ internal object GlassStyleHook {
      * Under Like Apple the glass of the home screen (folders and the batch that draws them, app
      * icons, the small icons on a folder, the dock, the search pill, widgets) and of the cover
      * sheet (its pane, the cards on it) is one material, iOS's shell glass. On iOS it takes its
-     * tone from what is behind it and ignores Light/Dark (measured iOS 27: over black 14 -> 67,
-     * over white 197 -> 165, the colour kept): it lifts the dark and lowers the light, so over a
-     * white page it is a light grey pane with a bright rim, never white on white. vivo's masks were
-     * close to clear (E6E6E6 at 0.1 and 262626 in colour dodge: 0.907 x + 24 on the bench, white
-     * 255 -> 253), its night masks on the icons and the pane dark (black at 0.35: 0.6 x + 15), so
-     * the home screen and the shade had three tones. vivo's material shader mixes a plain mask
-     * linearly (fusionCompute, fusion 0: mix(backdrop, mask, opacity)) for the batch and every
-     * glass alike, so one mask gives one tone everywhere: grey 150 at 0.4 is 0.6 x + 60 (black 60,
-     * white 213), checked on the bench to the level. Its saturation (HSL, before the masks) gives
-     * the colour back: 43 is x1.75, which with the mask's 0.6 keeps the backdrop's colour (x1.06
-     * on the bench).
+     * tone from what is behind it and ignores Light/Dark: it lifts the dark and lowers the light,
+     * the colour kept, so over a white page it is a light grey pane with a bright rim, never white
+     * on white (the user's iPhone: 0.67 x + 45; Apple's clear icons over a brown wallpaper: +28
+     * over 65 and 92, +3 over 175). vivo's masks were close to clear (E6E6E6 at 0.1 and 262626 in
+     * colour dodge: 0.907 x + 24 on the bench, white 255 -> 253), its night masks on the icons and
+     * the pane dark (black at 0.35: 0.6 x + 15), so the home screen and the shade had three tones.
+     * vivo's material shader mixes a plain mask linearly (fusionCompute, fusion 0: mix(backdrop,
+     * mask, opacity)) for the batch and every glass alike, so one mask gives one tone everywhere
+     * (grey 150 at 0.4 gave 0.6 x + 60 on the bench to the level). That one lifted the dark trees
+     * of the user's wallpaper by 48 and read as white (build 497): grey 136 at 0.28 is
+     * 0.72 x + 38 (black 38, white 222), the user's iPhone with less lift over the dark. Its
+     * saturation (HSL, before the masks) gives the colour back: 28 is x1.39, which with the mask's
+     * 0.72 keeps the backdrop's colour.
      *
      * Home screen glass is told by vivo's own glass theme masks (light or night) or [folderGlass];
      * the cover sheet's pane and cards by [shellPane]. False, and [args] left alone, for any other
@@ -831,10 +833,10 @@ internal object GlassStyleHook {
     }
 
     private const val LIGHT_MASK = 0.6f
-    /** The shell glass ([shell]): one plain grey mask, 0.6 x + 60. */
-    internal const val SHELL_GREY = 0x969696
-    internal const val SHELL_OPACITY = 0.4f
-    private const val SHELL_SATURATION = 43f
+    /** The shell glass ([shell]): one plain grey mask, 0.72 x + 38. */
+    internal const val SHELL_GREY = 0x888888
+    internal const val SHELL_OPACITY = 0.28f
+    private const val SHELL_SATURATION = 28f
     /** vivo's glass theme by day (and on folders, the dock and search at night): E6E6E6 plain, 262626 in colour dodge (7). */
     private const val THEME_PLATE = 0xE6E6E6
     private const val THEME_SHADE = 0x262626
