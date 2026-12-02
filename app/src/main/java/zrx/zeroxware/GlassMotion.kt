@@ -112,7 +112,8 @@ internal object GlassMotion {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
         fun update() {
-            val want = Settings.Global.getInt(app.contentResolver, SETTING, 0) == 1 && power?.isInteractive != false
+            val want = Settings.Global.getInt(app.contentResolver, SETTING, 0) == 1 && power?.isInteractive != false &&
+                power?.isPowerSaveMode != true
             if (want == listening) return
             listening = want
             if (want) {
@@ -130,7 +131,10 @@ internal object GlassMotion {
         })
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = update()
-        }, IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }, null, handler)
+        }, IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        }, null, handler)
         update()
     }
 

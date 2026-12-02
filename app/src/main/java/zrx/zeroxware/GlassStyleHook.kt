@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -72,7 +73,9 @@ internal object GlassStyleHook {
         val strokeAlpha: Float = 1f, val strokeWidth: Float = 1f, val saturation: Float = 1f,
         val shadeZoom: Boolean = true,
         val fringe: Float = 1f,
-        val backdropTone: Float = 1f
+        val backdropTone: Float = 1f,
+        /** Battery saver is on: [GlassShader] draws the cheap glass. */
+        val saver: Boolean = false
     ) {
         /** vivo's edge light [alpha] at the chosen brightness. */
         fun strokeAlpha(alpha: Float) = (alpha * strokeAlpha).coerceIn(0f, 1f)
@@ -160,7 +163,8 @@ internal object GlassStyleHook {
             percent(resolver, SETTING_SATURATION, 0),
             Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1,
             percent(resolver, SETTING_FRINGE, 0),
-            percent(resolver, SETTING_BACKDROP_TONE, 0)
+            percent(resolver, SETTING_BACKDROP_TONE, 0),
+            context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
         ).also {
             cached = it
             cachedAt = now
@@ -333,6 +337,7 @@ internal object GlassStyleHook {
     private val holds = Collections.synchronizedMap(WeakHashMap<View, android.animation.ValueAnimator>())
 
     private fun press(view: View, down: Boolean) {
+        if (down && style(view.context).saver) return
         val from = holds.remove(view)?.let { it.cancel(); it.animatedValue as? Float } ?: if (down) 0f else return
         val to = if (down) 1f else 0f
         if (from == to) return
@@ -476,6 +481,12 @@ internal object GlassStyleHook {
         KEYS.forEach {
             resolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer)
         }
+        // Battery saver on or off changes the glass the shader draws.
+        runCatching {
+            (context.applicationContext ?: context).registerReceiver(object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context, intent: android.content.Intent) = restyle()
+            }, android.content.IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), null, Handler(Looper.getMainLooper()))
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "battery saver receiver", it) }
     }
 
     /** Replays every live view's glass setters on its own thread; the hook applies the new style. */

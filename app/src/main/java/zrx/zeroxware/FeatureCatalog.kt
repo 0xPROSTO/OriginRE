@@ -160,7 +160,7 @@ object FeatureCatalog {
                     "Applies live to icons, folders, dock, widgets and SystemUI panels. Tap a value to type it, hold it to reset to vivo's.")),
                 Group(Txt("Блики", "Highlights"), listOf(
                     SwitchOption(GlassStyleHook.SETTING_HIGHLIGHTS, Txt("Блики", "Highlights"), Txt("Светлая кромка по краю стекла и свечение по времени суток", "The light edge of the glass and the time-of-day glow"), default = true),
-                    SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Кромка поворачивается, когда наклоняешь телефон, как в iOS 26", "The light edge turns as you tilt the phone, as in iOS 26"),
+                    SwitchOption(GlassMotion.SETTING, Txt("Блики от наклона", "Highlights follow tilt"), Txt("Кромка поворачивается, когда наклоняешь телефон, как в iOS 26. В энергосбережении стоит на месте", "The light edge turns as you tilt the phone, as in iOS 26. Still in battery saver"),
                         visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) }),
                     SliderOption(GlassStyleHook.SETTING_STROKE_WIDTH, Txt("Толщина", "Thickness"), 100, 50..400, "%",
                         visible = { it.on(GlassStyleHook.SETTING_HIGHLIGHTS, true) },
@@ -173,7 +173,7 @@ object FeatureCatalog {
                 )),
                 Group(Txt("Стекло", "Glass"), listOf(
                     SwitchOption(GlassShader.SETTING, Txt("Как у Apple", "Like Apple"),
-                        Txt("Линза, цветная кайма и блики как в iOS 26, в лаунчере и SystemUI. «Преломление» и «Ширина изгиба» ниже меняют и эту линзу", "Lens, colour fringes and highlights as in iOS 26, in the launcher and SystemUI. Refraction and Bend width below change this lens too"),
+                        Txt("Линза, цветная кайма, тон и блики как в iOS 26, в лаунчере и SystemUI; под пальцем стекло прогибается и вздувается к нему. В энергосбережении без каймы и вздутия. «Преломление» и «Ширина изгиба» ниже меняют и эту линзу", "Lens, colour fringes, tone and highlights as in iOS 26, in the launcher and SystemUI; under a finger the glass folds and swells towards it. No fringes or swell in battery saver. Refraction and Bend width below change this lens too"),
                         restart = Restart.LAUNCHER, restartToo = Restart.SYSTEMUI),
                     SliderOption(GlassStyleHook.SETTING_FRINGE, Txt("Аберрации", "Colour fringes"), 100, 0..300, "%",
                         visible = { it.on(GlassShader.SETTING) },
