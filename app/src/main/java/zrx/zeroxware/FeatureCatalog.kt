@@ -67,7 +67,9 @@ class Choice(val value: String, val title: Txt)
 
 class ChoiceOption(
     key: String, title: Txt, summary: Txt?, val default: String, val choices: List<Choice>,
-    restart: Restart? = null, visible: (Values) -> Boolean = { true }, help: Txt? = null
+    restart: Restart? = null, visible: (Values) -> Boolean = { true }, help: Txt? = null,
+    /** A second process that needs the restart too. */
+    val restartToo: Restart? = null
 ) : Option(key, title, summary, restart, visible, help)
 
 class TintOption(
@@ -144,6 +146,25 @@ object FeatureCatalog {
     private fun sheet(values: Values) = values.on(CoverSheet.SETTING)
     private fun popOut(values: Values) = values.on(EdgeKeys.SETTING_ENABLED)
     private fun highlights(values: Values) = values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true)
+    /** The glass is iOS's ([GlassShader]), not vivo's. */
+    private fun apple(values: Values) = values.on(GlassShader.SETTING)
+    private fun ownHomeGlass(values: Values) = apple(values) && !values.on(GlassStyleHook.SETTING_ICON_SYNC, true)
+
+    private val APPLE_THEMES = listOf(Choice("0", Txt("Прозрачная", "Clear")), Choice("1", Txt("Светлая", "Light")), Choice("2", Txt("Тёмная", "Dark")))
+
+    /** iOS's glass of the shell: a theme, a transparency for each theme and a tint, the system's or the home screen's own. */
+    private fun appleLook(themeKey: String, clarityKeys: List<String>, tintKey: String, strengthKey: String, visible: (Values) -> Boolean): Array<Option> = (
+        listOf<Option>(ChoiceOption(themeKey, Txt("Тема", "Theme"), null, "0", APPLE_THEMES, visible = visible)) +
+            GlassStyleHook.AppleTheme.entries.map { theme ->
+                SliderOption(clarityKeys[theme.ordinal], Txt("Прозрачность", "Transparency"), theme.clarity, 0..100, "%",
+                    visible = { visible(it) && it.int(themeKey, 0) == theme.ordinal },
+                    ends = Txt("Плотное", "Dense") to Txt("Прозрачное", "Clear"))
+            } +
+            TintOption(tintKey, Txt("Оттенок", "Tint"), visible = visible) +
+            SliderOption(strengthKey, Txt("Сила оттенка", "Tint strength"), 40, 0..100, "%",
+                visible = { visible(it) && it.int(tintKey, 0) != 0 },
+                ends = Txt("Едва заметно", "Faint") to Txt("Насыщенно", "Rich"))
+        ).toTypedArray()
     private fun animeClock(values: Values) = values.on(Keys.LOCK_CLOCK_ANIME)
 
     /** The Flux colour, written by the swatch row ("flux_colors") rather than shown itself. */
@@ -167,9 +188,16 @@ object FeatureCatalog {
             Group(null, listOf(glyphSize()), look = IconLook.THEMED),
             Group(null, listOf(
                 BlockOption("glass_art", Txt("Под стеклом", "Under the glass")),
+                ChoiceOption(ThemedIcons.SETTING_GLASS_GLYPH, Txt("Глифы", "Glyphs"), null, "0", listOf(
+                    Choice("0", Txt("Тематические", "Themed")), Choice("1", Txt("Как во Flux", "Like Flux")), Choice("2", Txt("Как в iOS", "Like iOS"))
+                ), Restart.LAUNCHER, visible = IconLook::glassGlyph,
+                    help = Txt("Тематические — монохромный слой значка, у многих приложений это контур. Как во Flux — залитые логотипы OxygenOS 16, а где их нет, логотип приложения в тонах белого. " +
+                        "Как в iOS — те же логотипы, как на прозрачных значках iOS 26: крупнее, светлее, белые сверху и прозрачнее книзу, со светлой кромкой.",
+                        "Themed: the icon's monochrome layer, an outline for many apps. Like Flux: OxygenOS 16's filled logos, and where it has none the app's logo in shades of white. " +
+                        "Like iOS: the same logos as iOS 26's clear icons wear them: larger, lighter, white at the top and clearer towards the foot, with a light rim.")),
                 glyphSize(IconLook::glassGlyph),
                 SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Прозрачность частей логотипа", "Parts of a logo keep their opacity"),
-                    restart = Restart.LAUNCHER, visible = IconLook::glassGlyph),
+                    restart = Restart.LAUNCHER, visible = { IconLook.glassGlyph(it) && it.int(ThemedIcons.SETTING_GLASS_GLYPH, 0) == 0 }),
                 SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_FOLDERS, Txt("Стекло в папках", "Glass in folders"), Txt("И под маленькими значками", "Under the small icons too"),
                     restart = Restart.LAUNCHER),
                 SwitchOption(Keys.GLASS_DOCK_DIM, Txt("Тёмный док", "Darker dock"), Txt("Стекло значков в доке темнее", "Darker glass on dock icons"),
@@ -194,7 +222,16 @@ object FeatureCatalog {
             Group(null, listOf(
                 BlockOption("pack_recolor", Txt("Докрашивать недостающие", "Colour missing icons")),
                 BlockOption("pack_background", Txt("Заменять подложки", "Replace backgrounds"))
-            ), look = IconLook.PACK)
+            ), look = IconLook.PACK),
+            // Whatever the icons look like, iOS's glass of the folders, the dock and the widgets is set here too.
+            Group(Txt("Стекло значков", "Icon glass"), listOf(
+                SwitchOption(GlassStyleHook.SETTING_ICON_SYNC, Txt("Как в системе", "As the system"), Txt("Тема и оттенок из «Стекла»", "Theme and tint from Glass"),
+                    default = true, visible = ::apple,
+                    help = Txt("Как в iOS, у значков, папок, дока и виджетов одно стекло. Включено — оно такое же, как у шторки; выключено — своя тема, прозрачность и оттенок ниже.",
+                        "As on iOS, icons, folders, the dock and widgets share one glass. On, it is the shade's; off, it has its own theme, transparency and tint below.")),
+                *appleLook(GlassStyleHook.SETTING_ICON_THEME, GlassStyleHook.SETTING_ICON_CLARITY, GlassStyleHook.SETTING_ICON_TINT,
+                    GlassStyleHook.SETTING_ICON_TINT_STRENGTH, ::ownHomeGlass)
+            ), Txt("Для стекла iOS: значки, папки, док и виджеты. Меняется сразу.", "For iOS glass: icons, folders, the dock and widgets. Applies live."))
         )
     )
 
@@ -376,10 +413,29 @@ object FeatureCatalog {
     // ---------------------------------------------------------------- glass
 
     private val glass = Section(Icons.Rounded.BlurOn, Page(
-        "glass", Txt("Стекло", "Glass"), Txt("Цвет, материал, блики, места", "Colour, material, highlights, places"),
+        "glass", Txt("Стекло", "Glass"), Txt("OriginOS или iOS, цвет, материал, блики", "OriginOS or iOS, colour, material, highlights"),
         // iOS-style folders (FolderGlassHook) are parked: hidden and not installed, see FolderGlassHook.ENABLED.
         header = "glass_preview", tabs = true,
         groups = listOf(
+            Group(Txt("Вид", "Kind"), listOf(
+                ChoiceOption(GlassShader.SETTING, Txt("Стекло", "Glass"), null, "0", listOf(Choice("0", Txt("OriginOS", "OriginOS")), Choice("1", Txt("iOS", "iOS"))),
+                    Restart.LAUNCHER, restartToo = Restart.SYSTEMUI,
+                    help = Txt("OriginOS — стекло vivo как есть. iOS — линза, кайма и блики iOS 26 в лаунчере и SystemUI, под пальцем стекло прогибается; шторка и рабочий стол — одно стекло с темой ниже. «Преломление» и «Ширина изгиба» меняют обе линзы.",
+                        "OriginOS: vivo's glass as it is. iOS: the lens, fringes and highlights of iOS 26 in the launcher and SystemUI, giving under a finger; the shade and the home screen wear one glass with the theme below. Refraction and Bend width change either lens.")),
+                SwitchOption(GlassShader.SETTING_ORIGIN_FRINGE, Txt("Хроматические аберрации", "Chromatic aberration"), Txt("Радужная кайма по краю стекла", "A rainbow along the glass's edge"),
+                    restart = Restart.LAUNCHER, restartToo = Restart.SYSTEMUI, visible = { !apple(it) },
+                    help = Txt("Стекло vivo остаётся прежним, только по всему краю, где оно преломляет фон, идёт цветная кайма: красный изнутри, фиолетовый снаружи. Видна, когда фон за стеклом не слишком размыт.",
+                        "vivo's glass stays as it is, with a colour fringe all round the edge where it bends the backdrop: red inside, violet outside. It shows when the backdrop is not too blurred.")),
+                *appleLook(GlassStyleHook.SETTING_APPLE_THEME, GlassStyleHook.SETTING_APPLE_CLARITY, GlassStyleHook.SETTING_APPLE_TINT,
+                    GlassStyleHook.SETTING_APPLE_TINT_STRENGTH, ::apple),
+                SliderOption(GlassStyleHook.SETTING_FRINGE, Txt("Аберрации", "Colour fringes"), 100, 0..300, "%", visible = ::apple,
+                    ends = Txt("Нет", "None") to Txt("Радуга", "Rainbow"),
+                    help = Txt("Радужная кайма по краю. Видна, когда фон за стеклом не слишком размыт.", "The rainbow at the edge. It shows when the backdrop is not too blurred.")),
+                SliderOption(GlassStyleHook.SETTING_BACKDROP_TONE, Txt("Тон по фону", "Tone from the backdrop"), 100, 0..200, "%", visible = ::apple,
+                    ends = Txt("Как у vivo", "As vivo") to Txt("Сильнее", "Stronger"),
+                    help = Txt("Как в iOS: стекло меню и панелей ближе к серому, над тёмным светлее, над светлым темнее.", "As on iOS: menus and panels move towards a middle grey, lighter over dark and darker over light."))
+            ), Txt("Тема, прозрачность и оттенок iOS — для шторки, а пока в «Значках» включено «Как в системе», и для рабочего стола. Меняются сразу.",
+                "iOS's theme, transparency and tint are the shade's and, while Icons keeps «As the system» on, the home screen's. They apply live.")),
             Group(Txt("Цвет", "Colour"), listOf(
                 TintOption(GlassStyleHook.SETTING_TINT, Txt("Оттенок", "Tint")),
                 SliderOption(GlassStyleHook.SETTING_TINT_STRENGTH, Txt("Сила оттенка", "Tint strength"), 40, 0..100, "%",
@@ -389,14 +445,12 @@ object FeatureCatalog {
                     ends = Txt("Темнее", "Darker") to Txt("Светлее", "Lighter")),
                 SliderOption(GlassStyleHook.SETTING_SATURATION, Txt("Цвета за стеклом", "Colours behind"), 100, 0..200, "%",
                     help = Txt("Насколько цветными выглядят обои и приложения сквозь стекло.", "How colourful the wallpaper and apps look through the glass."))
-            )),
+            ), Txt("Со стеклом iOS шторка и рабочий стол берут цвет из «Вида», остальное стекло — отсюда.",
+                "With iOS glass the shade and the home screen take their colour from Kind, the rest of the glass from here.")),
             Group(Txt("Материал", "Material"), listOf(
-                SwitchOption(GlassShader.SETTING, Txt("Линза как у Apple", "Apple-like lens"), Txt("Линза и кайма, как в iOS 26", "The lens and fringes of iOS 26"),
-                    restart = Restart.LAUNCHER, restartToo = Restart.SYSTEMUI,
-                    help = Txt("В лаунчере и SystemUI. «Преломление» и «Ширина изгиба» меняют и эту линзу.", "In the launcher and SystemUI. Refraction and Bend width change this lens too.")),
-                SliderOption(GlassStyleHook.SETTING_FRINGE, Txt("Аберрации", "Colour fringes"), 100, 0..300, "%", visible = { it.on(GlassShader.SETTING) },
-                    help = Txt("Радужная кайма по краю. Видна, когда фон за стеклом не слишком размыт.", "The rainbow at the edge. It shows when the backdrop is not too blurred.")),
-                SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%"),
+                SliderOption(GlassStyleHook.SETTING_BLUR, Txt("Размытие", "Blur"), 100, 0..200, "%",
+                    help = Txt("Насколько размыто то, что за стеклом. Со стеклом iOS ниже половины не опускается: дальше у vivo за стеклом видна сетка.",
+                        "How blurred things behind the glass are. With iOS glass it stops at half: below that vivo shows a grid behind the glass.")),
                 SliderOption(GlassStyleHook.SETTING_FROST, Txt("Матовость", "Frost"), 100, 0..300, "%",
                     help = Txt("Плотность стекла: прозрачное, как в iOS 26, или молочное.", "Density: clear like iOS 26, or milky.")),
                 SliderOption(GlassStyleHook.SETTING_REFRACTION, Txt("Преломление", "Refraction"), 100, 0..250, "%",

@@ -37,6 +37,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * OxygenOS 16's Flux icons (the launcher's icon panel: style Flux, colour "Match wallpaper
@@ -255,34 +256,178 @@ internal object FluxIcons {
         val mask = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         Canvas(mask).drawPath(outline, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK })
 
-        // OnePlus's own art from its firmware first ([FluxArt]): its apps and the third-party ones
-        // it drew (Chrome, Play, Maps), many-coloured logos in a few tones of the glyph colour.
-        val span = when {
-            !square -> if (plate.width() > plate.height()) FluxArt.Span.WIDE else FluxArt.Span.TALL
-            plate.width() / context.resources.displayMetrics.density > BIG_PLATE_DP -> FluxArt.Span.BIG
-            else -> FluxArt.Span.ONE
-        }
-        val art = FluxArt.of(context, glyphKey, component.packageName, span)
-        val twin = if (art == null) SystemGlyphs.googleTwin(context, glyphKey) else null
-        val standIn = if (art == null && twin == null) SystemGlyphs.glyph(context, glyphKey) else null
-        val raw = if (art == null) twin ?: ThemedIcons.rawActivityIcon(context, component) else null
-        val monochrome: Drawable? = standIn ?: if (Build.VERSION.SDK_INT >= 33) (raw as? AdaptiveIconDrawable)?.monochrome else null
-        // Without that art, a foreground of several colours or a gradient is drawn in tones of its ink.
-        val foreground = if (standIn == null) (raw as? AdaptiveIconDrawable)?.foreground else null
-        val ink = foreground?.let(::inks)
-
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         val layer = canvas.saveLayer(null, null)
         canvas.drawColor(plateColor)
-        val side = min(boxW, boxH)
+        drawGlyph(context, canvas, component, glyphKey, span(context, plate), box, glyphColor, original, plate, true)
+        canvas.drawBitmap(mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+        canvas.restoreToCount(layer)
+        mask.recycle()
+        result
+    }.onFailure { HookDiagnostics.event("FluxIcons", "CALLBACK_ERROR", "render ${component.flattenToShortString()}", it) }.getOrNull()
+
+    /** How a glass icon's Flux glyph is drawn, and how far across its longer side it reaches of the themed glyph's square. */
+    enum class GlassStyle(val share: Float) {
+        /** In flat tones of white. */
+        FLUX(0.56f),
+        /**
+         * As iOS 26's clear icons wear their logos ([iosFinish]): larger (Gmail's M is 0.68 of
+         * the icon, Spotify's disc 0.79), lighter tones, white at the top fading to the foot.
+         */
+        IOS(0.7f);
+
+        companion object {
+            /** The style of [ThemedIcons.SETTING_GLASS_GLYPH]'s [value]; null for the themed glyph. */
+            fun of(value: Int): GlassStyle? = when (value) {
+                1 -> FLUX
+                2 -> IOS
+                else -> null
+            }
+        }
+    }
+    /** A glyph's pixels this opaque count to its size; fainter ones are a tone at its edge. */
+    private const val GLYPH_ALPHA = 48
+    /**
+     * The opacity at the foot of an iOS glyph, white at its top. Apple's own fade to about 0.3
+     * (Messages, FaceTime), YouTube's, Gemini's and Spotify's to 0.7, Messenger's and Gmail's not.
+     */
+    private const val IOS_FOOT = 0.6f
+    /** The light rim inside an iOS glyph's edge: its width, of the glyph's square, and opacity. */
+    private const val IOS_RIM = 0.012f
+    private const val IOS_RIM_ALPHA = 0.5f
+    /** vivo draws the hands of its clock and the date of its calendar over their icons: OnePlus's art has its own. */
+    private val LIVE_ICONS = setOf("com.android.BBKClock", "com.bbk.calendar")
+
+    /**
+     * The Flux glyph ([drawGlyph]) of a glass icon, in [glyphColor] on a [width] x [height]
+     * picture: OnePlus's 1×1 art whatever the plate (its 2×2 and wide art fill their plates as
+     * pictures), and every glyph the same size, which the art, monochrome layers and logos in tones
+     * are not, each with margins of its own: drawn once in the themed glyph's square of [side]
+     * about [centerX], [centerY], measured, and drawn again with its visible part [style]'s share
+     * of [side] across and centred. Null for vivo's live icons ([LIVE_ICONS]) and for an app with
+     * no glyph but a picture (a block of white once recoloured): the themed glyph makes better
+     * ones up.
+     */
+    fun glassGlyph(
+        context: Context, component: ComponentName, glyphKey: String?, width: Int, height: Int,
+        centerX: Float, centerY: Float, side: Float, glyphColor: Int, original: Bitmap, plate: Rect, style: GlassStyle
+    ): Bitmap? {
+        if (component.packageName in LIVE_ICONS) return null
+        val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val box = RectF(centerX - side / 2f, centerY - side / 2f, centerX + side / 2f, centerY + side / 2f)
+        if (!drawGlyph(context, Canvas(picture), component, glyphKey, FluxArt.Span.ONE, box, glyphColor, original, plate, false)) {
+            picture.recycle()
+            return null
+        }
+        val seen = IconArt.box(IconArt.pixelsOf(picture), width, GLYPH_ALPHA)?.rect ?: return picture
+        // Everything a glyph draws grows with its box: the art, the layers, the picture in tones.
+        val k = side * style.share / max(seen.width(), seen.height())
+        val left = centerX - k * (seen.exactCenterX() - box.left)
+        val top = centerY - k * (seen.exactCenterY() - box.top)
+        picture.eraseColor(Color.TRANSPARENT)
+        drawGlyph(context, Canvas(picture), component, glyphKey, FluxArt.Span.ONE, RectF(left, top, left + k * side, top + k * side), glyphColor, original, plate, false)
+        if (style == GlassStyle.IOS) iosFinish(picture, side, glyphColor)
+        return picture
+    }
+
+    /**
+     * A glyph in tones of [glyphColor] on [picture] made iOS's clear one, as measured on iOS 26
+     * screenshots: its tones lifted (square root: the faintest of Gmail's colours, 0.4, comes out
+     * 0.64, as iOS keeps a logo's folds light), full at the glyph's top fading to [IOS_FOOT] at its
+     * foot, and a light rim [IOS_RIM] of [side] wide inside its edge and round its holes, where the
+     * glass glyph catches the light; it shows where the glyph has faded.
+     */
+    private fun iosFinish(picture: Bitmap, side: Float, glyphColor: Int) {
+        val w = picture.width
+        val h = picture.height
+        val pixels = IntArray(w * h)
+        picture.getPixels(pixels, 0, w, 0, 0, w, h)
+        var top = -1
+        var foot = -1
+        for (y in 0 until h) {
+            for (x in 0 until w) if (pixels[y * w + x] ushr 24 >= GLYPH_ALPHA) {
+                if (top < 0) top = y
+                foot = y
+                break
+            }
+        }
+        if (top < 0) return
+        // The glyph's shape, its faint tones whole too, and that shape worn down by the rim.
+        val shape = FloatArray(w * h) { min(1f, (pixels[it] ushr 24) / 255f * 4f) }
+        val inner = erode(shape, w, h, max(1, (side * IOS_RIM).roundToInt()))
+        val colour = glyphColor and 0xFFFFFF
+        val height = max(1, foot - top).toFloat()
+        for (i in pixels.indices) {
+            if (shape[i] <= 0f) continue
+            val fade = 1f - (1f - IOS_FOOT) * ((i / w - top) / height).coerceIn(0f, 1f)
+            val fill = sqrt((pixels[i] ushr 24) / 255f) * fade
+            val rim = (shape[i] - inner[i]).coerceAtLeast(0f) * IOS_RIM_ALPHA
+            val alpha = fill + rim * (1f - fill)
+            pixels[i] = ((alpha * 255f).roundToInt().coerceIn(0, 255) shl 24) or colour
+        }
+        picture.setPixels(pixels, 0, w, 0, 0, w, h)
+    }
+
+    /** [shape] (0..1 a pixel, [w] x [h]) worn down by [r] pixels: the least of each square around a pixel. */
+    private fun erode(shape: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val rows = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            if (shape[y * w + x] <= 0f) continue
+            var least = 1f
+            for (dx in -r..r) least = min(least, if (x + dx in 0 until w) shape[y * w + x + dx] else 0f)
+            rows[y * w + x] = least
+        }
+        val out = FloatArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            if (rows[y * w + x] <= 0f) continue
+            var least = 1f
+            for (dy in -r..r) least = min(least, if (y + dy in 0 until h) rows[(y + dy) * w + x] else 0f)
+            out[y * w + x] = least
+        }
+        return out
+    }
+
+    /** Which of OnePlus's art suits vivo's [plate]: a wide or a tall one, a 2×2 one, or a 1×1 one. */
+    fun span(context: Context, plate: Rect): FluxArt.Span {
+        val square = abs(plate.width() - plate.height()) * 25 <= max(plate.width(), plate.height())
+        return when {
+            !square -> if (plate.width() > plate.height()) FluxArt.Span.WIDE else FluxArt.Span.TALL
+            plate.width() / context.resources.displayMetrics.density > BIG_PLATE_DP -> FluxArt.Span.BIG
+            else -> FluxArt.Span.ONE
+        }
+    }
+
+    /**
+     * The glyph of a Flux icon, in [glyphColor] over [box] (the shape's box, the 72 dp an icon
+     * shows of its 108 dp layers), for this look and for glass icons with Flux glyphs. OnePlus's
+     * own art from its firmware first ([FluxArt], [span]): its apps and the third-party ones it
+     * drew (Chrome, Play, Maps), many-coloured logos in a few tones of the glyph colour. Without
+     * it: a foreground of several colours or a gradient in tones of its ink, the monochrome layer,
+     * a one-colour foreground's silhouette, or else the picture recoloured (its adaptive layers,
+     * else [plate] of vivo's [original]). Without [pictures] neither that nor OnePlus's art that is
+     * a picture over the whole icon ([FluxArt.edgeToEdge]): false then, when nothing is left to
+     * draw. [glyphKey] names vivo's own apps ([SystemGlyphs]).
+     */
+    fun drawGlyph(
+        context: Context, canvas: Canvas, component: ComponentName, glyphKey: String?, span: FluxArt.Span,
+        box: RectF, glyphColor: Int, original: Bitmap, plate: Rect, pictures: Boolean
+    ): Boolean {
+        val art = FluxArt.of(context, glyphKey, component.packageName, span)?.takeIf { pictures || !FluxArt.edgeToEdge(it) }
+        val twin = if (art == null) SystemGlyphs.googleTwin(context, glyphKey) else null
+        val standIn = if (art == null && twin == null) SystemGlyphs.glyph(context, glyphKey) else null
+        val raw = if (art == null) twin ?: ThemedIcons.rawActivityIcon(context, component) else null
+        val monochrome: Drawable? = standIn ?: if (Build.VERSION.SDK_INT >= 33) (raw as? AdaptiveIconDrawable)?.monochrome else null
+        val foreground = if (standIn == null) (raw as? AdaptiveIconDrawable)?.foreground else null
+        val ink = foreground?.let(::inks)
+        val side = min(box.width(), box.height())
         fun flat(drawable: Drawable) {
             val glyph = drawable.mutate()
             glyph.colorFilter = PorterDuffColorFilter(glyphColor, PorterDuff.Mode.SRC_IN)
-            val span = side / LAYER_SHOWN
+            val layer = side / LAYER_SHOWN
             glyph.setBounds(
-                (box.centerX() - span / 2f).roundToInt(), (box.centerY() - span / 2f).roundToInt(),
-                (box.centerX() + span / 2f).roundToInt(), (box.centerY() + span / 2f).roundToInt()
+                (box.centerX() - layer / 2f).roundToInt(), (box.centerY() - layer / 2f).roundToInt(),
+                (box.centerX() + layer / 2f).roundToInt(), (box.centerY() + layer / 2f).roundToInt()
             )
             glyph.draw(canvas)
         }
@@ -292,13 +437,11 @@ internal object FluxIcons {
             monochrome != null -> flat(monochrome)
             // One colour on its own (a white logo on the app's colour): its silhouette, as a monochrome layer.
             foreground != null && ink != null && ink.cover < FULL_COVER -> flat(foreground)
+            !pictures -> return false
             else -> drawRecoloured(canvas, original, plate, raw as? AdaptiveIconDrawable, box, glyphColor)
         }
-        canvas.drawBitmap(mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
-        canvas.restoreToCount(layer)
-        mask.recycle()
-        result
-    }.onFailure { HookDiagnostics.event("FluxIcons", "CALLBACK_ERROR", "render ${component.flattenToShortString()}", it) }.getOrNull()
+        return true
+    }
 
     /**
      * OnePlus's firmware [art] in the glyph colour, its opacities kept as tones, as

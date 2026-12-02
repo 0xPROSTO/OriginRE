@@ -13,6 +13,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -184,6 +185,43 @@ object ThemedIcons {
         result
     }.getOrNull()
 
+    /**
+     * Glass with the glyph of a Flux icon ([FluxIcons.glassGlyph]) in [style]: OnePlus's art where
+     * it has some, else the app's own logo in tones, filled shapes rather than the monochrome
+     * layer's outlines, as iOS's clear icons wear their logos (Gmail's M filled and shaded, not
+     * drawn in lines); in the glass glyph's white, or as iOS draws it, full white fading to its
+     * foot. Its square is the themed glyph's, the plate's side times [scale], and every glyph has
+     * the same size in it. Null when vivo's [original] has no plate or the app no Flux glyph
+     * ([FluxIcons.glassGlyph]): the themed glyph takes those.
+     */
+    internal fun renderGlassFlux(context: Context, original: Bitmap, component: ComponentName, glyphKey: String?, scale: Float, style: FluxIcons.GlassStyle): Bitmap? = runCatching {
+        val width = original.width
+        val height = original.height
+        val plate = plateMask(original, width, height) ?: return null
+        val grow = scale.coerceIn(SCALES_TYPED.first / 100f, SCALES_TYPED.last / 100f)
+        val bounds = plate.bounds
+        // The themed glyph's square: a square icon's plate side, a wider one's shorter side.
+        val side = (if (width == height) maxOf(bounds.width(), bounds.height()) else minOf(bounds.width(), bounds.height())) * grow
+        val glyph = FluxIcons.glassGlyph(context, component, glyphKey, width, height, bounds.exactCenterX(), bounds.exactCenterY(), side, Color.WHITE, original, bounds, style)
+            ?: return null
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        drawGlassPlate(canvas, plate, ThemedIconColors.isDark(context))
+        try {
+            val layer = canvas.saveLayer(null, null)
+            // The same soft drop as under the themed glyph, then the glyph in the glass white.
+            val drop = (minOf(width, height) * 0.012f).roundToInt().coerceAtLeast(1)
+            canvas.drawBitmap(glyph, 0f, drop.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = solidFilter(GLASS_SHADOW) })
+            canvas.drawBitmap(glyph, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = if (style == FluxIcons.GlassStyle.IOS) 255 else Color.alpha(GLASS_GLYPH) })
+            canvas.drawBitmap(plate.mask, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+            canvas.restoreToCount(layer)
+        } finally {
+            glyph.recycle()
+        }
+        GlassIconMaterial.register(result, bounds.left, bounds.top, bounds.right, bounds.bottom)
+        result
+    }.onFailure { HookDiagnostics.event("ThemedIcons", "CALLBACK_ERROR", "glass Flux ${component.flattenToShortString()}", it) }.getOrNull()
+
     /** The app badge of a shortcut picture, themed like the app's own icon. */
     fun renderBadge(context: Context, badge: Drawable, component: ComponentName, size: Int): Bitmap? {
         return renderAospThemedLive(context, badge, SystemGlyphs.keyOf(component.packageName, component.className), size, true, 1f, null, component, size)
@@ -198,6 +236,8 @@ object ThemedIcons {
     const val SETTING_THEMED_GLASS_FOLDERS = "zeroxware_themed_icon_glass_folders"
     /** Glass glyphs in shades of white like iOS clear icons instead of one flat white. */
     const val SETTING_THEMED_GLASS_TONES = "zeroxware_themed_icon_glass_tones"
+    /** The glyphs of glass icons: 0 the themed one ([renderAospThemedLive]), 1 that of a Flux icon, 2 that one as iOS draws it ([renderGlassFlux]). */
+    const val SETTING_GLASS_GLYPH = "zeroxware_glass_glyph"
     private val GLASS_GLYPH = Color.argb(240, 255, 255, 255)
     private val GLASS_SHADOW = Color.argb(46, 0, 0, 0)
 

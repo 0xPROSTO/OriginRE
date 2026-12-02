@@ -9,6 +9,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import java.io.File
@@ -91,7 +93,13 @@ class IconConverter(private val context: Context) {
                 val icon = pm.getActivityIcon(app)
                 when (look) {
                     IconLook.THEMED -> onPlate(ThemedIconColors.plate(context)) { glyph(it, app, icon, ThemedIconColors.glyph(context), values) }
-                    IconLook.GLASS -> onGlass { if (IconLook.glassGlyph(values)) glyph(it, app, icon, Color.WHITE, values) else art(it, icon) }
+                    IconLook.GLASS -> onGlass {
+                        when {
+                            !IconLook.glassGlyph(values) -> art(it, icon)
+                            FluxIcons.GlassStyle.of(values.int(ThemedIcons.SETTING_GLASS_GLYPH, 0))?.let { style -> fluxGlyph(it, app, icon, values, style) } == true -> Unit
+                            else -> glyph(it, app, icon, Color.WHITE, values)
+                        }
+                    }
                     IconLook.FLUX -> FluxIcons.render(context, IconArt.rasterize(icon, SAMPLE_SIZE), app, SystemGlyphs.keyOf(app.packageName, app.className), FluxIcons.Look.of(values))
                     IconLook.AOSP -> aospIcon(app.packageName, pm.getApplicationIcon(app.packageName), icons.aospTint, icons.aospInverted, icons.aospScale, SAMPLE_SIZE)
                     else -> {
@@ -121,6 +129,18 @@ class IconConverter(private val context: Context) {
         val twin = SystemGlyphs.googleTwin(context, key)
         val scale = values.int(Keys.MONET_SCALE, 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
         ThemedIcons.drawFlat(canvas, twin ?: icon, SAMPLE_SIZE, color, scale, if (twin == null) SystemGlyphs.glyph(context, key) else null)
+    }
+
+    /** The glyph of the app's Flux icon in white and [style], as glass icons with Flux glyphs have it ([ThemedIcons.renderGlassFlux]); false when it has none. */
+    private fun fluxGlyph(canvas: Canvas, app: ComponentName, icon: Drawable, values: Values, style: FluxIcons.GlassStyle): Boolean {
+        val side = SAMPLE_SIZE * values.int(Keys.MONET_SCALE, 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
+        val picture = IconArt.rasterize(icon, SAMPLE_SIZE)
+        val half = SAMPLE_SIZE / 2f
+        val glyph = FluxIcons.glassGlyph(context, app, SystemGlyphs.keyOf(app.packageName, app.className), SAMPLE_SIZE, SAMPLE_SIZE, half, half, side,
+            Color.WHITE, picture, Rect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE), style) ?: return false
+        canvas.drawBitmap(glyph, 0f, 0f, null)
+        glyph.recycle()
+        return true
     }
 
     /** The app's own foreground without its background, as glass over untouched icons has it. */

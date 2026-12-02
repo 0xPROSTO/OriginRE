@@ -213,8 +213,11 @@ object OriginOs7IconHook {
                     else -> {
                         val scale = (options[Keys.MONET_SCALE]?.toIntOrNull() ?: 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
                         val glyphKey = SystemGlyphs.keyOf(target.packageName, target.className)
-                        ThemedIcons.renderAospThemedLive(view.context, source, glyphKey, original.width, true, scale, original, target, original.height)
-                            ?.let { ThemedIconColors.withVivoTint(view.context, it) }
+                        // Glass with the glyphs of Flux icons, flat or as iOS draws them; an icon without a plate keeps the themed glyph.
+                        val style = FluxIcons.GlassStyle.of(options[ThemedIcons.SETTING_GLASS_GLYPH]?.toIntOrNull() ?: 0)
+                        (if (glass && style != null) ThemedIcons.renderGlassFlux(view.context, original, target, glyphKey, scale, style) else null)
+                            ?: ThemedIcons.renderAospThemedLive(view.context, source, glyphKey, original.width, true, scale, original, target, original.height)
+                                ?.let { ThemedIconColors.withVivoTint(view.context, it) }
                     }
                 } ?: return
                 bitmap.density = original.density
@@ -312,7 +315,7 @@ object OriginOs7IconHook {
     internal object IconOptions {
         private val keys = listOf(LiveIconPack.SETTING_PACK, Keys.THEMED_ICONS, Keys.MONET_SCALE, Keys.GLASS_KEEP_ICONS, Keys.GLASS_DOCK_DIM, Keys.GLASS_WIDGETS,
             ThemedIconColors.SETTING_COLOR, ThemedIconColors.SETTING_INVERT, ThemedIcons.SETTING_THEMED_GLASS,
-            ThemedIcons.SETTING_THEMED_GLASS_TONES, LiveIconPack.SETTING_SCALE, LiveIconPack.SETTING_MONOCHROME,
+            ThemedIcons.SETTING_THEMED_GLASS_TONES, ThemedIcons.SETTING_GLASS_GLYPH, LiveIconPack.SETTING_SCALE, LiveIconPack.SETTING_MONOCHROME,
             LiveIconPack.SETTING_TINT, LiveIconPack.SETTING_INVERT, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND,
             FluxIcons.SETTING, FluxIcons.SETTING_COLOR, FluxIcons.SETTING_SHAPE, FluxIcons.SETTING_RADIUS, FluxIcons.SETTING_SIZE)
         @Volatile private var values: Map<String, String?>? = null

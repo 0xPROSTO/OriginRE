@@ -3,6 +3,7 @@ package zrx.zeroxware
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import java.util.zip.ZipFile
 
 /**
@@ -53,6 +54,19 @@ internal object FluxArt {
         "com.android.VideoPlayer" to ("com.coloros.video" to ""),
         "com.android.bbkmusic" to ("com.heytap.music" to ""),
     )
+
+    /** An art's pixels this opaque are part of it; fainter ones are its soft edge. */
+    private const val EDGE_ALPHA = 48
+
+    /**
+     * [art] runs into two opposite edges of the icon: a picture over all of it (the gallery's
+     * horizon with the sun rising over it), not a glyph with a margin round it.
+     */
+    fun edgeToEdge(art: Bitmap): Boolean {
+        fun column(x: Int) = (0 until art.height).any { Color.alpha(art.getPixel(x, it)) >= EDGE_ALPHA }
+        fun row(y: Int) = (0 until art.width).any { Color.alpha(art.getPixel(it, y)) >= EDGE_ALPHA }
+        return column(0) && column(art.width - 1) || row(0) && row(art.height - 1)
+    }
 
     /** Names under [DIR] in the module APK, read once. */
     @Volatile private var index: Set<String>? = null

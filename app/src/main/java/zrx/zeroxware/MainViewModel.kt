@@ -186,7 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // A look that is not in use yet is set up without a restart: putting it on is one.
         val idle = option in FeatureCatalog.lookOptions && !IconLook.chosen(ui.value.values)
         queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value) }) {
-            if (!idle) needRestart(setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo))
+            if (!idle) needRestart(setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo ?: (option as? ChoiceOption)?.restartToo))
         }
     }
 

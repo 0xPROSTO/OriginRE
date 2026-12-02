@@ -63,7 +63,7 @@ internal object GlassStyleHook {
     const val SETTING_SATURATION = "zeroxware_glass_saturation"
     /** 1 = the screen behind the shade keeps its size (vivo zooms it out to 92 % as the shade opens). */
     const val SETTING_SHADE_NO_ZOOM = "zeroxware_shade_no_zoom"
-    /** Like Apple's glass of the home screen and the cover sheet ([shell]): an [AppleTheme] by its ordinal. */
+    /** Like Apple's glass of the cover sheet, and of the home screen as long as [SETTING_ICON_SYNC] ([shell]): an [AppleTheme] by its ordinal. */
     const val SETTING_APPLE_THEME = "zeroxware_glass_apple_theme"
     /** For each [AppleTheme], the percent of the backdrop its glass lets through. */
     val SETTING_APPLE_CLARITY = listOf("zeroxware_glass_apple_clarity", "zeroxware_glass_apple_clarity_light",
@@ -71,7 +71,12 @@ internal object GlassStyleHook {
     /** RGB tint of that glass, 0 = none, and 0..100 how far it goes. */
     const val SETTING_APPLE_TINT = "zeroxware_glass_apple_tint"
     const val SETTING_APPLE_TINT_STRENGTH = "zeroxware_glass_apple_tint_strength"
-    /** RGB tint of the home screen's glass alone (icons, folders, the dock, widgets), over [SETTING_APPLE_TINT]. */
+    /** 1 (the default) = the home screen's glass (icons, folders, the dock, widgets) is the system's; 0 = its own, below. */
+    const val SETTING_ICON_SYNC = "zeroxware_glass_icon_sync"
+    /** The home screen's own glass: its theme, the share of the backdrop each theme lets through, its tint. */
+    const val SETTING_ICON_THEME = "zeroxware_glass_icon_theme"
+    val SETTING_ICON_CLARITY = listOf("zeroxware_glass_icon_clarity", "zeroxware_glass_icon_clarity_light",
+        "zeroxware_glass_icon_clarity_dark")
     const val SETTING_ICON_TINT = "zeroxware_glass_icon_tint"
     const val SETTING_ICON_TINT_STRENGTH = "zeroxware_glass_icon_tint_strength"
 
@@ -79,56 +84,56 @@ internal object GlassStyleHook {
         SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST,
         SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM, SETTING_FRINGE,
         SETTING_BACKDROP_TONE, SETTING_APPLE_THEME, SETTING_APPLE_TINT, SETTING_APPLE_TINT_STRENGTH,
-        SETTING_ICON_TINT, SETTING_ICON_TINT_STRENGTH) + SETTING_APPLE_CLARITY
+        SETTING_ICON_SYNC, SETTING_ICON_THEME, SETTING_ICON_TINT, SETTING_ICON_TINT_STRENGTH) + SETTING_APPLE_CLARITY + SETTING_ICON_CLARITY
 
     /**
      * The shell glass of each theme ([shell]): the grey of its one plain mask, the percent of the
      * backdrop it lets through by default, and the share of the backdrop's colour it keeps.
-     * iOS 26 at the edges of its icons (the user's samples): Clear Light 0.61 x + 85 with the
-     * colour at 0.86, Clear Dark 0.29 x + 30 with the colour at 0.68.
+     * iOS 26 at the edges of its icons (the user's samples): Clear Light 20 lighter than an even
+     * backdrop of 162 with the colour at 0.86-0.9 (a fit over its darker parts, 0.61 x + 85, takes in
+     * their lighter blur and comes out milky), Clear Dark 0.29 x + 30 with the colour at 0.68.
      */
     enum class AppleTheme(val grey: Int, val clarity: Int, val chroma: Float) {
         /** 0.76 x + 26: the dark 19 lighter, a middle grey as it is, the light 22 darker; the colour kept. */
         CLEAR(0x6C6C6C, 76, 1f),
-        /** Milky, iOS's Clear Light: 0.61 x + 85. */
-        LIGHT(0xDADADA, 61, 0.86f),
+        /** iOS's Clear Light, a little white over the backdrop rather than milk: 0.82 x + 44. */
+        LIGHT(0xF5F5F5, 82, 0.9f),
         /** Smoky, iOS's Clear Dark with a little of its blur taken out: 0.34 x + 28. */
         DARK(0x2A2A2A, 34, 0.7f),
     }
 
     /**
-     * Like Apple's shell glass ([shell]) as set: its [theme], the share of the backdrop it lets
-     * through ([clarity]), the tint of all of it and the tint of the home screen's alone.
+     * One shell glass as set ([shell]): its [theme], the share of the backdrop it lets through
+     * ([clarity]) and its tint.
      */
-    class Apple(
+    class Look(
         val theme: AppleTheme = AppleTheme.CLEAR,
         val clarity: Float = theme.clarity / 100f,
         val tint: Int = 0,
-        val tintStrength: Float = SHELL_TINT_STRENGTH,
-        val iconTint: Int = 0,
-        val iconTintStrength: Float = SHELL_TINT_STRENGTH
+        val tintStrength: Float = SHELL_TINT_STRENGTH
     ) {
-        /** The tint of the home screen's glass ([home]) or of the cover sheet's, with its strength. */
-        private fun tinting(home: Boolean) = if (home && iconTint != 0) iconTint to iconTintStrength else tint to tintStrength
-
         /** The mask (RGB): the theme's grey, its hue moved towards the tint at the grey's own lightness. */
-        fun color(home: Boolean): Int {
-            val (tint, strength) = tinting(home)
-            return if (tint == 0 || strength <= 0f) theme.grey else Style(true, tint, strength, 0f).color(theme.grey)
-        }
+        fun color(): Int = if (tint == 0 || tintStrength <= 0f) theme.grey else Style(true, tint, tintStrength, 0f).color(theme.grey)
 
         /** The mask's opacity: the share of the backdrop the glass hides; a tint takes a little more. */
-        fun opacity(home: Boolean): Float {
-            val (tint, strength) = tinting(home)
+        fun opacity(): Float {
             val base = (1f - clarity).coerceIn(0f, MAX_SHELL_OPACITY)
-            return if (tint == 0) base else (base + (1f - base) * SHELL_TINT_GAIN * strength).coerceAtMost(MAX_SHELL_OPACITY)
+            return if (tint == 0) base else (base + (1f - base) * SHELL_TINT_GAIN * tintStrength).coerceAtMost(MAX_SHELL_OPACITY)
         }
 
         /**
          * vivo's saturation (HSL, before the masks) that leaves the theme's share of the backdrop's
          * colour: s / 100 multiplies the colour by 1 / (1 - s), the mask by 1 - opacity.
          */
-        fun saturation(home: Boolean) = ((1f - (1f - opacity(home)) / theme.chroma) * 100f).coerceIn(0f, MAX_SHELL_SATURATION)
+        fun saturation() = ((1f - (1f - opacity()) / theme.chroma) * 100f).coerceIn(0f, MAX_SHELL_SATURATION)
+    }
+
+    /** Like Apple's shell glass: the [system]'s (the cover sheet's), and the [home] screen's, the same one unless set apart. */
+    class Apple(val system: Look = Look(), val home: Look = system) {
+        private fun look(home: Boolean) = if (home) this.home else system
+        fun color(home: Boolean) = look(home).color()
+        fun opacity(home: Boolean) = look(home).opacity()
+        fun saturation(home: Boolean) = look(home).saturation()
     }
 
     class Style(
@@ -238,14 +243,18 @@ internal object GlassStyleHook {
     }
 
     private fun apple(resolver: android.content.ContentResolver): Apple {
-        val theme = AppleTheme.entries.getOrElse(Settings.Global.getInt(resolver, SETTING_APPLE_THEME, 0)) { AppleTheme.CLEAR }
-        return Apple(
+        val system = look(resolver, SETTING_APPLE_THEME, SETTING_APPLE_CLARITY, SETTING_APPLE_TINT, SETTING_APPLE_TINT_STRENGTH)
+        if (Settings.Global.getInt(resolver, SETTING_ICON_SYNC, 1) != 0) return Apple(system)
+        return Apple(system, look(resolver, SETTING_ICON_THEME, SETTING_ICON_CLARITY, SETTING_ICON_TINT, SETTING_ICON_TINT_STRENGTH))
+    }
+
+    private fun look(resolver: android.content.ContentResolver, themeKey: String, clarityKeys: List<String>, tintKey: String, strengthKey: String): Look {
+        val theme = AppleTheme.entries.getOrElse(Settings.Global.getInt(resolver, themeKey, 0)) { AppleTheme.CLEAR }
+        return Look(
             theme,
-            Settings.Global.getInt(resolver, SETTING_APPLE_CLARITY[theme.ordinal], theme.clarity).coerceIn(0, 100) / 100f,
-            Settings.Global.getInt(resolver, SETTING_APPLE_TINT, 0),
-            Settings.Global.getInt(resolver, SETTING_APPLE_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f,
-            Settings.Global.getInt(resolver, SETTING_ICON_TINT, 0),
-            Settings.Global.getInt(resolver, SETTING_ICON_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f
+            Settings.Global.getInt(resolver, clarityKeys[theme.ordinal], theme.clarity).coerceIn(0, 100) / 100f,
+            Settings.Global.getInt(resolver, tintKey, 0),
+            Settings.Global.getInt(resolver, strengthKey, 40).coerceIn(0, 100) / 100f
         )
     }
 

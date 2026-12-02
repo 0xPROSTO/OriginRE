@@ -34,8 +34,10 @@ import kotlin.math.roundToInt
 internal object GlassShader {
     private const val TAG = "GlassShader"
 
-    /** 1 = the launcher's and SystemUI's glass is drawn by [BODY]; read when the process starts. */
+    /** 1 = the launcher's and SystemUI's glass is drawn by [BODY] (iOS), 0 = vivo's (OriginOS); read when the process starts. */
     const val SETTING = "zeroxware_glass_apple"
+    /** 1 = vivo's glass keeps its body but gets colour fringes all round its edge ([fringed]); read when the process starts. */
+    const val SETTING_ORIGIN_FRINGE = "zeroxware_glass_origin_fringe"
 
     val PACKAGES = setOf(HookRouter.LAUNCHER, HookRouter.SYSTEMUI)
 
@@ -47,7 +49,7 @@ internal object GlassShader {
     private const val OLD_SHA = "7bbfa401e93d7342d16e313f1bf749670c71b8b43697cac6b6be865fa5114ee8"
 
     private var installed = false
-    /** The glass of this process is drawn by [BODY]. */
+    /** The glass of this process is drawn by [BODY]; vivo's with fringes ([fringed]) leaves it false. */
     @Volatile var active = false
         private set
 
@@ -67,7 +69,9 @@ internal object GlassShader {
 
     private fun start(app: Application) {
         val guard = Guard(app)
-        if (Settings.Global.getInt(app.contentResolver, SETTING, 0) != 1) {
+        val apple = Settings.Global.getInt(app.contentResolver, SETTING, 0) == 1
+        val fringes = !apple && Settings.Global.getInt(app.contentResolver, SETTING_ORIGIN_FRINGE, 0) == 1
+        if (!apple && !fringes) {
             guard.forget()
             return
         }
@@ -82,7 +86,7 @@ internal object GlassShader {
         val found = SystemClock.elapsedRealtimeNanos()
         // The shortest text is only the function the others were made of: nothing compiles it again.
         val whole = texts.filter { String(it.bytes, Charsets.ISO_8859_1).contains("half4 main(") }
-        val fresh = whole.map { it to replaced(it) }
+        val fresh = whole.map { it to if (apple) replaced(it) else fringed(it) }
         if (fresh.isEmpty() || fresh.any { it.second == null }) {
             HookDiagnostics.event(TAG, "NOT_APPLIED", "vivo's shader is not the known one: ${texts.map { it.bytes.size }}")
             return
@@ -93,8 +97,8 @@ internal object GlassShader {
         val written = SystemClock.elapsedRealtimeNanos()
         // A failed write would show as a wrong read here and not as a broken shader later.
         val good = fresh.count { (text, bytes) -> Memory.read(text.address, bytes!!.size).contentEquals(bytes) }
-        active = good > 0
-        HookDiagnostics.applied(TAG, "$good of ${fresh.size} texts ${whole.map { it.bytes.size }}: " +
+        active = apple && good > 0
+        HookDiagnostics.applied(TAG, "${if (apple) "iOS" else "vivo with fringes"}: $good of ${fresh.size} texts ${whole.map { it.bytes.size }}: " +
             "find ${(found - begun) / 1000} us, compile ${(compiled - found) / 1000} us, write ${(written - compiled) / 1000} us")
     }
 
@@ -165,16 +169,54 @@ internal object GlassShader {
     /** A shader text in memory. */
     private class Text(val address: Long, val bytes: ByteArray)
 
-    /** [text] with [BODY] instead of vivo's, padded to the same length; null when vivo's is not the known one. */
-    private fun replaced(text: Text): ByteArray? {
-        // One char per byte: vivo's comments are not ASCII.
-        val source = String(text.bytes, Charsets.ISO_8859_1)
+    /** Where vivo's body starts in [source] ([text]'s, one char a byte), [OLD_LENGTH] long; null when it is not the known one. */
+    private fun known(source: String, text: Text): Int? {
         val function = source.indexOf(FUNCTION)
         val from = source.indexOf(START, function)
         val to = from + OLD_LENGTH
         if (function < 0 || from < 0 || to > source.length || !source.startsWith(END, to - END.length)) return null
         val sha = MessageDigest.getInstance("SHA-256").digest(text.bytes.copyOfRange(from, to)).joinToString("") { "%02x".format(it) }
-        if (sha != OLD_SHA) return null
+        return if (sha == OLD_SHA) from else null
+    }
+
+    /**
+     * [text] as vivo has it, but for its dispersion ([FRINGES]): seven samples from red to violet
+     * along the edge's normal, here for every glass of the process and all round its edge. vivo
+     * scales them by x * y from the centre (nothing along the middle of each side, the colours
+     * swapped from corner to corner) and draws them only where a view asks. Padded to the same
+     * length; null when vivo's text is not the known one.
+     */
+    private fun fringed(text: Text): ByteArray? {
+        val source = String(text.bytes, Charsets.ISO_8859_1)
+        val from = known(source, text) ?: return null
+        var body = source.substring(from, from + OLD_LENGTH)
+        FRINGES.forEach { (old, new) ->
+            val at = body.indexOf(old)
+            if (at < 0 || body.indexOf(old, at + 1) >= 0) return null
+            body = body.replace(old, new)
+        }
+        return (source.substring(0, from) + body + source.substring(from + OLD_LENGTH)).padEnd(source.length).toByteArray(Charsets.ISO_8859_1)
+    }
+
+    /**
+     * vivo's dispersion made fringes: red from [ORIGIN_FRINGE] of the lens's own shift deeper in,
+     * violet as far out, about what iOS shows ([BODY]'s at 100 %); one sample where nothing bends.
+     */
+    private const val ORIGIN_FRINGE = "0.2"
+    private val FRINGES = listOf(
+        "if (uDispersionIntensity <= 0.0) {" to "if (d == 0.0) {",
+        "float dispScale = (centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y);" to "float dispScale = $ORIGIN_FRINGE;",
+        "float2 dispersedCoord = d * nrm * dispScale * uDispersionIntensity;" to "float2 dispersedCoord = d * nrm * dispScale;",
+        "float sat = uDispersionSaturation;" to "float sat = 1.0;"
+    )
+
+    /** [text] with [BODY] instead of vivo's, padded to the same length; null when vivo's is not the known one. */
+    private fun replaced(text: Text): ByteArray? {
+        // One char per byte: vivo's comments are not ASCII.
+        val source = String(text.bytes, Charsets.ISO_8859_1)
+        val function = source.indexOf(FUNCTION)
+        val from = known(source, text) ?: return null
+        val to = from + OLD_LENGTH
         val fusion = source.contains(MOVED_FUSION[1])
         var rest = source.substring(to)
         (if (fusion) MOVED_FUSION else MOVED).forEach { line ->
