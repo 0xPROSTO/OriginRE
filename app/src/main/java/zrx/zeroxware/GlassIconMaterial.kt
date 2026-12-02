@@ -460,9 +460,15 @@ internal object GlassIconMaterial {
         val tint = markAlpha(pixels) ?: ThemedIcons.glassTintAlpha(dark)
         val edge = edgeAlpha(tint)
         val style = GlassStyleHook.style(context)
-        val frost = style.color(if (dark) FROST_DARK else FROST_LIGHT)
+        // Under Like Apple the live glass is the shell glass, in the dark theme too: its own mask.
+        val shell = GlassStyleHook.shellTone()
+        val frost = style.color(if (shell) SHELL_FROST else if (dark) FROST_DARK else FROST_LIGHT)
         // With the layer blurring behind it, the plate only has to tint like the glass at rest.
-        val base = if (blurRadiusSetter != null) (if (dark) FROST_ALPHA_BLURRED_DARK else FROST_ALPHA_BLURRED) else Color.alpha(frost) / 255f
+        val base = when {
+            shell -> GlassStyleHook.SHELL_OPACITY
+            blurRadiusSetter != null -> if (dark) FROST_ALPHA_BLURRED_DARK else FROST_ALPHA_BLURRED
+            else -> Color.alpha(frost) / 255f
+        }
         val frostAlpha = style.opacity(base, 0)
         val rimLight = if (style.highlights) rim(pixels, w, h, edge) else null
         var plate = false
@@ -622,6 +628,8 @@ internal object GlassIconMaterial {
     /** Not measured: light mode keeps a mid grey so the white glyph still reads. */
     private val FROST_LIGHT = Color.argb(150, 112, 112, 118)
     private const val FROST_ALPHA_BLURRED = 0.46f
+    /** The shell glass's mask (GlassStyleHook.SHELL_GREY at SHELL_OPACITY) as a frost. */
+    private val SHELL_FROST = Color.argb((255 * GlassStyleHook.SHELL_OPACITY).toInt(), 150, 150, 150)
     private const val FROST_ALPHA_BLURRED_DARK = 0.39f
     /** Edge light on the outermost plate pixel. */
     private const val RIM_ALPHA = 0.46f

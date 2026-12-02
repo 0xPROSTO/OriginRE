@@ -1815,6 +1815,8 @@ internal object CoverSheet {
                     override fun beforeSafe(param: MethodHookParam) {
                         val view = param.thisObject as? View ?: param.args[0] as? View ?: return
                         cards[view] = onSheet
+                        // On the sheet the card is the home screen's glass (under Like Apple).
+                        GlassStyleHook.shellPane(view, onSheet)
                         if (onSheet) param.result = lockLook?.invoke(null, view, AWAKE)
                     }
                 })
@@ -1834,6 +1836,7 @@ internal object CoverSheet {
                 runCatching {
                     // A card vivo set up for the shade since may have become a heads-up one.
                     if (backgroundType?.invoke(card) != 0) return@runCatching
+                    GlassStyleHook.shellPane(card, on)
                     if (on) lockLook?.invoke(null, card, AWAKE) else shadeLook?.invoke(null, card)
                     cards[card] = on
                     card.invalidate()
@@ -1937,7 +1940,7 @@ internal object CoverSheet {
                 val types = args.map { if (it is Float) f else i }.toTypedArray()
                 View::class.java.getMethod(name, *types).invoke(view, *args)
             }
-            GlassStyleHook.keepNightGlass(view)
+            GlassStyleHook.shellPane(view)
             View::class.java.getMethod("setMaterial", i, i).invoke(view, 0, 2)
             runCatching { call("setMaterialFPS", 120) }
                 .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "View.setMaterialFPS", it) }

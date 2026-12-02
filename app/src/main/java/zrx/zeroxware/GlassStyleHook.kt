@@ -233,8 +233,8 @@ internal object GlassStyleHook {
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
                             (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
-                            (args[1] as? Float)?.let { args[1] = (if (folderGlass(view)) GROUP_SATURATION else it) * style.saturation }
-                            if (GlassShader.active && !systemUi()) lighten(view, args)
+                            val shell = shell(view, args)
+                            (args[1] as? Float)?.let { args[1] = (if (shell) SHELL_SATURATION else it) * style.saturation }
                             if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
                         }
                         // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
@@ -322,6 +322,7 @@ internal object GlassStyleHook {
                 }
             })
         }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "drawableHotspotChanged", it) }
+        if (android.app.Application.getProcessName() == LAUNCHER) rescrim()
     }
 
     /**
@@ -549,11 +550,12 @@ internal object GlassStyleHook {
     /**
      * Under Like Apple the launcher's app icons wear the glass of its folder plates. vivo draws
      * those as children of a batch (MaterialEffectManager.S): the page's ShortcutAndWidgetContainer
-     * draws all their shapes with its own material (saturation 20, no edge light) through its batch
-     * shader (`uLiquidGlass_Params`), which [GlassShader] does not replace: vivo's lens, no fringes,
-     * no tone. Icons drawn with Like Apple's glass looked another material beside them (the user,
-     * builds 489 to 493); the batch itself cannot take an icon, whose glass is a region of the view
-     * (the plate without the label), so [GlassShader] draws that glass for them instead.
+     * draws all their shapes with its own material (no edge light) through its batch shader
+     * (`uLiquidGlass_Params`), which [GlassShader] does not replace: vivo's lens, no fringes, no
+     * tone but the masks' ([shell]). Icons drawn with Like Apple's glass looked another material
+     * beside them (the user, builds 489 to 493); the batch itself cannot take an icon, whose glass
+     * is a region of the view (the plate without the label), so [GlassShader] draws that glass for
+     * them instead.
      *
      * The same goes for the rest of the home screen's glass the batch leaves out: the dock's plate,
      * the small icons on a folder's plate, and widgets (any glass inside an AppWidgetHostView, or in
@@ -612,28 +614,185 @@ internal object GlassStyleHook {
     }
 
     /**
-     * Under Like Apple the launcher's icons, small folders and widgets wear the masks of its big
-     * folders, dock and search pill instead of vivo's black one at 35 %: over a light wallpaper
-     * that black made them dark grey tiles next to light folders. One glass everywhere, its tone
-     * from [GlassShader].
+     * Under Like Apple the glass of the home screen (folders and the batch that draws them, app
+     * icons, the small icons on a folder, the dock, the search pill, widgets) and of the cover
+     * sheet (its pane, the cards on it) is one material, iOS's shell glass. On iOS it takes its
+     * tone from what is behind it and ignores Light/Dark (measured iOS 27: over black 14 -> 67,
+     * over white 197 -> 165, the colour kept): it lifts the dark and lowers the light, so over a
+     * white page it is a light grey pane with a bright rim, never white on white. vivo's masks were
+     * close to clear (E6E6E6 at 0.1 and 262626 in colour dodge: 0.907 x + 24 on the bench, white
+     * 255 -> 253), its night masks on the icons and the pane dark (black at 0.35: 0.6 x + 15), so
+     * the home screen and the shade had three tones. vivo's material shader mixes a plain mask
+     * linearly (fusionCompute, fusion 0: mix(backdrop, mask, opacity)) for the batch and every
+     * glass alike, so one mask gives one tone everywhere: grey 150 at 0.4 is 0.6 x + 60 (black 60,
+     * white 213), checked on the bench to the level. Its saturation (HSL, before the masks) gives
+     * the colour back: 43 is x1.75, which with the mask's 0.6 keeps the backdrop's colour (x1.06
+     * on the bench).
+     *
+     * Home screen glass is told by vivo's own glass theme masks (light or night) or [folderGlass];
+     * the cover sheet's pane and cards by [shellPane]. False, and [args] left alone, for any other
+     * glass.
      */
-    private fun lighten(view: View, args: Array<Any?>) {
-        if (view in darkPanes || args[2] != 0 || args[4] != DARK_FUSION || (args[3] as? Float ?: return) < DARK_MASK) return
-        args[2] = LIGHT_PLATE
-        args[3] = 0.1f
+    private fun shell(view: View, args: Array<Any?>): Boolean {
+        if (!GlassShader.active) return false
+        val shell = if (systemUi()) view in panes
+        else android.app.Application.getProcessName() == LAUNCHER && (folderGlass(view) || themeMasks(args))
+        if (!shell) return false
+        if (!systemUi()) shellViews += view
+        args[2] = SHELL_GREY
+        args[3] = SHELL_OPACITY
         args[4] = 0
-        args[5] = LIGHT_SHADE
-        args[6] = 0.1f
-        args[7] = LIGHT_SHADE_FUSION
-        if (lightened.add(view.javaClass.simpleName)) HookDiagnostics.event(TAG, "APPLIED", "light masks on ${view.javaClass.simpleName}")
+        args[5] = 0
+        args[6] = 0f
+        args[7] = 0
+        if (args.size >= 13) {
+            args[8] = 0
+            args[9] = 0f
+            args[10] = 0
+            args[11] = 1f
+            args[12] = 0
+        } else {
+            args[8] = 1f
+            args[9] = 0
+        }
+        if (shelled.add(view.javaClass.simpleName)) HookDiagnostics.event(TAG, "APPLIED", "shell glass on ${view.javaClass.simpleName}")
+        if (inWidget(view)) view.post { clearScrim(view) }
+        return true
     }
 
-    private val lightened = Collections.synchronizedSet(HashSet<String>())
+    /**
+     * vivo's widgets lay a faint scrim of their own over the glass, under their content: the
+     * calendar as its background (1A000000, black at a tenth, at night), the battery
+     * (`DevicePowerWidgetLayout`) as a picture the size of the widget (202020 with the picture at a
+     * tenth at night, 40FFFFFF by day). Over the shell glass that left them a tenth darker (or
+     * lighter) than the folders and icons over the same wallpaper; on iOS a widget's own
+     * background gives way to the glass. Under the shell glass a faint grey scrim goes from the
+     * glass view and every view that fills it, once it is laid out; a coloured or solid background
+     * stays. A widget that lays its scrim again (a new theme, size or blur style) loses it again
+     * ([rescrim]).
+     */
+    private fun clearScrim(glass: View) {
+        if (glass.width == 0 || glass.height == 0) {
+            glass.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int, oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int) {
+                    if (v.width == 0 || v.height == 0) return
+                    v.removeOnLayoutChangeListener(this)
+                    clearScrim(v)
+                }
+            })
+            return
+        }
+        fun visit(view: View, depth: Int) {
+            if (!covers(view, glass)) return
+            unscrim(view, view.background)
+            (view as? android.widget.ImageView)?.let { unscrim(view, it.drawable) }
+            if (depth < SCRIM_DEPTH && view is android.view.ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i), depth + 1)
+        }
+        visit(glass, 0)
+    }
 
-    /** Notification panes keep vivo's night glass: on iOS notifications follow dark mode, the home screen does not. */
-    private val darkPanes = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+    /** [view] is [glass] or fills it: a scrim on it lies over the whole widget. */
+    private fun covers(view: View, glass: View) = view === glass ||
+        glass.width > 0 && glass.height > 0 && view.width >= glass.width * SCRIM_COVER && view.height >= glass.height * SCRIM_COVER
 
-    fun keepNightGlass(view: View) { darkPanes += view }
+    /** Clears [drawable], [view]'s background or picture, if it is a faint grey scrim (with the view's own alpha). */
+    private fun unscrim(view: View, drawable: android.graphics.drawable.Drawable?) {
+        val color = when (drawable) {
+            is android.graphics.drawable.ColorDrawable -> drawable.color
+            is android.graphics.drawable.GradientDrawable -> drawable.color?.defaultColor ?: return
+            else -> return
+        }
+        val own = if (drawable is android.graphics.drawable.GradientDrawable) drawable.alpha / 255f else 1f
+        val alpha = (Color.alpha(color) * own * view.alpha).roundToInt()
+        val spread = maxOf(Color.red(color), Color.green(color), Color.blue(color)) - minOf(Color.red(color), Color.green(color), Color.blue(color))
+        if (alpha == 0 || alpha > SCRIM_ALPHA || spread > SCRIM_SPREAD) return
+        when (val mutated = drawable.mutate()) {
+            is android.graphics.drawable.ColorDrawable -> mutated.color = Color.TRANSPARENT
+            is android.graphics.drawable.GradientDrawable -> mutated.setColor(Color.TRANSPARENT)
+        }
+        if (scrims.add(view.javaClass.simpleName)) HookDiagnostics.event(TAG, "APPLIED", "scrim ${Integer.toHexString(color)} at $alpha off ${view.javaClass.simpleName}")
+    }
+
+    /**
+     * The setters a widget lays its scrim with: one laid again over the shell glass goes again
+     * ([clearScrim]). It is checked a frame later, as vivo sets the picture's alpha right after it.
+     */
+    private fun rescrim() {
+        val image = android.widget.ImageView::class.java
+        val drawable = android.graphics.drawable.Drawable::class.java
+        val int = Int::class.javaPrimitiveType
+        listOf(
+            image.getMethod("setImageResource", int),
+            image.getMethod("setImageDrawable", drawable),
+            View::class.java.getMethod("setBackgroundDrawable", drawable),
+            View::class.java.getMethod("setBackgroundColor", int),
+        ).forEach { setter ->
+            runCatching {
+                HookBridge.hookMethod(setter, object : DiagnosticHook() {
+                    override fun afterSafe(param: MethodHookParam) {
+                        if (!GlassShader.active) return
+                        val view = param.thisObject as? View ?: return
+                        val picture = setter.declaringClass == image
+                        val laid = laid(view, picture)
+                        if (laid !is android.graphics.drawable.ColorDrawable && laid !is android.graphics.drawable.GradientDrawable) return
+                        val glass = widgetGlass(view) ?: return
+                        view.post { if (covers(view, glass)) unscrim(view, laid(view, picture)) }
+                    }
+                })
+            }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", setter.name, it) }
+        }
+    }
+
+    private fun laid(view: View, picture: Boolean) = if (picture) (view as? android.widget.ImageView)?.drawable else view.background
+
+    /** The widget's shell glass that [view] is, or lies in a few levels down. */
+    private fun widgetGlass(view: View): View? {
+        var at: View = view
+        repeat(SCRIM_DEPTH + 1) {
+            if (at in shellViews && inWidget(at)) return at
+            at = at.parent as? View ?: return null
+        }
+        return null
+    }
+
+    private val scrims = Collections.synchronizedSet(HashSet<String>())
+
+    /** vivo's glass theme on the home screen: E6E6E6 plain and 262626 in colour dodge, or at night black in darken and BFBFBF. */
+    private fun themeMasks(args: Array<Any?>): Boolean {
+        val first = (args[2] as? Int ?: return false) and 0xFFFFFF
+        val firstOpacity = args[3] as? Float ?: return false
+        val firstFusion = args[4] as? Int ?: return false
+        val second = (args[5] as? Int ?: return false) and 0xFFFFFF
+        val secondFusion = args[7] as? Int ?: return false
+        return first == THEME_PLATE && firstFusion == 0 && second == THEME_SHADE && secondFusion == THEME_SHADE_FUSION ||
+            first == 0 && firstFusion == NIGHT_FUSION && firstOpacity >= NIGHT_MASK && second == NIGHT_SHEEN
+    }
+
+    private val shelled = Collections.synchronizedSet(HashSet<String>())
+
+    /** The launcher's glass given the shell masks by its theme masks rather than by [folderGlass]. */
+    private val shellViews = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+
+    /** The cover sheet's pane and the cards on it. */
+    private val panes = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+
+    /**
+     * The cover sheet's pane, and a notification card while it is on the sheet ([on]), wear the
+     * shell glass under Like Apple, in the dark theme too: on iOS the cards are the same glass as
+     * the home screen. Set before the view's glass is set up.
+     */
+    fun shellPane(view: View, on: Boolean = true) {
+        if (on) panes += view else panes -= view
+    }
+
+    /** Home screen glass that [GlassShader] draws as vivo draws its folders: no tone or fringes of its own. */
+    fun vivoLook(view: View) = launcherGlass() && (folderGlass(view) || view in shellViews)
+
+    /** The cover sheet's pane (and cards): the tone is the shell masks', [GlassShader] adds none (it keeps the fringes). */
+    fun toneless(view: View) = GlassShader.active && view in panes
+
+    /** The launcher draws the shell glass: [GlassIconMaterial]'s frost follows its tone. */
+    fun shellTone() = launcherGlass()
 
     /**
      * The blur radius [wanted] for glass vivo gave [vivo], kept off the grid when the glass is
@@ -672,13 +831,25 @@ internal object GlassStyleHook {
     }
 
     private const val LIGHT_MASK = 0.6f
-    /** vivo's black mask on icons, small folders and widgets: fusion 2 at 0.35. */
-    private const val DARK_FUSION = 2
-    private const val DARK_MASK = 0.3f
-    /** The masks of vivo's big folders and dock: E6E6E6 plain at 0.1, 262626 in fusion 7 at 0.1. */
-    private const val LIGHT_PLATE = 0xE6E6E6
-    private const val LIGHT_SHADE = 0x262626
-    private const val LIGHT_SHADE_FUSION = 7
+    /** The shell glass ([shell]): one plain grey mask, 0.6 x + 60. */
+    internal const val SHELL_GREY = 0x969696
+    internal const val SHELL_OPACITY = 0.4f
+    private const val SHELL_SATURATION = 43f
+    /** vivo's glass theme by day (and on folders, the dock and search at night): E6E6E6 plain, 262626 in colour dodge (7). */
+    private const val THEME_PLATE = 0xE6E6E6
+    private const val THEME_SHADE = 0x262626
+    private const val THEME_SHADE_FUSION = 7
+    /** vivo's glass theme on icons, small folders and widgets at night: black in darken (2) at 0.35, BFBFBF plain. */
+    private const val NIGHT_FUSION = 2
+    private const val NIGHT_MASK = 0.3f
+    private const val NIGHT_SHEEN = 0xBFBFBF
+    /** A widget's own scrim over the shell glass ([clearScrim]): at most this alpha, a grey (channels this close). */
+    private const val SCRIM_ALPHA = 0x40
+    private const val SCRIM_SPREAD = 16
+    /** A view that covers this much of a widget's glass each way lies over the whole widget. */
+    private const val SCRIM_COVER = 0.9f
+    /** How deep under a widget's glass its scrim may lie (the battery's: glass, layout, picture). */
+    private const val SCRIM_DEPTH = 3
     private const val MIN_CLEAN_BLUR = 0.01f
     /** App icons (in place and dragged), the dock's plate and the small icons on a folder's plate. */
     private val FOLDER_GLASS = setOf(
@@ -689,8 +860,6 @@ internal object GlassStyleHook {
     )
     /** The host of vivo's card widgets; the others sit in an AppWidgetHostView. */
     private const val CARD_HOST = "com.bbk.launcher2.widget.quickcard.LauncherCardHostRootView"
-    /** The saturation of the batch group's material that draws vivo's folder plates. */
-    private const val GROUP_SATURATION = 20f
     private const val FLINGER_LENS = 0.48f
     private const val PRESS_IN_MS = 40L
     private const val PRESS_OUT_MS = 400L

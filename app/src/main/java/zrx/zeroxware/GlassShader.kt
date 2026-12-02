@@ -113,15 +113,16 @@ internal object GlassShader {
     fun tune(view: View, style: GlassStyleHook.Style) {
         if (!active) return
         val press = presses[view] ?: 0
-        val folder = GlassStyleHook.folderGlass(view)
-        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f && press == 0 && !style.saver && !folder
+        val folder = GlassStyleHook.vivoLook(view)
+        val toneless = GlassStyleHook.toneless(view)
+        val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f && press == 0 && !style.saver && !folder && !toneless
         if (plain && view !in tuned) return
         tuned += view
         // The finger's point only while held: at rest the fringes keep their full precision.
         val hot = if (press > 0 && !style.saver) spots[view] ?: 0 else 0
         runCatching {
             val fringe = if (style.saver || folder) 0f else style.fringe.coerceIn(0f, 7.9f)
-            val tone = if (folder) FOLDER_TONE else (style.backdropTone * 100).roundToInt().coerceIn(0, 250)
+            val tone = if (folder) FOLDER_TONE else if (toneless) 0 else (style.backdropTone * 100).roundToInt().coerceIn(0, 250)
             setFringe.invoke(view, hot * 2048f + 1f + fringe + 8f * tone)
             setLens.invoke(view, press * PRESS_UNIT + (style.liquid * 100).roundToInt().coerceIn(1, 511) * 2048f + (style.refraction * 100).roundToInt().coerceIn(0, 2047))
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "tune", it) }
