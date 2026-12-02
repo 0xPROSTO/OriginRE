@@ -114,9 +114,13 @@ internal object GlassShader {
         val plain = style.fringe == 1f && style.liquid == 1f && style.refraction == 1f && style.backdropTone == 1f && press == 0
         if (plain && view !in tuned) return
         tuned += view
+        // The finger's point only while held: at rest the fringes keep their full precision.
+        val hot = if (press > 0) spots[view] ?: 0 else 0
         runCatching {
-            setFringe.invoke(view, 1f + style.fringe + 8f * (style.backdropTone * 100).roundToInt())
-            setLens.invoke(view, press * PRESS_UNIT + (style.liquid * 100).roundToInt().coerceAtLeast(1) * 2048f + (style.refraction * 100).roundToInt())
+            val fringe = style.fringe.coerceIn(0f, 7.9f)
+            val tone = (style.backdropTone * 100).roundToInt().coerceIn(0, 250)
+            setFringe.invoke(view, hot * 2048f + 1f + fringe + 8f * tone)
+            setLens.invoke(view, press * PRESS_UNIT + (style.liquid * 100).roundToInt().coerceIn(1, 511) * 2048f + (style.refraction * 100).roundToInt().coerceIn(0, 2047))
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "tune", it) }
     }
 
@@ -130,6 +134,22 @@ internal object GlassShader {
         if (level == 0) presses.remove(view) else presses[view] = level
         tune(view, style)
         view.invalidate()
+    }
+
+    /** Where the finger is on each held glass: 1 + column + 16 * row of a 16 x 16 grid over it. */
+    private val spots = Collections.synchronizedMap(WeakHashMap<View, Int>())
+
+    /** The finger at [x], [y] (the view's own pixels) on [view]'s glass. */
+    fun spot(view: View, x: Float, y: Float, style: GlassStyleHook.Style) {
+        if (view.width <= 0 || view.height <= 0) return
+        val column = (x / view.width * 15f).roundToInt().coerceIn(0, 15)
+        val row = (y / view.height * 15f).roundToInt().coerceIn(0, 15)
+        val code = 1 + column + 16 * row
+        if (spots.put(view, code) == code) return
+        if ((presses[view] ?: 0) > 0) {
+            tune(view, style)
+            view.invalidate()
+        }
     }
 
     private const val PRESS_STEPS = 15
@@ -375,16 +395,19 @@ internal object GlassShader {
      * the outward normal; inside is negative), `size`, `srcCol`, `sdf_alpha`, `lightNormal`, the uniforms.
      * ASCII only: the length in memory is counted in bytes.
      *
-     * The two dispersion uniforms carry the sliders ([tune]): `uDispersionIntensity` is 1 + the
-     * fringes' strength + 8 * the tone's percent, `uDispersionSaturation` is 2^20 * press (0..15,
-     * [press]) + 2048 * width + strength of the lens, percents.
+     * The two dispersion uniforms carry the sliders ([tune]): `uDispersionIntensity` is 2048 *
+     * the finger's point ([spot], only while held) + 1 + the fringes' strength + 8 * the tone's
+     * percent, `uDispersionSaturation` is 2^20 * press (0..15, [press]) + 2048 * width + strength
+     * of the lens, percents.
      * Vivo's own values (0 and 1) stand for all sliders at 100 %.
      */
     private val BODY = """
-            float zFringe = 1.0, zTone = 1.0;
+            float zFringe = 1.0, zTone = 1.0, zHot = 0.0;
             if (uDispersionIntensity >= 1.0) {
-                zTone = floor((uDispersionIntensity - 1.0) / 8.0);
-                zFringe = uDispersionIntensity - 1.0 - zTone * 8.0;
+                zHot = floor(uDispersionIntensity / 2048.0);
+                float zCode = uDispersionIntensity - zHot * 2048.0;
+                zTone = floor((zCode - 1.0) / 8.0);
+                zFringe = zCode - 1.0 - zTone * 8.0;
                 zTone = zTone / 100.0;
             }
             float zWide = 1.0, zLens = 1.0, zPress = 0.0;
@@ -414,7 +437,24 @@ internal object GlassShader {
             float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin)) * (1.0 + 0.5 * zPress);
             float x = -sdf.x;
             float wide = W * anisotropyScale;
+            // A held finger: the glass swells towards it like a drop and lights up a little from
+            // inside, strongest under the finger and gone a glass-width away.
+            float2 zShift = float2(0.0);
+            float zGlow = 0.0;
+            if (zPress > 0.0 && zHot > 0.0) {
+                float2 cell = float2(mod(zHot - 1.0, 16.0), floor((zHot - 1.0) / 16.0)) / 15.0;
+                float2 to = (cell * 2.0 - 1.0) * halfSize - local;
+                float r = length(to) / max(zMin, 1.0);
+                float drop = zPress * exp(-r * r * 1.5);
+                zShift = to * 0.12 * drop;
+                zGlow = 0.07 * drop;
+                if (drop > 0.004) { srcCol = uBackdropImage.eval(coord + zShift); }
+            }
             if (x > max(max(wide, uLight2StrokeWidth), uLight1StrokeWidth * 8.0)) {
+                if (zGlow > 0.0) {
+                    float3 e = zTone > 0.0 ? zrxTone(srcCol.rgb, zMean, zTone) : srcCol.rgb;
+                    return half4(mix(e, float3(1.0), zGlow), srcCol.a);
+                }
                 return zTone > 0.0 ? half4(zrxTone(srcCol.rgb, zMean, zTone), srcCol.a) : srcCol;
             }
             float2 n = zrxNormal(local, halfSize, safeNormalize(sdf.yz));
@@ -429,7 +469,7 @@ internal object GlassShader {
                 // Corners and capsules bend in full, a card's straight sides less.
                 float bend = mix(mix(0.8, 1.0, capsule), 1.0, smoothstep(0.0, 0.7, 2.0 * abs(n.x * n.y)));
                 float d = max(s - t, 0.0) * W * k * bend;
-                float2 p = coord - d * n;
+                float2 p = coord + zShift - d * n;
                 // Red comes from deeper than blue, the same all the way round, and only in the bent part.
                 float a = 0.13 * zFringe * W * min(k, 1.5) * mix(0.6, 1.0, bend) * (1.0 - smoothstep(0.10, 0.7, t));
                 if (a > 0.1) {
@@ -447,6 +487,7 @@ internal object GlassShader {
                 }
             }
             if (zTone > 0.0) { col.rgb = zrxTone(col.rgb, zMean, zTone); }
+            col.rgb = mix(col.rgb, float3(1.0), zGlow);
             if (uLight1Intensity > 0.0 && uLight1StrokeWidth > 0.0) {
                 // A line on the very edge, about two pixels wide and gone by the fourth.
                 float d = max(x - 1.0, 0.0) / (0.26 * uLight1StrokeWidth);

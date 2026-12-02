@@ -297,6 +297,23 @@ internal object GlassStyleHook {
                 }
             })
         }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "setPressed", it) }
+        // Android hands a pressed view the finger's point for its ripple: the glass swells there.
+        runCatching {
+            val f = Float::class.javaPrimitiveType
+            HookBridge.hookMethod(View::class.java.getMethod("drawableHotspotChanged", f, f), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (!GlassShader.active) return
+                    val view = param.thisObject as? View ?: return
+                    val x = param.args[0] as? Float ?: return
+                    val y = param.args[1] as? Float ?: return
+                    glassUnder(view).forEach { glass ->
+                        val dx = if (glass === view) 0f else glass.left.toFloat()
+                        val dy = if (glass === view) 0f else glass.top.toFloat()
+                        GlassShader.spot(glass, x - dx, y - dy, style(glass.context))
+                    }
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "drawableHotspotChanged", it) }
     }
 
     /**
@@ -304,13 +321,14 @@ internal object GlassStyleHook {
      * children): the lens folds within about two frames and lets go over 400 ms, as on iOS
      * (third-party measurements: full fold two frames after the touch, back in 330-460 ms).
      */
-    private fun pressed(view: View, down: Boolean) {
-        val glass = if (contentTypes[view] in 1..3) listOf(view)
+    private fun pressed(view: View, down: Boolean) = glassUnder(view).forEach { press(it, down) }
+
+    /** The glass drawn by [GlassShader] that a touch on [view] is on: the view itself, or a glass background among its children. */
+    private fun glassUnder(view: View): List<View> =
+        if (contentTypes[view] in 1..3) listOf(view)
         else (view as? android.view.ViewGroup)?.takeIf { it.childCount <= PRESS_CHILDREN }?.let { group ->
             (0 until group.childCount).map { group.getChildAt(it) }.filter { contentTypes[it] in 1..3 }
-        } ?: return
-        glass.forEach { press(it, down) }
-    }
+        } ?: emptyList()
 
     private val holds = Collections.synchronizedMap(WeakHashMap<View, android.animation.ValueAnimator>())
 
