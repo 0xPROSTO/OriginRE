@@ -63,11 +63,73 @@ internal object GlassStyleHook {
     const val SETTING_SATURATION = "zeroxware_glass_saturation"
     /** 1 = the screen behind the shade keeps its size (vivo zooms it out to 92 % as the shade opens). */
     const val SETTING_SHADE_NO_ZOOM = "zeroxware_shade_no_zoom"
+    /** Like Apple's glass of the home screen and the cover sheet ([shell]): an [AppleTheme] by its ordinal. */
+    const val SETTING_APPLE_THEME = "zeroxware_glass_apple_theme"
+    /** For each [AppleTheme], the percent of the backdrop its glass lets through. */
+    val SETTING_APPLE_CLARITY = listOf("zeroxware_glass_apple_clarity", "zeroxware_glass_apple_clarity_light",
+        "zeroxware_glass_apple_clarity_dark")
+    /** RGB tint of that glass, 0 = none, and 0..100 how far it goes. */
+    const val SETTING_APPLE_TINT = "zeroxware_glass_apple_tint"
+    const val SETTING_APPLE_TINT_STRENGTH = "zeroxware_glass_apple_tint_strength"
+    /** RGB tint of the home screen's glass alone (icons, folders, the dock, widgets), over [SETTING_APPLE_TINT]. */
+    const val SETTING_ICON_TINT = "zeroxware_glass_icon_tint"
+    const val SETTING_ICON_TINT_STRENGTH = "zeroxware_glass_icon_tint_strength"
 
     val KEYS = listOf(SETTING_HIGHLIGHTS, SETTING_TINT, SETTING_TINT_STRENGTH, SETTING_TONE,
         SETTING_BLUR, SETTING_SHADE_BLUR, SETTING_REFRACTION, SETTING_LIQUID, SETTING_FROST,
         SETTING_STROKE_ALPHA, SETTING_STROKE_WIDTH, SETTING_SATURATION, SETTING_SHADE_NO_ZOOM, SETTING_FRINGE,
-        SETTING_BACKDROP_TONE)
+        SETTING_BACKDROP_TONE, SETTING_APPLE_THEME, SETTING_APPLE_TINT, SETTING_APPLE_TINT_STRENGTH,
+        SETTING_ICON_TINT, SETTING_ICON_TINT_STRENGTH) + SETTING_APPLE_CLARITY
+
+    /**
+     * The shell glass of each theme ([shell]): the grey of its one plain mask, the percent of the
+     * backdrop it lets through by default, and the share of the backdrop's colour it keeps.
+     * iOS 26 at the edges of its icons (the user's samples): Clear Light 0.61 x + 85 with the
+     * colour at 0.86, Clear Dark 0.29 x + 30 with the colour at 0.68.
+     */
+    enum class AppleTheme(val grey: Int, val clarity: Int, val chroma: Float) {
+        /** 0.76 x + 26: the dark 19 lighter, a middle grey as it is, the light 22 darker; the colour kept. */
+        CLEAR(0x6C6C6C, 76, 1f),
+        /** Milky, iOS's Clear Light: 0.61 x + 85. */
+        LIGHT(0xDADADA, 61, 0.86f),
+        /** Smoky, iOS's Clear Dark with a little of its blur taken out: 0.34 x + 28. */
+        DARK(0x2A2A2A, 34, 0.7f),
+    }
+
+    /**
+     * Like Apple's shell glass ([shell]) as set: its [theme], the share of the backdrop it lets
+     * through ([clarity]), the tint of all of it and the tint of the home screen's alone.
+     */
+    class Apple(
+        val theme: AppleTheme = AppleTheme.CLEAR,
+        val clarity: Float = theme.clarity / 100f,
+        val tint: Int = 0,
+        val tintStrength: Float = SHELL_TINT_STRENGTH,
+        val iconTint: Int = 0,
+        val iconTintStrength: Float = SHELL_TINT_STRENGTH
+    ) {
+        /** The tint of the home screen's glass ([home]) or of the cover sheet's, with its strength. */
+        private fun tinting(home: Boolean) = if (home && iconTint != 0) iconTint to iconTintStrength else tint to tintStrength
+
+        /** The mask (RGB): the theme's grey, its hue moved towards the tint at the grey's own lightness. */
+        fun color(home: Boolean): Int {
+            val (tint, strength) = tinting(home)
+            return if (tint == 0 || strength <= 0f) theme.grey else Style(true, tint, strength, 0f).color(theme.grey)
+        }
+
+        /** The mask's opacity: the share of the backdrop the glass hides; a tint takes a little more. */
+        fun opacity(home: Boolean): Float {
+            val (tint, strength) = tinting(home)
+            val base = (1f - clarity).coerceIn(0f, MAX_SHELL_OPACITY)
+            return if (tint == 0) base else (base + (1f - base) * SHELL_TINT_GAIN * strength).coerceAtMost(MAX_SHELL_OPACITY)
+        }
+
+        /**
+         * vivo's saturation (HSL, before the masks) that leaves the theme's share of the backdrop's
+         * colour: s / 100 multiplies the colour by 1 / (1 - s), the mask by 1 - opacity.
+         */
+        fun saturation(home: Boolean) = ((1f - (1f - opacity(home)) / theme.chroma) * 100f).coerceIn(0f, MAX_SHELL_SATURATION)
+    }
 
     class Style(
         val highlights: Boolean, val tint: Int, val strength: Float, val tone: Float,
@@ -77,7 +139,8 @@ internal object GlassStyleHook {
         val fringe: Float = 1f,
         val backdropTone: Float = 1f,
         /** Battery saver is on: [GlassShader] draws the cheap glass. */
-        val saver: Boolean = false
+        val saver: Boolean = false,
+        val apple: Apple = Apple()
     ) {
         /** vivo's edge light [alpha] at the chosen brightness. */
         fun strokeAlpha(alpha: Float) = (alpha * strokeAlpha).coerceIn(0f, 1f)
@@ -166,11 +229,24 @@ internal object GlassStyleHook {
             Settings.Global.getInt(resolver, SETTING_SHADE_NO_ZOOM, 0) != 1,
             percent(resolver, SETTING_FRINGE, 0),
             percent(resolver, SETTING_BACKDROP_TONE, 0),
-            context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+            context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true,
+            apple(resolver)
         ).also {
             cached = it
             cachedAt = now
         }
+    }
+
+    private fun apple(resolver: android.content.ContentResolver): Apple {
+        val theme = AppleTheme.entries.getOrElse(Settings.Global.getInt(resolver, SETTING_APPLE_THEME, 0)) { AppleTheme.CLEAR }
+        return Apple(
+            theme,
+            Settings.Global.getInt(resolver, SETTING_APPLE_CLARITY[theme.ordinal], theme.clarity).coerceIn(0, 100) / 100f,
+            Settings.Global.getInt(resolver, SETTING_APPLE_TINT, 0),
+            Settings.Global.getInt(resolver, SETTING_APPLE_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f,
+            Settings.Global.getInt(resolver, SETTING_ICON_TINT, 0),
+            Settings.Global.getInt(resolver, SETTING_ICON_TINT_STRENGTH, 40).coerceIn(0, 100) / 100f
+        )
     }
 
     /** A slider's percent, as far past the slider as it can be typed ([IntRange.typed]). */
@@ -233,9 +309,10 @@ internal object GlassStyleHook {
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
                             (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
-                            val shell = shell(view, args)
-                            (args[1] as? Float)?.let { args[1] = (if (shell) SHELL_SATURATION else it) * style.saturation }
-                            if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
+                            val shell = shell(view, args, style)
+                            (args[1] as? Float)?.let { args[1] = (if (shell) style.apple.saturation(!systemUi()) else it) * style.saturation }
+                            // The shell glass takes its colour from Like Apple's own settings alone.
+                            if (style.remasks && !shell) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
                         }
                         // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
                         "setMaterialMaskFusion" -> if (args.size >= 9 && args[1] is Int) {
@@ -616,33 +693,32 @@ internal object GlassStyleHook {
     /**
      * Under Like Apple the glass of the home screen (folders and the batch that draws them, app
      * icons, the small icons on a folder, the dock, the search pill, widgets) and of the cover
-     * sheet (its pane, the cards on it) is one material, iOS's shell glass. On iOS it takes its
-     * tone from what is behind it and ignores Light/Dark: it lifts the dark and lowers the light,
-     * the colour kept, so over a white page it is a light grey pane with a bright rim, never white
-     * on white (the user's iPhone: 0.67 x + 45; Apple's clear icons over a brown wallpaper: +28
-     * over 65 and 92, +3 over 175). vivo's masks were close to clear (E6E6E6 at 0.1 and 262626 in
-     * colour dodge: 0.907 x + 24 on the bench, white 255 -> 253), its night masks on the icons and
-     * the pane dark (black at 0.35: 0.6 x + 15), so the home screen and the shade had three tones.
-     * vivo's material shader mixes a plain mask linearly (fusionCompute, fusion 0: mix(backdrop,
-     * mask, opacity)) for the batch and every glass alike, so one mask gives one tone everywhere
-     * (grey 150 at 0.4 gave 0.6 x + 60 on the bench to the level). That one lifted the dark trees
-     * of the user's wallpaper by 48 and read as white (build 497): grey 136 at 0.28 is
-     * 0.72 x + 38 (black 38, white 222), the user's iPhone with less lift over the dark. Its
-     * saturation (HSL, before the masks) gives the colour back: 28 is x1.39, which with the mask's
-     * 0.72 keeps the backdrop's colour.
+     * sheet (its pane, the cards on it) is one material, iOS's shell glass, in either system
+     * theme. vivo's masks were close to clear (E6E6E6 at 0.1 and 262626 in colour dodge:
+     * 0.907 x + 24 on the bench, white 255 -> 253), its night masks on the icons and the pane dark
+     * (black at 0.35: 0.6 x + 15), so the home screen and the shade had three tones. vivo's
+     * material shader mixes a plain mask linearly (fusionCompute, fusion 0: mix(backdrop, mask,
+     * opacity)) for the batch and every glass alike, so one mask gives one tone everywhere (grey
+     * 150 at 0.4 gave 0.6 x + 60 on the bench to the level). Its grey and opacity are the user's
+     * theme and transparency ([Apple]): the clear theme lifts the dark a little and lowers the
+     * light (grey 150 at 0.4 and grey 136 at 0.28 still read as white over the dark trees of the
+     * user's wallpaper, builds 497 and 498), the light and dark ones are iOS 26's Clear Light and
+     * Clear Dark. The saturation (HSL, before the masks) gives the colour back. The home screen's
+     * glass takes the icon tint over the tint of all of it.
      *
      * Home screen glass is told by vivo's own glass theme masks (light or night) or [folderGlass];
      * the cover sheet's pane and cards by [shellPane]. False, and [args] left alone, for any other
      * glass.
      */
-    private fun shell(view: View, args: Array<Any?>): Boolean {
+    private fun shell(view: View, args: Array<Any?>, style: Style): Boolean {
         if (!GlassShader.active) return false
         val shell = if (systemUi()) view in panes
         else android.app.Application.getProcessName() == LAUNCHER && (folderGlass(view) || themeMasks(args))
         if (!shell) return false
-        if (!systemUi()) shellViews += view
-        args[2] = SHELL_GREY
-        args[3] = SHELL_OPACITY
+        val home = !systemUi()
+        if (home) shellViews += view
+        args[2] = style.apple.color(home)
+        args[3] = style.apple.opacity(home)
         args[4] = 0
         args[5] = 0
         args[6] = 0f
@@ -833,10 +909,12 @@ internal object GlassStyleHook {
     }
 
     private const val LIGHT_MASK = 0.6f
-    /** The shell glass ([shell]): one plain grey mask, 0.72 x + 38. */
-    internal const val SHELL_GREY = 0x888888
-    internal const val SHELL_OPACITY = 0.28f
-    private const val SHELL_SATURATION = 28f
+    /** The shell glass ([Apple]): its mask at most this dense, vivo's saturation at most this (x5). */
+    private const val MAX_SHELL_OPACITY = 0.95f
+    private const val MAX_SHELL_SATURATION = 80f
+    /** A tint's default strength, and how much of the backdrop it hides at full strength. */
+    private const val SHELL_TINT_STRENGTH = 0.4f
+    private const val SHELL_TINT_GAIN = 0.3f
     /** vivo's glass theme by day (and on folders, the dock and search at night): E6E6E6 plain, 262626 in colour dodge (7). */
     private const val THEME_PLATE = 0xE6E6E6
     private const val THEME_SHADE = 0x262626
