@@ -1,5 +1,6 @@
 package zrx.zeroxware
 
+import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Color
@@ -13,6 +14,7 @@ import android.view.View
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -276,6 +278,7 @@ internal object GlassStyleHook {
                         }
                         // Plates made to measure (0) and plain blurs (-1) have no lens yet.
                         if (method.name != "setMaterial" || (param.args[0] as? Int ?: 0) > 0) tune(view)
+                        widgetLater(view)
                     }
                     // Presets (the control center's tiles, the lock screen buttons) resolve their
                     // masks inside the framework: the tint goes on top as an extra light mask.
@@ -493,18 +496,10 @@ internal object GlassStyleHook {
     /** Replays every live view's glass setters on its own thread; the hook applies the new style. */
     private fun restyle() {
         cached = null
-        val replay = synchronized(calls) { calls.map { (view, log) -> view to log.entries.map { it.key to it.value } } }
+        val replay = synchronized(calls) { calls.keys.toList() }
         val tinted = synchronized(presets) { presets.keys.toList() }
         tinted.forEach { view -> view.post { overlay(view, style(view.context)); view.invalidate() } }
-        replay.forEach { (view, log) ->
-            view.post {
-                log.forEach { (method, args) ->
-                    runCatching { method.invoke(view, *copied(args)) }
-                        .onFailure { HookDiagnostics.event(TAG, "RESTYLE_FAILED", method.toString(), it) }
-                }
-                view.invalidate()
-            }
-        }
+        replay.forEach { view -> view.post { replay(view) } }
         if (GlassShader.active) synchronized(contentTypes) { contentTypes.keys.toList() }.forEach { view ->
             view.post { tune(view); view.invalidate() }
         }
@@ -559,8 +554,63 @@ internal object GlassStyleHook {
      * no tone. Icons drawn with Like Apple's glass looked another material beside them (the user,
      * builds 489 to 493); the batch itself cannot take an icon, whose glass is a region of the view
      * (the plate without the label), so [GlassShader] draws that glass for them instead.
+     *
+     * The same goes for the rest of the home screen's glass the batch leaves out: the dock's plate,
+     * the small icons on a folder's plate, and widgets (any glass inside an AppWidgetHostView, or in
+     * the host of vivo's card widgets such as the clock); the launcher's own menus, drawer and
+     * recents keep Like Apple's glass.
      */
-    fun folderGlass(view: View) = GlassShader.active && view.javaClass.name == MORPH_ICON && !systemUi()
+    fun folderGlass(view: View): Boolean {
+        if (!GlassShader.active || android.app.Application.getProcessName() != LAUNCHER) return false
+        return view.javaClass.name in FOLDER_GLASS || inWidget(view)
+    }
+
+    private fun inWidget(view: View): Boolean {
+        var parent = view.parent
+        while (parent != null) {
+            if (parent is AppWidgetHostView || cardHost(parent.javaClass)) return true
+            parent = parent.parent
+        }
+        return false
+    }
+
+    private val cardHosts = ConcurrentHashMap<Class<*>, Boolean>()
+
+    private fun cardHost(type: Class<*>): Boolean = cardHosts.getOrPut(type) {
+        generateSequence<Class<*>>(type) { it.superclass }.any { it.name == CARD_HOST }
+    }
+
+    /** Glass views that wait to be attached, for [widgetLater]. */
+    private val detached = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+
+    /**
+     * A widget's glass is set while RemoteViews (or vivo's widget views) build it, before it is put
+     * in its widget, so [folderGlass] cannot tell it yet. Once attached, its calls are made again
+     * and pass through [folderGlass] with the widget around them.
+     */
+    private fun widgetLater(view: View) {
+        if (view.isAttachedToWindow || view.javaClass.name in FOLDER_GLASS || !GlassShader.active) return
+        if (android.app.Application.getProcessName() != LAUNCHER || detached.put(view, true) != null) return
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                detached.remove(v)
+                if (inWidget(v)) v.post { replay(v) }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
+    }
+
+    private fun replay(view: View) {
+        val log = synchronized(calls) { calls[view]?.entries?.map { it.key to it.value } } ?: return
+        log.forEach { (method, args) ->
+            runCatching { method.invoke(view, *copied(args)) }
+                .onFailure { HookDiagnostics.event(TAG, "RESTYLE_FAILED", method.toString(), it) }
+        }
+        tune(view)
+        view.invalidate()
+    }
 
     /**
      * Under Like Apple the launcher's icons, small folders and widgets wear the masks of its big
@@ -631,7 +681,14 @@ internal object GlassStyleHook {
     private const val LIGHT_SHADE = 0x262626
     private const val LIGHT_SHADE_FUSION = 7
     private const val MIN_CLEAN_BLUR = 0.01f
-    private const val MORPH_ICON = "com.bbk.launcher2.icon.morph.MorphItemIcon"
+    /** App icons, the dock's plate and the small icons on a folder's plate. */
+    private val FOLDER_GLASS = setOf(
+        "com.bbk.launcher2.icon.morph.MorphItemIcon",
+        "com.bbk.launcher2.ui.hotseat.NinePatchInsideBlurView",
+        "com.bbk.launcher2.folder.OriginFolderClickIcon",
+    )
+    /** The host of vivo's card widgets; the others sit in an AppWidgetHostView. */
+    private const val CARD_HOST = "com.bbk.launcher2.widget.quickcard.LauncherCardHostRootView"
     /** The saturation of the batch group's material that draws vivo's folder plates. */
     private const val GROUP_SATURATION = 20f
     private const val FLINGER_LENS = 0.48f

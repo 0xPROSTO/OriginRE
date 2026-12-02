@@ -654,7 +654,7 @@ internal object GlassIconMaterial {
         val space = view.width - text.compoundPaddingLeft - text.compoundPaddingRight
         val left = text.compoundPaddingLeft + (space - dw) / 2f
         val top = text.paddingTop.toFloat()
-        val region = RectF(left + plate.left * dw, top + plate.top * dh, left + plate.right * dw, top + plate.bottom * dh)
+        val region = whole(RectF(left + plate.left * dw, top + plate.top * dh, left + plate.right * dw, top + plate.bottom * dh))
         val last = regions[view]
         if (last != null && abs(last.left - region.left) < 0.5f && abs(last.top - region.top) < 0.5f &&
             abs(last.width() - region.width()) < 0.5f && abs(last.height() - region.height()) < 0.5f) return
@@ -668,6 +668,15 @@ internal object GlassIconMaterial {
             materialAlpha?.let { runCatching { it.invoke(view, 1f) } }
         }
     }
+
+    /**
+     * [region] on whole pixels, where vivo's folder plates have their edges: a plate edge between
+     * two pixels left its outer row half clear, and the edge light beside a folder looked weaker.
+     */
+    private fun whole(region: RectF) = RectF(
+        region.left.roundToInt().toFloat(), region.top.roundToInt().toFloat(),
+        region.right.roundToInt().toFloat(), region.bottom.roundToInt().toFloat(),
+    )
 
     private fun apply(api: Api, view: View, radius: Float, region: RectF): Boolean = runCatching {
         api.apply.invoke(api.instance, view, radius, region)

@@ -451,7 +451,7 @@ internal object GlassShader {
             float k = clamp(uRefractionIntensity / 50.0, 0.0, 1.0) * 1.25 * zLens * mix(0.85, 1.1, smoothstep(50.0, 260.0, zMin)) * (1.0 + 0.5 * zPress);
             float x = -sdf.x;
             float wide = W * anisotropyScale;
-            if (zVivo) { wide = min(uRefractionRange, zMin) - 1.0; }
+            if (zVivo) { wide = max(min(uRefractionRange, zMin), 0.001); }
             // A held finger: the glass swells towards it like a drop and lights up a little from
             // inside, strongest under the finger and gone a glass-width away.
             float2 zShift = float2(0.0);
@@ -475,7 +475,7 @@ internal object GlassShader {
             float2 n = zrxNormal(local, halfSize, safeNormalize(sdf.yz));
             float4 col = srcCol;
             if (zVivo) {
-                if (x < wide) { col = uBackdropImage.eval(coord + zShift - circleMap(1.0 - (x + 1.0) / (wide + 1.0)) * uRefractionIntensity / anisotropyScale * n); }
+                if (x < wide) { col = uBackdropImage.eval(coord + zShift - circleMap(min(1.0 - x / wide, 1.0)) *uRefractionIntensity / anisotropyScale * safeNormalize(sdf.yz) * smoothstep(0.0, 1.0, length(sdf.yz))); }
             } else if (x < wide && k > 0.0) {
                 // The outer quarter shows one ring from 0.64 W inside, past 0.9 W nothing is bent. A
                 // second, thin lens at the very edge shows what is deeper again, as a mirror does.
@@ -506,8 +506,9 @@ internal object GlassShader {
             if (zTone > 0.0) { col.rgb = zrxTone(col.rgb, zMean, zTone); }
             col.rgb = mix(col.rgb, float3(1.0), zGlow);
             if (zVivo) {
-                // Vivo's edge light, as its batch draws it on the folder plates.
-                float e = abs(x + 1.0);
+                // Vivo's edge light, as its batch draws it on the folder plates. Like the lens it
+                // counts from the edge as vivo moved it before this body (sdf.x - 1), no second shift.
+                float e = abs(x);
                 float g = max(halfSize.x, halfSize.y) * 2.8284;
                 float2 ln = safeNormalize(lightNormal);
                 if (e <= uLight1StrokeWidth) {
