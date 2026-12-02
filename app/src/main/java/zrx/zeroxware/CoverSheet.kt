@@ -1937,6 +1937,7 @@ internal object CoverSheet {
                 val types = args.map { if (it is Float) f else i }.toTypedArray()
                 View::class.java.getMethod(name, *types).invoke(view, *args)
             }
+            GlassStyleHook.keepNightGlass(view)
             View::class.java.getMethod("setMaterial", i, i).invoke(view, 0, 2)
             runCatching { call("setMaterialFPS", 120) }
                 .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "View.setMaterialFPS", it) }

@@ -348,11 +348,13 @@ internal object GlassShader {
      * The helpers put before vivo's function in the plain and the glowing glass: the corner the
      * point belongs to (radius, exponent), the real normal, and the tone.
      *
-     * The tone is iOS's shell glass (home screen, dock, control centre): on the user's own
-     * picture icons, widgets and the dock all keep about 0.6 of the backdrop's lightness around a
-     * grey of their own and most of its colour, one rule for every size. Vivo's masks darken a
-     * widget more than an icon, so the same rule on top brings them together. The grey is low
-     * (0.27): iOS's own, near the middle, turned the icons white over a dark wallpaper (build 482).
+     * The tone is iOS's shell glass (home screen, dock, control centre), measured on the user's
+     * own pictures right inside the edge against the backdrop right outside it: icons and widgets
+     * keep about 0.65 of the backdrop's lightness around a grey of about 150 of 255 (a dark
+     * backdrop 80 becomes 103, a light 198 becomes 160), one rule for every size. Under Like Apple
+     * the launcher's glass all wears the light masks of its big folders ([GlassStyleHook]), so this
+     * rule is what shows. Build 483 pulled towards 0.27 under vivo's black mask on icons: the
+     * glass went darker than what is behind it, which iOS's never does over a mid backdrop.
      * Half of the pull follows the pixel, half the element's mean [m] (two points across it), so
      * detail stays and the whole element moves together.
      */
@@ -369,7 +371,7 @@ internal object GlassShader {
         }
         float3 zrxTone(float3 c, float m, float amount) {
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-            float lift = (0.27 - mix(y, m, 0.5)) * 0.4 * amount;
+            float lift = (0.58 - mix(y, m, 0.5)) * 0.35 * amount;
             return clamp(y + lift + (c - y) * (1.0 + 0.15 * amount), 0.0, 1.0);
         }
         """.trimIndent()
@@ -383,7 +385,7 @@ internal object GlassShader {
         float2 zrxNormal(float2 c, float2 halfSize, float2 n) { return n; }
         float3 zrxTone(float3 c, float m, float amount) {
             float y = dot(c, float3(0.2126, 0.7152, 0.0722));
-            float lift = (0.27 - mix(y, m, 0.5)) * 0.4 * amount;
+            float lift = (0.58 - mix(y, m, 0.5)) * 0.35 * amount;
             return clamp(y + lift + (c - y) * (1.0 + 0.15 * amount), 0.0, 1.0);
         }
         """.trimIndent()

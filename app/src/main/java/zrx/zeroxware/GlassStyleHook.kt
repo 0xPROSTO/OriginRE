@@ -232,6 +232,7 @@ internal object GlassStyleHook {
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
                             (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
                             (args[1] as? Float)?.let { args[1] = it * style.saturation }
+                            if (GlassShader.active && !systemUi()) lighten(view, args)
                             if (style.remasks) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
                         }
                         // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
@@ -551,6 +552,30 @@ internal object GlassStyleHook {
     private fun systemUi() = android.app.Application.getProcessName() == SYSTEM_UI
 
     /**
+     * Under Like Apple the launcher's icons, small folders and widgets wear the masks of its big
+     * folders, dock and search pill instead of vivo's black one at 35 %: over a light wallpaper
+     * that black made them dark grey tiles next to light folders. One glass everywhere, its tone
+     * from [GlassShader].
+     */
+    private fun lighten(view: View, args: Array<Any?>) {
+        if (view in darkPanes || args[2] != 0 || args[4] != DARK_FUSION || (args[3] as? Float ?: return) < DARK_MASK) return
+        args[2] = LIGHT_PLATE
+        args[3] = 0.1f
+        args[4] = 0
+        args[5] = LIGHT_SHADE
+        args[6] = 0.1f
+        args[7] = LIGHT_SHADE_FUSION
+        if (lightened.add(view.javaClass.simpleName)) HookDiagnostics.event(TAG, "APPLIED", "light masks on ${view.javaClass.simpleName}")
+    }
+
+    private val lightened = Collections.synchronizedSet(HashSet<String>())
+
+    /** Notification panes keep vivo's night glass: on iOS notifications follow dark mode, the home screen does not. */
+    private val darkPanes = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+
+    fun keepNightGlass(view: View) { darkPanes += view }
+
+    /**
      * The blur radius [wanted] for glass vivo gave [vivo], kept off the grid when the glass is
      * [GlassShader]'s. Vivo blurs a texture shrunk about eight times; under 0.01 its blur no longer
      * hides the shrinking, and thin lines behind the glass break into dots (checked on the X300).
@@ -587,6 +612,13 @@ internal object GlassStyleHook {
     }
 
     private const val LIGHT_MASK = 0.6f
+    /** vivo's black mask on icons, small folders and widgets: fusion 2 at 0.35. */
+    private const val DARK_FUSION = 2
+    private const val DARK_MASK = 0.3f
+    /** The masks of vivo's big folders and dock: E6E6E6 plain at 0.1, 262626 in fusion 7 at 0.1. */
+    private const val LIGHT_PLATE = 0xE6E6E6
+    private const val LIGHT_SHADE = 0x262626
+    private const val LIGHT_SHADE_FUSION = 7
     private const val MIN_CLEAN_BLUR = 0.01f
     private const val FLINGER_LENS = 0.48f
     private const val PRESS_IN_MS = 40L
