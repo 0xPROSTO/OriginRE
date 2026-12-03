@@ -350,6 +350,10 @@ object OriginOs7IconHook {
         @Volatile private var resumed = false
         /** The wallpaper's colours changed under Flux icons: rebuild them once the home screen is left. */
         @Volatile private var fluxStale = false
+        /** The launcher's activity, to tell whether it is in sight. */
+        private var launcher: java.lang.ref.WeakReference<android.app.Activity>? = null
+        /** The icons are marked dirty; the launcher restarts once out of sight ([restartAway]). */
+        @Volatile private var restartDue = false
 
         fun install(loader: ClassLoader) {
             val main = HookDiagnostics.findClass("com.bbk.launcher2.LauncherMain", false, loader)
@@ -361,6 +365,7 @@ object OriginOs7IconHook {
             HookBridge.hookAllMethods(main, "onResume", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     resumed = true
+                    (param.thisObject as? android.app.Activity)?.let { launcher = java.lang.ref.WeakReference(it) }
                     if (done || receiver) return
                     val activity = param.thisObject as? android.app.Activity ?: return
                     receiver = true
@@ -374,6 +379,10 @@ object OriginOs7IconHook {
             HookBridge.hookAllMethods(main, "onStop", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     resumed = false
+                    if (restartDue) {
+                        restartAway()
+                        return
+                    }
                     val context = (param.thisObject as? android.app.Activity)?.applicationContext ?: return
                     if (fluxStale) {
                         fluxStale = false
@@ -390,7 +399,22 @@ object OriginOs7IconHook {
             context.createDeviceProtectedStorageContext().getSharedPreferences("com.bbk.launcher2.prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("icon_in_db_dirty", true).commit()
             HookDiagnostics.applied("OriginOs7IconHook", why)
-            Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 400)
+            restartDue = true
+            restartAway()
+        }
+
+        /**
+         * Kills the launcher, which comes back with its icons rebuilt, if it is still out of sight
+         * shortly after. In sight it may be opening an app or taking one home, and killed then, it
+         * leaves that app's input sink shown over the whole screen, which then takes no touches:
+         * the next onStop tries again. Its window is shown from onStart to onStop.
+         */
+        private fun restartAway() {
+            Handler(Looper.getMainLooper()).postDelayed({
+                val shown = launcher?.get()?.window?.decorView?.isShown == true
+                if (restartDue && !resumed && !shown) android.os.Process.killProcess(android.os.Process.myPid())
+                else HookDiagnostics.event("OriginOs7IconHook", "WAIT", "launcher restart waits until it is out of sight")
+            }, 400)
         }
 
         private fun maybe(context: Context) {

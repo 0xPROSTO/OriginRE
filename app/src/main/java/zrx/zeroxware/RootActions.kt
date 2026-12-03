@@ -17,7 +17,7 @@ class RootActions(private val context: Context) {
     fun apply(result: StagedIcons, pixelSearchTint: Int?): RootResult = runCatching {
         val dir = File(context.getExternalFilesDir(null), "root").apply { mkdirs() }
         val script = File(dir, "icons.sh").apply {
-            writeText(ICON_SCRIPT)
+            writeText("$SETTLE\n$ICON_SCRIPT")
             setReadable(true, false)
         }
         su("sh '${script.absolutePath}' '${result.stage.absolutePath}' '${pixelSearchTint ?: "none"}'").let {
@@ -30,7 +30,7 @@ class RootActions(private val context: Context) {
     fun applyIconPack(packageName: String, autoRecolor: Boolean, replaceBackground: Boolean): RootResult {
         if (!IconPackFilter.isPackageName(packageName)) return RootResult(false, "Invalid icon pack package")
         if (runCatching { context.packageManager.getApplicationInfo(packageName, 0) }.isFailure) return RootResult(false, "Icon pack is not installed")
-        return su(listOf(
+        return suRestarting(listOf(
             "settings put global ${LiveIconPack.SETTING_PACK} '$packageName'",
             packOptions(autoRecolor, replaceBackground),
             "settings put global ${FluxIcons.SETTING} 0",
@@ -44,7 +44,7 @@ class RootActions(private val context: Context) {
     }
 
     fun setLiveIconPackOptions(autoRecolor: Boolean, replaceBackground: Boolean): RootResult =
-        su(packOptions(autoRecolor, replaceBackground) + "; " + RELAUNCH_FRESH)
+        suRestarting(packOptions(autoRecolor, replaceBackground) + "\n" + RELAUNCH_FRESH)
 
     private fun packOptions(autoRecolor: Boolean, replaceBackground: Boolean) =
         "settings put global ${LiveIconPack.SETTING_AUTO_RECOLOR} ${if (autoRecolor) 1 else 0}; " +
@@ -54,7 +54,7 @@ class RootActions(private val context: Context) {
      * Puts one of the live looks ([IconLook]) on the home screen in place of any other. Flux leaves
      * themed and glass icons set under it: notification icons on glass follow those.
      */
-    fun useLook(look: String): RootResult = su(listOf(
+    fun useLook(look: String): RootResult = suRestarting(listOf(
         listOf(LiveIconPack.SETTING_PACK, LiveIconPack.SETTING_AUTO_RECOLOR, LiveIconPack.SETTING_REPLACE_BACKGROUND, "zeroxware_pixel_search_aosp_tint", "zeroxware_force_monet_icons")
             .joinToString("; ") { "settings delete global $it" },
         "settings put global ${FluxIcons.SETTING} ${if (look == IconLook.FLUX) 1 else 0}",
@@ -94,7 +94,10 @@ class RootActions(private val context: Context) {
         return su(if (value.isEmpty()) "settings delete global $key" else "settings put global $key '$value'")
     }
 
-    fun restart(target: Restart): RootResult = su(target.command)
+    fun restart(target: Restart): RootResult = suRestarting(when (target) {
+        Restart.LAUNCHER -> RELAUNCH_FRESH
+        Restart.SYSTEMUI -> RESTART_SYSTEMUI
+    })
 
     /** The hooked processes' diagnostics, see [HookStatus.COMMAND]; other packages' data needs init's namespace. */
     fun hookLogs(): RootResult = su(HookStatus.COMMAND, initNamespace = true)
@@ -133,6 +136,9 @@ class RootActions(private val context: Context) {
     fun resetAboutBanner(): RootResult =
         su("rm -f '${AboutBannerHook.FILE}' && settings put global ${Keys.ABOUT_BANNER} 0 && am force-stop ${HookRouter.SETTINGS}", initNamespace = true)
 
+    /** [su] for a [command] that restarts the launcher or SystemUI, with [SETTLE] defined for it. */
+    private fun suRestarting(command: String): RootResult = su("$SETTLE\n$command")
+
     /**
      * Runs [command] through su. With [initNamespace] it runs in init's mount namespace: su started
      * from this app stays in the app's own, where data isolation hides other packages' folders
@@ -152,23 +158,56 @@ class RootActions(private val context: Context) {
         /** What the icon script prints when no vivo theme is applied. */
         const val NO_THEME = "no applied theme"
         const val HOME = "am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"
-        /** Restarts the launcher with its icon cache marked stale. */
-        const val RELAUNCH_FRESH = "am force-stop com.bbk.launcher2; ${Keys.MARK_LAUNCHER_ICONS_DIRTY} $HOME"
+
+        /**
+         * Shell function `settle`: goes home and waits, at most about 8 s, until the launcher is on
+         * screen and no other app is. The launcher and SystemUI are killed only after it: an app
+         * going home is animated by the launcher in a transition SystemUI plays, and killed then,
+         * either leaves the app's input sink shown over the whole screen, which then takes no
+         * touches (03.12.2026: this app's restart killed SystemUI while the app went home). A
+         * hidden app's sink is NOT_VISIBLE; lines of the last ANR's dump are stale and left out.
+         */
+        val SETTLE = """
+            settle() {
+              $HOME || true
+              sleep 0.3
+              n=0
+              while [ ${'$'}n -lt 25 ]; do
+                sinks=${'$'}(dumpsys input | sed '/time of last ANR/,${'$'}d' | grep ActivityRecordInputSink || true)
+                if echo "${'$'}sinks" | grep ${HookRouter.LAUNCHER} | grep -qv NOT_VISIBLE && ! echo "${'$'}sinks" | grep -v ${HookRouter.LAUNCHER} | grep -qv NOT_VISIBLE; then
+                  break
+                fi
+                sleep 0.2
+                n=${'$'}((n + 1))
+              done
+              sleep 0.5
+            }
+        """.trimIndent()
+
+        /** Restarts the launcher with its icon cache marked stale and waits for it to show; needs [SETTLE]. */
+        const val RELAUNCH_FRESH = "settle\nam force-stop ${HookRouter.LAUNCHER}; ${Keys.MARK_LAUNCHER_ICONS_DIRTY}\nsettle"
+
+        /** Restarts SystemUI and vivo's plugin for it; needs [SETTLE]. */
+        const val RESTART_SYSTEMUI = "settle\nam force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true"
 
         /** Tells this app's pictures in vivo's theme folder from a theme's own, which stand aside meanwhile. */
         const val PICTURES_MARK = ".zeroxware"
         const val PICTURES_OLD = ".icons_zeroxware_old"
 
-        /** Takes the AOSP pictures out of the theme folder, the way [ICON_SCRIPT] puts them in; does nothing without them. */
+        /**
+         * Takes the AOSP pictures out of the theme folder, the way [ICON_SCRIPT] puts them in; does
+         * nothing without them. Needs [SETTLE].
+         */
         val DROP_PICTURES = """
             theme=/data/bbkcore/theme
             if [ -f "${'$'}theme/icons/$PICTURES_MARK" ]; then
               rm -rf "${'$'}theme/icons"
+              settle
               for style in 1 2 1; do
                 settings put global theme_icons_style_explore "${'$'}style"
                 am force-stop com.bbk.launcher2
-                $HOME
-                sleep 2
+                settle
+                sleep 1.5
               done
               if [ -d "${'$'}theme/$PICTURES_OLD" ]; then mv "${'$'}theme/$PICTURES_OLD" "${'$'}theme/icons"; fi
             fi
@@ -177,7 +216,8 @@ class RootActions(private val context: Context) {
         /**
          * $1 staged PNG folder, $2 search bar tint or "none". New icons are copied next to the
          * theme first, the old folder goes, the launcher is cycled through vivo's icon styles so
-         * it forgets the theme's cached icons, then the new folder is put in place.
+         * it forgets the theme's cached icons, then the new folder is put in place. Runs after
+         * [SETTLE].
          */
         val ICON_SCRIPT = """
             set -eu
@@ -188,8 +228,8 @@ class RootActions(private val context: Context) {
             pending="${'$'}theme/.icons_zeroxware_new"
             relaunch() {
               am force-stop com.bbk.launcher2
-              $HOME
-              sleep 2
+              settle
+              sleep 1.5
             }
             if [ ! -d "${'$'}staged" ]; then
               echo "staged icons missing"
@@ -229,6 +269,7 @@ class RootActions(private val context: Context) {
             for key in zeroxware_live_icon_pack zeroxware_live_pack_recolor zeroxware_live_pack_background zeroxware_force_monet_icons; do
               settings delete global "${'$'}key"
             done
+            settle
             for style in 1 2 1; do
               settings put global theme_icons_style_explore "${'$'}style"
               relaunch

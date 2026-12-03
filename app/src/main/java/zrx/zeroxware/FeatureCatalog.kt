@@ -26,13 +26,11 @@ fun Values.text(key: String, default: String) = this[key]?.takeIf { it.isNotEmpt
 
 /**
  * A process the hooks of a setting live in. Hooks that re-read their setting live need none;
- * the rest show a restart bar, so several changes cost one restart.
+ * the rest show a restart bar, so several changes cost one restart ([RootActions.restart]).
  */
-enum class Restart(val title: Txt, val command: String) {
-    LAUNCHER(Txt("Рабочий стол", "Home screen"),
-        "am force-stop com.bbk.launcher2; ${Keys.MARK_LAUNCHER_ICONS_DIRTY} am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null"),
-    SYSTEMUI(Txt("SystemUI", "SystemUI"),
-        "am force-stop com.vivo.systemuiplugin; killall com.android.systemui 2>/dev/null || true")
+enum class Restart(val title: Txt) {
+    LAUNCHER(Txt("Рабочий стол", "Home screen")),
+    SYSTEMUI(Txt("SystemUI", "SystemUI"))
 }
 
 sealed class Option(

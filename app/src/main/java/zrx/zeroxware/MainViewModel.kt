@@ -217,7 +217,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restart(target: Restart) = restart(listOf(target))
 
-    /** Everything that waits, SystemUI last: it takes the app's window with it for a moment. */
+    /** Everything that waits, SystemUI last: its restart brings the lock screen up. */
     fun restartPending() = restart(ui.value.pendingRestart.sortedBy { it.ordinal })
 
     private fun restart(targets: List<Restart>) {
