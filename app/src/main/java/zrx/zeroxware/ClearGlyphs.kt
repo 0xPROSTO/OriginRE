@@ -39,9 +39,12 @@ import kotlin.math.sqrt
  * logo is what stands apart from the icon's ground by colour (CIELAB distance): the background
  * layer of an adaptive icon, or the plate a vivo icon is drawn on. Its colours become opacities of
  * white by their lightness, the logo's strongest ink full and its faintest [FAINTEST], so a
- * many-coloured logo keeps a white for each part (Gmail's M, Chrome's ring) and a one-colour one
- * is plain white. A picture (a game's art, a photo, a shaded object) has no logo apart from its
- * ground: null for those, and the themed glyph takes them.
+ * many-coloured logo keeps a white for each part (Gmail's M, Chrome's segments) and a one-colour
+ * one is plain white; a logo of lightnesses close together stays close to white ([FULL_SPREAD]).
+ * Of a logo darker than its ground the colours are strongest where darkest, its greys by their
+ * own lightness ([darkStrengths]: a camera's black barrel faint, its rim bright). A picture (a
+ * game's art, a photo, a shaded object) has no logo apart from its ground: null for those, and
+ * the themed glyph takes them.
  */
 internal object ClearGlyphs {
     /** The side the 72 dp an icon shows are analysed at, at least; the thresholds below are for it. */
@@ -49,11 +52,34 @@ internal object ClearGlyphs {
     /** Colour distance (ΔE) from the ground under which a pixel is ground, and over which it is logo. */
     private const val CONTRAST_LOW = 6f
     private const val CONTRAST_HIGH = 20f
+    /**
+     * A logo of little contrast (vivo's white gear on a light grey plate) is all logo from
+     * [CONTRAST_SHARE] of the distance 90 % of it keeps from the ground, not under
+     * [CONTRAST_FLOOR]; pixels closer than [CONTRAST_SEEN] are ground for that. Distances are
+     * counted in [DISTANCE_BINS] steps of half a unit.
+     */
+    private const val CONTRAST_SHARE = 0.75f
+    private const val CONTRAST_FLOOR = 10f
+    private const val CONTRAST_SEEN = 3f
+    private const val DISTANCE_BINS = 512
     /** The opacity of a logo's faintest tone; its strongest is full. */
     private const val FAINTEST = 0.42f
     /** A logo's spread of lightness (5th to 95th percentile) under which it is one tone: plain white. */
     private const val FLAT_SPREAD = 0.08f
-    /** A logo darker than its ground by this much, on average, has its darkest parts strongest. */
+    /** The spread from which a logo's tones go all the way to [FAINTEST]; a narrower one stays nearer white. */
+    private const val FULL_SPREAD = 0.3f
+    /** Colourfulness (CIELAB chroma) under which a pixel is grey, and over which it is colour. */
+    private const val GREY_CHROMA = 8f
+    private const val COLOUR_CHROMA = 24f
+    /** Pixels at least this much logo hold its colours; edges are blends. Unless they are under [MIN_HALF] of it. */
+    private const val HALF_LOGO = 0.5f
+    private const val MIN_HALF = 0.3f
+    /** A logo's greys are told from its inside, this share of the side in from its edge (fur, blends); unless under [MIN_CORE] of them. */
+    private const val CORE = 0.03f
+    private const val MIN_CORE = 0.25f
+    /** A logo's edge, this share of the side, is blended with its ground: a grey there is as strong as the inside next to it. */
+    private const val BLEND = 0.007f
+    /** A logo darker than its ground by this much, on average, has its tones by [darkStrengths], its darkest colours strongest. */
     private const val DARKER = 0.08f
     /** A logo covering more of the icon than this is a picture with a ground of its own. */
     private const val MAX_COVER = 0.6f
@@ -91,7 +117,7 @@ internal object ClearGlyphs {
     private const val STORE = "zeroxware-clear-glyphs"
     private const val STORE_FILES = 600
     /** Part of every kept glyph's key: changed when the glyphs are made differently, it drops the kept ones. */
-    private const val MADE_BY = 4
+    private const val MADE_BY = 5
 
     /**
      * The clear glyph of [component] on a white [width] x [height] picture, the 72 dp its icon
@@ -238,6 +264,8 @@ internal object ClearGlyphs {
         val glyph = lab(front)
         val ground = lab(back)
         val n = size * size
+        val distance = distances(glyph, ground)
+        val contrast = contrastOf(front, distance)
         val visible = FloatArray(n)
         val under = FloatArray(n)
         var sum = 0f
@@ -245,7 +273,7 @@ internal object ClearGlyphs {
             under[i] = ground.l[i] / 100f
             val a = (front[i] ushr 24) / 255f
             if (a <= 0f) continue
-            visible[i] = a * standsApart(glyph, i, ground.l[i], ground.a[i], ground.b[i])
+            visible[i] = a * standsApart(distance[i], contrast)
             sum += visible[i]
         }
         notes.append("layers ")
@@ -472,6 +500,8 @@ internal object ClearGlyphs {
     private fun split(pixels: IntArray, glyph: Lab, ground: Lab, area: Int): Split {
         val n = pixels.size
         val each = ground.l.size == n
+        val distance = distances(glyph, ground)
+        val contrast = contrastOf(pixels, distance)
         val visible = FloatArray(n)
         val under = FloatArray(n)
         var sum = 0f
@@ -481,7 +511,7 @@ internal object ClearGlyphs {
             under[i] = ground.l[g] / 100f
             val a = (pixels[i] ushr 24) / 255f
             if (a <= 0f) continue
-            val v = a * standsApart(glyph, i, ground.l[g], ground.a[g], ground.b[g])
+            val v = a * standsApart(distance[i], contrast)
             visible[i] = v
             sum += v
             if (v > 0.1f && v < 0.9f) half++
@@ -491,9 +521,10 @@ internal object ClearGlyphs {
 
     /**
      * The logo ([visible]: each pixel's share of logo) in tones of white by its lightness, a byte
-     * of opacity a pixel: the strongest ink (the lightest, or the darkest of a logo darker than
-     * its ground) full, the faintest [FAINTEST], one flat tone white. Null for a picture: one
-     * covering over [MAX_COVER] of the icon, or textured in many colours.
+     * of opacity a pixel: the strongest ink (the lightest, or as [darkStrengths] has it for a logo
+     * darker than its ground) full, the faintest [FAINTEST] (nearer white for lightnesses close
+     * together), one flat tone white. Null for a picture: one covering over [MAX_COVER] of the
+     * icon, or textured in many colours.
      */
     private fun toned(pixels: IntArray, glyph: Lab, visible: FloatArray, under: FloatArray, size: Int, cover: Float, notes: StringBuilder): ByteArray? {
         notes.append("cover ").append(fmt(cover)).append(' ')
@@ -518,26 +549,101 @@ internal object ClearGlyphs {
         val high = percentile(histogram, total, 0.95)
         val spread = high - low
         val darker = light / total < ground / total - DARKER
+        notes.append(if (darker) "darker" else "lighter").append(" spread ").append(fmt(spread)).append(' ')
+        // The tones' range: none for one tone, all of 1 - FAINTEST from FULL_SPREAD on.
+        val range = (1f - FAINTEST) * ((spread - FLAT_SPREAD) / (FULL_SPREAD - FLAT_SPREAD)).coerceIn(0f, 1f)
+        val strengths = if (darker && range > 0f) darkStrengths(glyph, visible, size, notes) else null
         val alpha = FloatArray(n)
         for (i in 0 until n) {
             val v = visible[i]
             if (v <= 0f) continue
-            val l = glyph.l[i] / 100f
-            val tone = when {
-                spread < FLAT_SPREAD -> 1f
-                darker -> FAINTEST + (1f - FAINTEST) * ((high - l) / spread).coerceIn(0f, 1f)
-                else -> FAINTEST + (1f - FAINTEST) * ((l - low) / spread).coerceIn(0f, 1f)
+            val strength = when {
+                range <= 0f -> 1f
+                strengths != null -> strengths[i]
+                else -> ((glyph.l[i] / 100f - low) / spread).coerceIn(0f, 1f)
             }
-            alpha[i] = min(1f, v * tone)
+            alpha[i] = min(1f, v * (1f - range * (1f - strength)))
         }
         val colours = colours(pixels, alpha)
-        notes.append(if (darker) "darker" else "lighter").append(" spread ").append(fmt(spread)).append(" colours ").append(colours).append(' ')
+        notes.append("colours ").append(colours).append(' ')
         if (colours >= RICH) {
             val texture = texture(glyph, visible, size)
             notes.append("texture ").append(fmt(texture)).append(' ')
             if (texture > MAX_TEXTURE) return null.also { notes.append("picture ") }
         }
         return ByteArray(n) { (alpha[it] * 255f + 0.5f).toInt().toByte() }
+    }
+
+    /**
+     * How strong each pixel of a logo darker than its ground is, 0 faintest .. 1 strongest. Its
+     * colours by darkness among them: the darkest colour strongest (Gmail's M, Chrome's segments).
+     * Its greys by their own lightness when they are greys of several levels: a camera's black
+     * barrel faint and its light rim strong, as iOS draws its camera. A part of one grey is as
+     * strong as the logo is grey: a black logo full, a black stroke in a red one (Chrome's label
+     * strip, an umbrella's handle) faint. Edges are blends: the colours are told by the pixels at
+     * least [HALF_LOGO] logo, the greys by the logo's inside ([CORE]), and a grey at the logo's
+     * edge ([BLEND]) is as strong as the inside next to it, not by the lighter blend (a black ring
+     * on a white plate would get a white outline).
+     */
+    private fun darkStrengths(glyph: Lab, visible: FloatArray, size: Int, notes: StringBuilder): FloatArray {
+        val n = size * size
+        val colour = FloatArray(n)
+        var all = 0.0
+        var halfOrMore = 0.0
+        for (i in 0 until n) {
+            val v = visible[i]
+            if (v <= 0f) continue
+            val t = ((sqrt(glyph.a[i] * glyph.a[i] + glyph.b[i] * glyph.b[i]) - GREY_CHROMA) / (COLOUR_CHROMA - GREY_CHROMA)).coerceIn(0f, 1f)
+            colour[i] = t * t * (3f - 2f * t)
+            all += v
+            if (v >= HALF_LOGO) halfOrMore += v
+        }
+        val edgesAside = halfOrMore >= MIN_HALF * all
+        val core = erode(IntArray(n) { (visible[it] * 255f).toInt() }, size, max(1, (CORE * size).roundToInt()))
+        val colours = DoubleArray(LIGHT_BINS)
+        val greys = DoubleArray(LIGHT_BINS)
+        val insideGreys = DoubleArray(LIGHT_BINS)
+        var weight = 0.0
+        var colourWeight = 0.0
+        var greyWeight = 0.0
+        var insideWeight = 0.0
+        for (i in 0 until n) {
+            val v = visible[i]
+            if (v <= 0f || edgesAside && v < HALF_LOGO) continue
+            val k = bin(glyph.l[i] / 100f)
+            val c = (v * colour[i]).toDouble()
+            val g = v - c
+            weight += v
+            colours[k] += c
+            colourWeight += c
+            greys[k] += g
+            greyWeight += g
+            if (core[i] >= 128) {
+                insideGreys[k] += g
+                insideWeight += g
+            }
+        }
+        val share = if (weight > 0.0) (colourWeight / weight).toFloat() else 0f
+        val darkest = if (colourWeight > 0.0) percentile(colours, colourWeight, 0.05) else 0f
+        val lightest = if (colourWeight > 0.0) percentile(colours, colourWeight, 0.95) else 0f
+        val inside = insideWeight >= MIN_CORE * greyWeight
+        val greyLow = if (greyWeight > 0.0) percentile(if (inside) insideGreys else greys, if (inside) insideWeight else greyWeight, 0.05) else 0f
+        val greyHigh = if (greyWeight > 0.0) percentile(if (inside) insideGreys else greys, if (inside) insideWeight else greyWeight, 0.95) else 0f
+        val colourSpread = lightest - darkest
+        val greySpread = greyHigh - greyLow
+        notes.append("colour ").append(fmt(share)).append(" greys ").append(fmt(greySpread)).append(' ')
+        val byGrey = FloatArray(n) { i -> if (greySpread < FLAT_SPREAD) 1f - share else ((glyph.l[i] / 100f - greyLow) / greySpread).coerceIn(0f, 1f) }
+        if (greySpread >= FLAT_SPREAD) {
+            val blend = max(1, (BLEND * size).roundToInt())
+            val inner = erode(IntArray(n) { (visible[it] * 255f).toInt() }, size, blend)
+            val nextInside = erode(IntArray(n) { if (inner[it] >= 128 && colour[it] < 0.5f) (byGrey[it] * 255f).toInt() else 255 }, size, blend + 1)
+            for (i in 0 until n) if (visible[i] > 0f && inner[i] < 128) byGrey[i] = min(byGrey[i], nextInside[i] / 255f)
+        }
+        return FloatArray(n) { i ->
+            if (visible[i] <= 0f) return@FloatArray 0f
+            val byColour = if (colourSpread < FLAT_SPREAD) 1f else ((lightest - glyph.l[i] / 100f) / colourSpread).coerceIn(0f, 1f)
+            colour[i] * byColour + (1f - colour[i]) * byGrey[i]
+        }
     }
 
     private fun bin(light: Float) = (light * (LIGHT_BINS - 1) + 0.5f).toInt().coerceIn(0, LIGHT_BINS - 1)
@@ -652,12 +758,44 @@ internal object ClearGlyphs {
         return Lab(l, a, b)
     }
 
-    /** How far pixel [i] of [glyph] stands apart from the colour ([l], [a], [b]): 0 ground .. 1 logo. */
-    private fun standsApart(glyph: Lab, i: Int, l: Float, a: Float, b: Float): Float {
-        val dl = glyph.l[i] - l
-        val da = glyph.a[i] - a
-        val db = glyph.b[i] - b
-        val t = ((sqrt(dl * dl + da * da + db * db) - CONTRAST_LOW) / (CONTRAST_HIGH - CONTRAST_LOW)).coerceIn(0f, 1f)
+    /** Each pixel's colour distance (ΔE) from [ground], one colour or one a pixel. */
+    private fun distances(glyph: Lab, ground: Lab): FloatArray {
+        val each = ground.l.size == glyph.l.size
+        return FloatArray(glyph.l.size) { i ->
+            val g = if (each) i else 0
+            val dl = glyph.l[i] - ground.l[g]
+            val da = glyph.a[i] - ground.a[g]
+            val db = glyph.b[i] - ground.b[g]
+            sqrt(dl * dl + da * da + db * db)
+        }
+    }
+
+    /**
+     * The distance over which a pixel of [pixels] is all logo: [CONTRAST_HIGH], or less for a
+     * logo of little contrast ([CONTRAST_SHARE] of the distance 90 % of its opaque pixels past
+     * [CONTRAST_SEEN] keep), not under [CONTRAST_FLOOR].
+     */
+    private fun contrastOf(pixels: IntArray, distance: FloatArray): Float {
+        val counts = IntArray(DISTANCE_BINS)
+        var count = 0
+        for (i in pixels.indices) {
+            if (pixels[i] ushr 24 < 128 || distance[i] <= CONTRAST_SEEN) continue
+            counts[min(DISTANCE_BINS - 1, (distance[i] * 2f).toInt())]++
+            count++
+        }
+        if (count < MIN_WEIGHT * pixels.size / (ANALYSIS * ANALYSIS).toFloat()) return CONTRAST_HIGH
+        var sum = 0
+        for (k in counts.indices) {
+            sum += counts[k]
+            if (sum >= 0.9f * count) return (CONTRAST_SHARE * (k + 0.5f) / 2f).coerceIn(CONTRAST_FLOOR, CONTRAST_HIGH)
+        }
+        return CONTRAST_HIGH
+    }
+
+    /** How far a pixel [distance] from the ground stands apart from it, for a logo of [contrast]: 0 ground .. 1 logo. */
+    private fun standsApart(distance: Float, contrast: Float): Float {
+        val low = contrast * (CONTRAST_LOW / CONTRAST_HIGH)
+        val t = ((distance - low) / (contrast - low)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
 
