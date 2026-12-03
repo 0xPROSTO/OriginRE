@@ -38,13 +38,13 @@ import kotlin.math.sqrt
  * the app's whole icon, its logo where and as large as the icon has it, in tones of white. The
  * logo is what stands apart from the icon's ground by colour (CIELAB distance): the background
  * layer of an adaptive icon, or the plate a vivo icon is drawn on. Its colours become opacities of
- * white by their lightness, the logo's strongest ink full and its faintest [FAINTEST], so a
+ * white by their lightness, the logo's strongest ink [PEAK] and its faintest [FAINTEST], so a
  * many-coloured logo keeps a white for each part (Gmail's M, Chrome's segments) and a one-colour
- * one is plain white; a logo of lightnesses close together stays close to white ([FULL_SPREAD]).
+ * one is one tone; a logo of lightnesses close together stays close to [PEAK] ([FULL_SPREAD]).
  * Of a logo darker than its ground the colours are strongest where darkest, its greys by their
  * own lightness ([darkStrengths]: a camera's black barrel faint, its rim bright). A picture (a
  * game's art, a photo, a shaded object) has no logo apart from its ground: null for those, and
- * the themed glyph takes them.
+ * the themed glyph takes them. A few apps get glyphs drawn by hand instead ([drawn]).
  */
 internal object ClearGlyphs {
     /** The side the 72 dp an icon shows are analysed at, at least; the thresholds below are for it. */
@@ -62,12 +62,18 @@ internal object ClearGlyphs {
     private const val CONTRAST_FLOOR = 10f
     private const val CONTRAST_SEEN = 3f
     private const val DISTANCE_BINS = 512
-    /** The opacity of a logo's faintest tone; its strongest is full. */
-    private const val FAINTEST = 0.42f
+    /** The opacity of a logo's strongest tone: not full white, iOS's clear glyphs are greyer. */
+    private const val PEAK = 0.88f
+    /** The opacity of a logo's faintest tone. */
+    private const val FAINTEST = 0.28f
+    /** Strengths go to tones by this power: middle ones greyer. */
+    private const val MIDDLE = 1.4f
+    /** A logo this much colour (by weight) is all colour: its greyish pixels are blends of its colours (Gemini's star). */
+    private const val MOSTLY_COLOUR = 0.9f
     /** A logo's spread of lightness (5th to 95th percentile) under which it is one tone: plain white. */
     private const val FLAT_SPREAD = 0.08f
-    /** The spread from which a logo's tones go all the way to [FAINTEST]; a narrower one stays nearer white. */
-    private const val FULL_SPREAD = 0.3f
+    /** The spread from which a logo's tones go all the way to [FAINTEST]; a narrower one stays nearer [PEAK]. */
+    private const val FULL_SPREAD = 0.2f
     /** Colourfulness (CIELAB chroma) under which a pixel is grey, and over which it is colour. */
     private const val GREY_CHROMA = 8f
     private const val COLOUR_CHROMA = 24f
@@ -117,7 +123,21 @@ internal object ClearGlyphs {
     private const val STORE = "zeroxware-clear-glyphs"
     private const val STORE_FILES = 600
     /** Part of every kept glyph's key: changed when the glyphs are made differently, it drops the kept ones. */
-    private const val MADE_BY = 5
+    private const val MADE_BY = 6
+
+    /**
+     * Glyphs drawn by hand in iOS's manner for apps whose own icon makes a poor one (vivo's camera,
+     * gallery and settings, Chrome's label strip): tones of white as the drawable's opacities.
+     */
+    private val drawn = mapOf(
+        "com.android.chrome" to R.drawable.ic_clear_chrome,
+        "com.chrome.beta" to R.drawable.ic_clear_chrome,
+        "com.chrome.dev" to R.drawable.ic_clear_chrome,
+        "com.chrome.canary" to R.drawable.ic_clear_chrome,
+        "com.android.camera" to R.drawable.ic_clear_camera,
+        "com.vivo.gallery" to R.drawable.ic_clear_gallery,
+        "com.android.settings" to R.drawable.ic_clear_settings,
+    )
 
     /**
      * The clear glyph of [component] on a white [width] x [height] picture, the 72 dp its icon
@@ -131,6 +151,7 @@ internal object ClearGlyphs {
         if (component.packageName in FluxIcons.LIVE_ICONS) return null
         val size = analysedSize(box)
         val glyph = cached(context, component, size) {
+            drawn[component.packageName]?.let { return@cached drawnTones(context, it, size) }
             val notes = StringBuilder()
             val started = SystemClock.uptimeMillis()
             val own = runCatching {
@@ -150,6 +171,18 @@ internal object ClearGlyphs {
         plainCanvas(result).drawBitmap(glyph, null, box, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { color = Color.WHITE })
         return result
     }
+
+    /** The tones of the module's drawable [id] at [size]: its opacities. */
+    private fun drawnTones(context: Context, id: Int, size: Int): ByteArray? = runCatching {
+        val drawable = SystemGlyphs.moduleOf(context).getDrawable(id)!!.mutate()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(plainCanvas(bitmap))
+        val pixels = IntArray(size * size)
+        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        bitmap.recycle()
+        ByteArray(size * size) { (pixels[it] ushr 24).toByte() }
+    }.onFailure { HookDiagnostics.event("ClearGlyphs", "DRAWN_FAILED", it.toString()) }.getOrNull()
 
     /**
      * An app's icon [id] straight from its resources, before vivo themes it, and its day one: an
@@ -522,8 +555,8 @@ internal object ClearGlyphs {
     /**
      * The logo ([visible]: each pixel's share of logo) in tones of white by its lightness, a byte
      * of opacity a pixel: the strongest ink (the lightest, or as [darkStrengths] has it for a logo
-     * darker than its ground) full, the faintest [FAINTEST] (nearer white for lightnesses close
-     * together), one flat tone white. Null for a picture: one covering over [MAX_COVER] of the
+     * darker than its ground) [PEAK], the faintest [FAINTEST] (nearer [PEAK] for lightnesses close
+     * together), one flat tone [PEAK]. Null for a picture: one covering over [MAX_COVER] of the
      * icon, or textured in many colours.
      */
     private fun toned(pixels: IntArray, glyph: Lab, visible: FloatArray, under: FloatArray, size: Int, cover: Float, notes: StringBuilder): ByteArray? {
@@ -550,8 +583,8 @@ internal object ClearGlyphs {
         val spread = high - low
         val darker = light / total < ground / total - DARKER
         notes.append(if (darker) "darker" else "lighter").append(" spread ").append(fmt(spread)).append(' ')
-        // The tones' range: none for one tone, all of 1 - FAINTEST from FULL_SPREAD on.
-        val range = (1f - FAINTEST) * ((spread - FLAT_SPREAD) / (FULL_SPREAD - FLAT_SPREAD)).coerceIn(0f, 1f)
+        // The tones' range: none for one tone (all PEAK), all of PEAK - FAINTEST from FULL_SPREAD on.
+        val range = (PEAK - FAINTEST) * ((spread - FLAT_SPREAD) / (FULL_SPREAD - FLAT_SPREAD)).coerceIn(0f, 1f)
         val strengths = if (darker && range > 0f) darkStrengths(glyph, visible, size, notes) else null
         val alpha = FloatArray(n)
         for (i in 0 until n) {
@@ -562,7 +595,7 @@ internal object ClearGlyphs {
                 strengths != null -> strengths[i]
                 else -> ((glyph.l[i] / 100f - low) / spread).coerceIn(0f, 1f)
             }
-            alpha[i] = min(1f, v * (1f - range * (1f - strength)))
+            alpha[i] = min(1f, v * (PEAK - range * (1f - strength.pow(MIDDLE))))
         }
         val colours = colours(pixels, alpha)
         notes.append("colours ").append(colours).append(' ')
@@ -599,6 +632,15 @@ internal object ClearGlyphs {
             if (v >= HALF_LOGO) halfOrMore += v
         }
         val edgesAside = halfOrMore >= MIN_HALF * all
+        var solid = 0.0
+        var solidColour = 0.0
+        for (i in 0 until n) {
+            val v = visible[i]
+            if (v <= 0f || edgesAside && v < HALF_LOGO) continue
+            solid += v
+            solidColour += v * colour[i]
+        }
+        if (solid > 0.0 && solidColour >= MOSTLY_COLOUR * solid) colour.fill(1f)
         val core = erode(IntArray(n) { (visible[it] * 255f).toInt() }, size, max(1, (CORE * size).roundToInt()))
         val colours = DoubleArray(LIGHT_BINS)
         val greys = DoubleArray(LIGHT_BINS)

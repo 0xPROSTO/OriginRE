@@ -75,7 +75,7 @@ internal object SystemGlyphs {
     @Volatile
     private var moduleContext: Context? = null
 
-    private fun moduleOf(context: Context): Context {
+    fun moduleOf(context: Context): Context {
         if (context.packageName == BuildConfig.APPLICATION_ID) return context
         return moduleContext ?: context.createPackageContext(BuildConfig.APPLICATION_ID, Context.CONTEXT_IGNORE_SECURITY)
             .also { moduleContext = it }
