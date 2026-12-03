@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -44,7 +45,8 @@ import kotlin.math.sqrt
  * Of a logo darker than its ground the colours are strongest where darkest, its greys by their
  * own lightness ([darkStrengths]: a camera's black barrel faint, its rim bright). A picture (a
  * game's art, a photo, a shaded object) has no logo apart from its ground: null for those, and
- * the themed glyph takes them. A few apps get glyphs drawn by hand instead ([drawn]).
+ * the themed glyph takes them. A picture the user put on an app's icon in vivo's launcher
+ * ([customPicture]) is taken instead of the app's own icon.
  */
 internal object ClearGlyphs {
     /** The side the 72 dp an icon shows are analysed at, at least; the thresholds below are for it. */
@@ -123,25 +125,18 @@ internal object ClearGlyphs {
     private const val STORE = "zeroxware-clear-glyphs"
     private const val STORE_FILES = 600
     /** Part of every kept glyph's key: changed when the glyphs are made differently, it drops the kept ones. */
-    private const val MADE_BY = 6
-
-    /**
-     * Glyphs drawn by hand in iOS's manner for apps whose own icon makes a poor one (vivo's camera,
-     * gallery and settings, Chrome's label strip): tones of white as the drawable's opacities.
-     */
-    private val drawn = mapOf(
-        "com.android.chrome" to R.drawable.ic_clear_chrome,
-        "com.chrome.beta" to R.drawable.ic_clear_chrome,
-        "com.chrome.dev" to R.drawable.ic_clear_chrome,
-        "com.chrome.canary" to R.drawable.ic_clear_chrome,
-        "com.android.camera" to R.drawable.ic_clear_camera,
-        "com.vivo.gallery" to R.drawable.ic_clear_gallery,
-        "com.android.settings" to R.drawable.ic_clear_settings,
-    )
+    private const val MADE_BY = 7
+    /** Where vivo's launcher keeps the pictures users put on icons ("edit icon"), a folder a user. */
+    private const val CUSTOM_ICONS = "/data/bbkcore/icon_custom"
+    /** Uids a user, to tell the user from the launcher's uid. */
+    private const val PER_USER = 100_000
+    /** A glyph made bigger than this is of a 2×2 icon: vivo keeps a bigger picture for those. */
+    private const val CUSTOM_LARGE = 360
 
     /**
      * The clear glyph of [component] on a white [width] x [height] picture, the 72 dp its icon
-     * shows (a vivo icon's plate) over [box]: from the app's own icon by day ([dayIcon]), else,
+     * shows (a vivo icon's plate) over [box]: from a picture the user put on the icon in vivo's
+     * launcher ([customPicture]), else from the app's own icon by day ([dayIcon]), else,
      * when that is a picture (vivo's store), from the installed Google counterpart's
      * ([SystemGlyphs.twinOf], [glyphKey]; the package manager's is vivo's themed one); for an app
      * without an icon of its own, from vivo's [original] over its [plate]. Null for vivo's live
@@ -150,10 +145,16 @@ internal object ClearGlyphs {
     fun render(context: Context, component: ComponentName, glyphKey: String?, width: Int, height: Int, box: RectF, original: Bitmap, plate: Rect): Bitmap? {
         if (component.packageName in FluxIcons.LIVE_ICONS) return null
         val size = analysedSize(box)
-        val glyph = cached(context, component, size) {
-            drawn[component.packageName]?.let { return@cached drawnTones(context, it, size) }
+        val custom = runCatching { customPicture(component, size) }.getOrNull()
+        val glyph = cached(context, component, size, custom?.let { "${it.name}@${it.lastModified()}" }) {
             val notes = StringBuilder()
             val started = SystemClock.uptimeMillis()
+            if (custom != null) {
+                val made = runCatching { customTones(custom, size, notes) }.getOrNull()
+                HookDiagnostics.event("ClearGlyphs", if (made != null) "GLYPH" else "THEMED",
+                    "${component.flattenToShortString()} $size px ${notes}${SystemClock.uptimeMillis() - started} ms")
+                if (made != null) return@cached made
+            }
             val own = runCatching {
                 val activity = context.packageManager.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
                 dayIcon(context, activity.applicationInfo, activity.iconResource)
@@ -172,17 +173,27 @@ internal object ClearGlyphs {
         return result
     }
 
-    /** The tones of the module's drawable [id] at [size]: its opacities. */
-    private fun drawnTones(context: Context, id: Int, size: Int): ByteArray? = runCatching {
-        val drawable = SystemGlyphs.moduleOf(context).getDrawable(id)!!.mutate()
+    /**
+     * The picture the user put on [component]'s icon in vivo's launcher, while it is on. vivo keeps
+     * it square, a size for each span, as `<class or package>_<span>_1.png` in the user's folder of
+     * [CUSTOM_ICONS], and renames it `_0` when the user turns it off
+     * (`IconRedrawManager.getCustomIconBitmap`). The 2×2 one for a glyph over [CUSTOM_LARGE].
+     */
+    private fun customPicture(component: ComponentName, size: Int): File? {
+        val folder = File(CUSTOM_ICONS, (android.os.Process.myUid() / PER_USER).toString())
+        val span = if (size > CUSTOM_LARGE) "2x2" else "1x1"
+        return listOf(component.className, component.packageName).map { File(folder, "${it}_${span}_1.png") }.firstOrNull { it.isFile }
+    }
+
+    /** The tones of a picture the user put on an icon ([customPicture]): a plate filling the square. */
+    private fun customTones(file: File, size: Int, notes: StringBuilder): ByteArray? {
+        notes.append("vivo's custom picture ").append(file.name).append(' ')
+        val picture = BitmapFactory.decodeFile(file.path) ?: return null.also { notes.append("unreadable ") }
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        drawable.setBounds(0, 0, size, size)
-        drawable.draw(plainCanvas(bitmap))
-        val pixels = IntArray(size * size)
-        bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-        bitmap.recycle()
-        ByteArray(size * size) { (pixels[it] ushr 24).toByte() }
-    }.onFailure { HookDiagnostics.event("ClearGlyphs", "DRAWN_FAILED", it.toString()) }.getOrNull()
+        plainCanvas(bitmap).drawBitmap(picture, null, Rect(0, 0, size, size), Paint(Paint.FILTER_BITMAP_FLAG))
+        picture.recycle()
+        return plated(IconArt.pixelsOf(bitmap).also { bitmap.recycle() }, size, notes)
+    }
 
     /**
      * An app's icon [id] straight from its resources, before vivo themes it, and its day one: an
@@ -205,13 +216,13 @@ internal object ClearGlyphs {
 
     /**
      * The glyph of [component] at [size], made by [make] (its tones, a byte a pixel) once for the
-     * installed version of the app: kept in memory, and on disk ([STORE]), so the launcher's
+     * installed version of the app and the user's [picture] on it, if any: kept in memory, and on disk ([STORE]), so the launcher's
      * restarts read them instead of making them again, about 20 ms an app on its main thread.
      */
-    private fun cached(context: Context, component: ComponentName, size: Int, make: () -> ByteArray?): Bitmap? {
+    private fun cached(context: Context, component: ComponentName, size: Int, picture: String?, make: () -> ByteArray?): Bitmap? {
         val app = runCatching { context.packageManager.getPackageInfo(component.packageName, 0) }.getOrNull()
-        // An update changes the version, or at least the time the app was installed at.
-        val key = "$MADE_BY|${component.flattenToShortString()}|$size|${app?.longVersionCode}|${app?.lastUpdateTime}"
+        // An update changes the version, or at least the time the app was installed at; a picture of the user's, its name and time.
+        val key = "$MADE_BY|${component.flattenToShortString()}|$size|${app?.longVersionCode}|${app?.lastUpdateTime}|$picture"
         glyphs.get(key)?.let { return it as? Bitmap }
         val file = File(File(context.cacheDir, STORE), name(key))
         val tones = when (val kept = read(file, size)) {
