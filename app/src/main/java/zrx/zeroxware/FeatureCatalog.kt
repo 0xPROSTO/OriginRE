@@ -190,9 +190,9 @@ object FeatureCatalog {
                     Choice("0", Txt("Тематические", "Themed")), Choice("1", Txt("Как во Flux", "Like Flux")), Choice("2", Txt("Как в iOS", "Like iOS"))
                 ), Restart.LAUNCHER, visible = IconLook::glassGlyph,
                     help = Txt("Тематические — монохромный слой значка, у многих приложений это контур. Как во Flux — залитые логотипы OxygenOS 16, а где их нет, логотип приложения в тонах белого. " +
-                        "Как в iOS — те же логотипы, как на прозрачных значках iOS 26: крупнее, светлее, белые сверху и прозрачнее книзу, со светлой кромкой.",
+                        "Как в iOS — значок приложения целиком, как на прозрачных значках iOS 26: логотип там же и того же размера, в оттенках белого, у многоцветного свой для каждой части. Значки-картинки (игры, фото) — тематическим глифом.",
                         "Themed: the icon's monochrome layer, an outline for many apps. Like Flux: OxygenOS 16's filled logos, and where it has none the app's logo in shades of white. " +
-                        "Like iOS: the same logos as iOS 26's clear icons wear them: larger, lighter, white at the top and clearer towards the foot, with a light rim.")),
+                        "Like iOS: the app's whole icon, as iOS 26's clear icons show it: the logo where and as large as it is, in shades of white, a many-coloured one with a shade for each part. Picture icons (games, photos) take the themed glyph.")),
                 glyphSize(IconLook::glassGlyph),
                 SwitchOption(ThemedIcons.SETTING_THEMED_GLASS_TONES, Txt("Оттенки глифа", "Glyph shades"), Txt("Прозрачность частей логотипа", "Parts of a logo keep their opacity"),
                     restart = Restart.LAUNCHER, visible = { IconLook.glassGlyph(it) && it.int(ThemedIcons.SETTING_GLASS_GLYPH, 0) == 0 }),

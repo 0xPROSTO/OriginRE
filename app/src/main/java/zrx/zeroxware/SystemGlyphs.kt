@@ -54,9 +54,12 @@ internal object SystemGlyphs {
 
     /** The installed Google counterpart's icon for [key], if there is one. */
     fun googleTwin(context: Context, key: String?): Drawable? {
-        val twin = googleTwins[key ?: return null] ?: return null
+        val twin = twinOf(key) ?: return null
         return runCatching { context.packageManager.getApplicationIcon(twin) }.getOrNull()
     }
+
+    /** The package of [key]'s Google counterpart, installed or not. */
+    fun twinOf(key: String?): String? = googleTwins[key ?: return null]
 
     /** The module's glyph for [key], padded like a monochrome layer, or null. */
     fun glyph(context: Context, key: String?): Drawable? {

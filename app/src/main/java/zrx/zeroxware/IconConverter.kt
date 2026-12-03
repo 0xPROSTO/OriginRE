@@ -131,13 +131,18 @@ class IconConverter(private val context: Context) {
         ThemedIcons.drawFlat(canvas, twin ?: icon, SAMPLE_SIZE, color, scale, if (twin == null) SystemGlyphs.glyph(context, key) else null)
     }
 
-    /** The glyph of the app's Flux icon in white and [style], as glass icons with Flux glyphs have it ([ThemedIcons.renderGlassFlux]); false when it has none. */
+    /** The app's glyph in white and [style], as glass icons with Flux or iOS glyphs have it ([ThemedIcons.renderGlassFlux]); false when it has none. */
     private fun fluxGlyph(canvas: Canvas, app: ComponentName, icon: Drawable, values: Values, style: FluxIcons.GlassStyle): Boolean {
         val side = SAMPLE_SIZE * values.int(Keys.MONET_SCALE, 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
         val picture = IconArt.rasterize(icon, SAMPLE_SIZE)
         val half = SAMPLE_SIZE / 2f
-        val glyph = FluxIcons.glassGlyph(context, app, SystemGlyphs.keyOf(app.packageName, app.className), SAMPLE_SIZE, SAMPLE_SIZE, half, half, side,
-            Color.WHITE, picture, Rect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE), style) ?: return false
+        val key = SystemGlyphs.keyOf(app.packageName, app.className)
+        val whole = Rect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
+        val glyph = when (style) {
+            FluxIcons.GlassStyle.FLUX -> FluxIcons.glassGlyph(context, app, key, SAMPLE_SIZE, SAMPLE_SIZE, half, half, side, Color.WHITE, picture, whole)
+            FluxIcons.GlassStyle.IOS -> ClearGlyphs.render(context, app, key, SAMPLE_SIZE, SAMPLE_SIZE,
+                RectF(half - side / 2f, half - side / 2f, half + side / 2f, half + side / 2f), picture, whole)
+        } ?: return false
         canvas.drawBitmap(glyph, 0f, 0f, null)
         glyph.recycle()
         return true

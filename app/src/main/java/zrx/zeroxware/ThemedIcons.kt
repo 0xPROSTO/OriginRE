@@ -186,13 +186,13 @@ object ThemedIcons {
     }.getOrNull()
 
     /**
-     * Glass with the glyph of a Flux icon ([FluxIcons.glassGlyph]) in [style]: OnePlus's art where
-     * it has some, else the app's own logo in tones, filled shapes rather than the monochrome
-     * layer's outlines, as iOS's clear icons wear their logos (Gmail's M filled and shaded, not
-     * drawn in lines); in the glass glyph's white, or as iOS draws it, full white fading to its
-     * foot. Its square is the themed glyph's, the plate's side times [scale], and every glyph has
-     * the same size in it. Null when vivo's [original] has no plate or the app no Flux glyph
-     * ([FluxIcons.glassGlyph]): the themed glyph takes those.
+     * Glass with a glyph in [style]'s white over the themed glyph's square, the plate's side times
+     * [scale]. Flux ([FluxIcons.glassGlyph]): OnePlus's art where it has some, else the app's own
+     * logo in tones, filled shapes rather than the monochrome layer's outlines, every glyph the
+     * same size. iOS ([ClearGlyphs]): the app's whole icon over the square, as the plate shows it,
+     * in tones of white, as iOS 26's clear icons wear their logos (Gmail's M filled and shaded,
+     * not drawn in lines). Null when vivo's [original] has no plate or the app no such glyph: the
+     * themed glyph takes those.
      */
     internal fun renderGlassFlux(context: Context, original: Bitmap, component: ComponentName, glyphKey: String?, scale: Float, style: FluxIcons.GlassStyle): Bitmap? = runCatching {
         val width = original.width
@@ -202,8 +202,13 @@ object ThemedIcons {
         val bounds = plate.bounds
         // The themed glyph's square: a square icon's plate side, a wider one's shorter side.
         val side = (if (width == height) maxOf(bounds.width(), bounds.height()) else minOf(bounds.width(), bounds.height())) * grow
-        val glyph = FluxIcons.glassGlyph(context, component, glyphKey, width, height, bounds.exactCenterX(), bounds.exactCenterY(), side, Color.WHITE, original, bounds, style)
-            ?: return null
+        val centerX = bounds.exactCenterX()
+        val centerY = bounds.exactCenterY()
+        val glyph = when (style) {
+            FluxIcons.GlassStyle.FLUX -> FluxIcons.glassGlyph(context, component, glyphKey, width, height, centerX, centerY, side, Color.WHITE, original, bounds)
+            FluxIcons.GlassStyle.IOS -> ClearGlyphs.render(context, component, glyphKey, width, height,
+                RectF(centerX - side / 2f, centerY - side / 2f, centerX + side / 2f, centerY + side / 2f), original, bounds)
+        } ?: return null
         val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         drawGlassPlate(canvas, plate, ThemedIconColors.isDark(context))
@@ -236,7 +241,7 @@ object ThemedIcons {
     const val SETTING_THEMED_GLASS_FOLDERS = "zeroxware_themed_icon_glass_folders"
     /** Glass glyphs in shades of white like iOS clear icons instead of one flat white. */
     const val SETTING_THEMED_GLASS_TONES = "zeroxware_themed_icon_glass_tones"
-    /** The glyphs of glass icons: 0 the themed one ([renderAospThemedLive]), 1 that of a Flux icon, 2 that one as iOS draws it ([renderGlassFlux]). */
+    /** The glyphs of glass icons: 0 the themed one ([renderAospThemedLive]), 1 that of a Flux icon, 2 the app's whole icon in shades of white as on iOS 26's clear icons ([ClearGlyphs]). */
     const val SETTING_GLASS_GLYPH = "zeroxware_glass_glyph"
     private val GLASS_GLYPH = Color.argb(240, 255, 255, 255)
     private val GLASS_SHADOW = Color.argb(46, 0, 0, 0)
