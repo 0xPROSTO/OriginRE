@@ -161,11 +161,13 @@ class RootActions(private val context: Context) {
 
         /**
          * Shell function `settle`: goes home and waits, at most about 8 s, until the launcher is on
-         * screen and no other app is. The launcher and SystemUI are killed only after it: an app
-         * going home is animated by the launcher in a transition SystemUI plays, and killed then,
-         * either leaves the app's input sink shown over the whole screen, which then takes no
-         * touches (03.12.2026: this app's restart killed SystemUI while the app went home). A
-         * hidden app's sink is NOT_VISIBLE; lines of the last ANR's dump are stale and left out.
+         * top and on screen and no other app is. The launcher and SystemUI are killed only after
+         * it: an app going home is animated by the launcher in a transition SystemUI plays, and
+         * killed then, either leaves the app's input sink shown over the whole screen, which then
+         * takes no touches (03.12.2026: this app's restart killed SystemUI while the app went home).
+         * A hidden app's sink is NOT_VISIBLE; lines of the last ANR's dump are stale and left out.
+         * Right after a force-stop the old launcher's sink may still be listed: the top activity
+         * tells the new one is up.
          */
         val SETTLE = """
             settle() {
@@ -174,7 +176,9 @@ class RootActions(private val context: Context) {
               n=0
               while [ ${'$'}n -lt 25 ]; do
                 sinks=${'$'}(dumpsys input | sed '/time of last ANR/,${'$'}d' | grep ActivityRecordInputSink || true)
-                if echo "${'$'}sinks" | grep ${HookRouter.LAUNCHER} | grep -qv NOT_VISIBLE && ! echo "${'$'}sinks" | grep -v ${HookRouter.LAUNCHER} | grep -qv NOT_VISIBLE; then
+                top=${'$'}(dumpsys activity activities 2>/dev/null | grep topResumedActivity || true)
+                if echo "${'$'}top" | grep -q ${HookRouter.LAUNCHER} && echo "${'$'}sinks" | grep ${HookRouter.LAUNCHER} | grep -qv NOT_VISIBLE &&
+                  ! echo "${'$'}sinks" | grep -v ${HookRouter.LAUNCHER} | grep -qv NOT_VISIBLE; then
                   break
                 fi
                 sleep 0.2
