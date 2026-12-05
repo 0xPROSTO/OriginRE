@@ -95,7 +95,13 @@ object PopOutKeyDaemon {
      * process group: only a group whose leader is our reader (its command line names the pid
      * file) is ever signalled.
      */
-    private val ALIVE = """{ [ -f $PID_FILE ] && grep -q zeroxware_popout /proc/$(cat $PID_FILE)/cmdline 2>/dev/null; }"""
+    private val ALIVE = """{ [ -f $PID_FILE ] && grep -q $SCRIPT_MARK /proc/$(cat $PID_FILE)/cmdline 2>/dev/null; }"""
+
+    /**
+     * Names the reader's script in its command line: a reader started by an older build (without
+     * it) counts as not running, and opening the app replaces it with this one.
+     */
+    private const val SCRIPT_MARK = "zeroxware_keys_v2"
 
     private val STOP = """
         if [ -f $PID_FILE ]; then
@@ -115,6 +121,7 @@ object PopOutKeyDaemon {
         for d in /dev/input/event*; do getevent -pl ${'$'}d 2>/dev/null | grep -qE 'KEY_VOLUME(UP|DOWN)' && devs="${'$'}devs ${'$'}d"; done
         [ -n "${'$'}devs" ] || { echo "no key devices"; exit 1; }
         setsid sh -c '
+            : $SCRIPT_MARK
             echo ${'$'}${'$'} > $PID_FILE
             for dev in '"${'$'}devs"'; do
                 getevent -q ${'$'}dev | while read -r t c v; do
