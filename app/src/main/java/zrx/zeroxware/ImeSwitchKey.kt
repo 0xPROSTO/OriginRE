@@ -39,6 +39,11 @@ object ImeSwitchKey {
             .map { it.packageName }.distinct().filter { it !in NOT_KEYBOARDS }
     }.getOrDefault(emptyList())
 
+    /** Packages of every installed keyboard, enabled or not: a new one stays in the scope until the user turns it on. */
+    fun installed(context: Context): Set<String> = runCatching {
+        context.getSystemService(InputMethodManager::class.java).inputMethodList.map { it.packageName }.toSet() - NOT_KEYBOARDS
+    }.getOrDefault(emptySet())
+
     /** In a keyboard's process. The bar is a framework class, the same in every keyboard. */
     fun install() {
         if (!installed.compareAndSet(false, true)) return

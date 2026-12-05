@@ -30,8 +30,22 @@ object ScopeTargets {
     }
 
     /** Packages that load the module only once restarted after the scope took them in: they may be running already. */
-    fun restartAfterGrant(context: Context, approved: List<String>): List<String> =
-        approved.filter { it == AospInstaller.PACKAGE || it in ImeSwitchKey.keyboards(context) }
+    fun restartAfterGrant(context: Context, approved: Collection<String>): List<String> {
+        val keyboards = ImeSwitchKey.installed(context)
+        return approved.filter { it == AospInstaller.PACKAGE || it in keyboards }
+    }
+
+    /**
+     * Packages in the scope the module does nothing in: neither a target nor a keyboard. With
+     * Vector's "include new apps" on for ZeroXWare, every app installed from then on lands in the
+     * scope, so a downloaded keyboard needs no grant; the rest leave it again.
+     */
+    fun unused(context: Context, granted: Collection<String>): List<String> {
+        val keyboards = ImeSwitchKey.installed(context)
+        // A phone always has a keyboard: none read means the list failed, and nothing is removed.
+        if (keyboards.isEmpty()) return emptyList()
+        return granted.filter { it !in allowed && it != "system" && it !in keyboards }
+    }
 }
 
 data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList(), val missing: List<String> = emptyList())
@@ -64,20 +78,41 @@ object LsposedScopeSync {
     }
     fun requestAgain() { lastRequest = emptyList(); requestMissing() }
 
-    /** A keyboard or the installer running when the scope took it in gets the module from its next start: it is stopped now. */
-    private fun restartGranted(app: Context, approved: List<String>) = worker.execute {
-        val stale = ScopeTargets.restartAfterGrant(app, approved).filter { PACKAGE.matches(it) }
-        if (stale.isEmpty()) return@execute
-        runCatching { ProcessBuilder("su", "-c", stale.joinToString("; ") { "am force-stop $it" }).redirectErrorStream(true).start().waitFor() }
+    /**
+     * A keyboard or the installer running when the scope took it in gets the module from its next
+     * start: a running one is killed now. Vector's own approval callback never comes when its
+     * request could not be shown (vivo), so newly granted packages are found by comparing the
+     * scope with the one seen last ([KNOWN]).
+     */
+    private fun restartGranted(app: Context, granted: List<String>) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val known = prefs.getStringSet(KNOWN, null).orEmpty()
+        prefs.edit().putStringSet(KNOWN, granted.toSet()).apply()
+        val stale = ScopeTargets.restartAfterGrant(app, granted - known).filter { PACKAGE.matches(it) }
+        if (stale.isEmpty()) return
+        Log.i("ZeroXWareScope", "restart after grant: $stale")
+        // Killed, not force-stopped: a force-stop of the current keyboard makes the system pick
+        // another one as the default (InputMethodManagerService resets it); a killed one is bound
+        // again as it was.
+        runCatching { ProcessBuilder("su", "-c", stale.joinToString("; ") { "for p in $(pidof $it); do kill -9 \$p; done" }).redirectErrorStream(true).start().waitFor() }
             .onFailure { Log.w("ZeroXWareScope", "restart after grant failed", it) }
     }
+
+    private const val PREFS = "scope"
+    private const val KNOWN = "granted"
 
     private val PACKAGE = Regex("[A-Za-z0-9_.]+")
     fun requestMissing() { worker.execute {
         val app = context ?: return@execute
         val framework = service ?: return@execute
         runCatching {
+            val scope = framework.scope
+            ScopeTargets.unused(app, scope).filter { PACKAGE.matches(it) }.takeIf { it.isNotEmpty() }?.let { unused ->
+                Log.i("ZeroXWareScope", "removeScope=$unused")
+                runCatching { framework.removeScope(unused) }.onFailure { Log.w("ZeroXWareScope", "removeScope failed", it) }
+            }
             val granted = framework.scope.map { if (it == "system") "android" else it }
+            restartGranted(app, granted)
             val missing = ScopeTargets.required(app).filter { it !in granted }
             Log.i("ZeroXWareScope", "granted=$granted missing=$missing")
             mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted, missing)
@@ -89,7 +124,6 @@ object LsposedScopeSync {
                 override fun onScopeRequestApproved(approved: List<String>) {
                     ++requestId
                     Log.i("ZeroXWareScope", "Scope approved: $approved")
-                    restartGranted(app, approved)
                     requestMissing()
                 }
                 override fun onScopeRequestFailed(message: String) { ++requestId; Log.e("ZeroXWareScope", message); mutableState.value = ScopeState(true, "Vector: $message", granted, missing) }

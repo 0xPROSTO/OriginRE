@@ -17,7 +17,9 @@ class OriginOs7Entry : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         if (param.packageName == "android" && process != "system_server") return
         if (param.packageName !in ScopeTargets.allowed) {
-            // Any other package in the scope is a keyboard asked for by the AOSP switch key ([ScopeTargets.required]): that hook only.
+            // Any other package in the scope is a keyboard asked for by the AOSP switch key ([ScopeTargets.required]), or a new app
+            // Vector's "include new apps" took in until the app removes it ([ScopeTargets.unused]): the switch key hook only, which
+            // acts in an input method's own bar alone.
             if (param.isFirstPackage && installed.add(param.classLoader)) runCatching { ImeSwitchKey.install() }
                 .onFailure { HookDiagnostics.event("entry", "INSTALL_ERROR", param.packageName, it) }
             return
