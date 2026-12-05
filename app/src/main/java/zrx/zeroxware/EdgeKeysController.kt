@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.media.AudioManager
 import android.net.Uri
@@ -15,6 +16,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Display
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.InputEvent
@@ -34,7 +36,12 @@ import zrx.zeroxware.EdgeKeys.KEY_VOLUME_UP
 internal class EdgeKeysController(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val audio = context.getSystemService(AudioManager::class.java)
+    private val displays = context.getSystemService(DisplayManager::class.java)
     private var overlay: DentOverlay? = null
+    /** When the screen last started waking up; the press that woke it is never drawn. */
+    private var wokeAt = 0L
+    /** Keys pressed while the screen was dark: their release draws nothing either. */
+    private val unseen = BooleanArray(KEY_COUNT)
     private var enabled = false
     private var assistant = false
 
@@ -93,7 +100,45 @@ internal class EdgeKeysController(private val context: Context) {
         // A guessed press of this key gives way to the real one.
         main.removeCallbacks(guessedRelease[key])
         guessedDown[key] = false
+        // Frames stop while the screen is dark: a dent started then showed up after the key was
+        // already released, once the screen came on (the press that wakes it, volume in the dark).
+        if (down && (!screenOn() || SystemClock.uptimeMillis() - wokeAt < WAKE_QUIET_MS)) {
+            unseen[key] = true
+            return
+        }
+        if (!down && unseen[key]) {
+            unseen[key] = false
+            return
+        }
         dents().key(key, down)
+    }
+
+    private fun screenOn(): Boolean =
+        runCatching { displays.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON }.getOrDefault(true)
+
+    /**
+     * The screen starts waking up (binder thread). A dent drawn for the waking press, if its
+     * press got here before the display state changed, goes at once.
+     */
+    fun onWake() = main.post {
+        wokeAt = SystemClock.uptimeMillis()
+        overlay?.let { if (!it.holding) it.clear() }
+        // The calibration screen keeps its dents out once the screen is back.
+        main.postDelayed({ if (enabled && flag(EdgeKeys.SETTING_EDIT) && screenOn() && overlay?.holding != true) dents().hold(true) }, WAKE_QUIET_MS)
+    }
+
+    /**
+     * The screen starts going to sleep (binder thread). The overlay window goes right away:
+     * hiding the view needs a frame, and with the display off its last frame (a dent half way
+     * out) stayed on the surface and showed when the screen came back.
+     */
+    fun onSleep() = main.post {
+        for (key in 0 until KEY_COUNT) { main.removeCallbacks(guessedRelease[key]); guessedDown[key] = false }
+        val view = overlay ?: return@post
+        overlay = null
+        view.clear()
+        runCatching { context.getSystemService(WindowManager::class.java).removeViewImmediate(view) }
+            .onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "remove dents on sleep", it) }
     }
 
     private fun onSetting(name: String?) {
@@ -140,9 +185,8 @@ internal class EdgeKeysController(private val context: Context) {
         guess(if (way > 0) KEY_VOLUME_UP else KEY_VOLUME_DOWN, VOLUME_GUESS_MS)
     }
 
-    fun onPowerPress() = main.post { if (!realKeys && enabled) guess(KEY_POWER, POWER_GUESS_MS) }
-
     private fun guess(key: Int, holdMs: Long) {
+        if (!screenOn()) return
         main.removeCallbacks(guessedRelease[key])
         if (!guessedDown[key]) {
             guessedDown[key] = true
@@ -229,7 +273,8 @@ internal class EdgeKeysController(private val context: Context) {
         const val EDIT_EXPIRY_MS = 5 * 60_000L
         /** Longer than the auto-repeat gap, so a held volume key reads as one press. */
         const val VOLUME_GUESS_MS = 180L
-        const val POWER_GUESS_MS = 240L
+        /** After the screen starts waking, how long presses are taken for the one that woke it. */
+        const val WAKE_QUIET_MS = 600L
         const val ASSIST_HOLD_MS = 500L
         const val ASSIST_SLEEP_GRACE_MS = 1500L
         /** PowerManager.WAKE_REASON_APPLICATION. */

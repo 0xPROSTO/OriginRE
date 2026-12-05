@@ -20,9 +20,9 @@ import kotlin.math.roundToInt
  * power can open the assistant instead of vivo's power menu.
  *
  * Key presses come from one of three places, best first: system_server (when the module runs
- * there), the root key daemon ([PopOutKeyDaemon]), or, inside SystemUI, volume changes and power
- * wake/sleep, which only tell that a press happened. The first two arrive as an [ACTION_KEY]
- * broadcast. SystemUI draws the dents ([EdgeKeysController], [DentOverlay]).
+ * there), the root key daemon ([PopOutKeyDaemon]), or, inside SystemUI, volume changes, which only
+ * tell that a press happened. The first two arrive as an [ACTION_KEY] broadcast. SystemUI draws
+ * the dents ([EdgeKeysController], [DentOverlay]) only while the screen is on.
  */
 object EdgeKeys {
     private const val KEYS = "zeroxware_pop_out_"
@@ -229,27 +229,27 @@ object EdgeKeys {
         })
     }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "volume controller", it) }
 
-    /** PowerManager wake reasons of the power key (AOSP and vivo's own) and its sleep reason. */
-    private val POWER_WAKE_REASONS = setOf(1, 15)
+    /** PowerManager's sleep reason of the power key. */
     private const val POWER_SLEEP_REASON = 4
 
     /**
-     * Fallback for the power key: OriginOS 7 tells SystemUI about wake and sleep through the
-     * IKeyguardService binder, with the reason. A power wake or sleep is one press.
+     * OriginOS 7 tells SystemUI about wake and sleep through the IKeyguardService binder, with
+     * the reason. Every wake and sleep keeps the dents in step with the screen; a power sleep may
+     * also undo the release after the power-hold assistant. A wake or sleep press is not guessed
+     * into a dent: the screen is dark during the one and goes dark after the other.
      */
     private fun hookPowerWakefulness(loader: ClassLoader) = runCatching {
         val binder = HookDiagnostics.findClass("com.android.systemui.keyguard.KeyguardService\$2", false, loader)
         val hook = object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val reason = param.args.getOrNull(0) as? Int ?: return
-                val waking = param.method.name == "onStartedWakingUp"
-                if (if (waking) reason !in POWER_WAKE_REASONS else reason != POWER_SLEEP_REASON) {
-                    HookDiagnostics.event(FEATURE, "NOT_APPLIED", "${param.method.name} reason=$reason")
+                val target = controller ?: return
+                if (param.method.name == "onStartedWakingUp") {
+                    target.onWake()
                     return
                 }
-                val target = controller ?: return
-                if (!waking) target.onPowerSleep()
-                target.onPowerPress()
+                target.onSleep()
+                if (reason == POWER_SLEEP_REASON) target.onPowerSleep()
             }
         }
         HookBridge.hookAllMethods(binder, "onStartedWakingUp", hook)

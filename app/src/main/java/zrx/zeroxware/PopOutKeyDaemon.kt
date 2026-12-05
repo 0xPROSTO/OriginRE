@@ -108,6 +108,8 @@ object PopOutKeyDaemon {
     // One getevent per device (it opens a single path; without one it would read the touchscreen).
     // Key codes: 0x72 VOLUMEDOWN, 0x73 VOLUMEUP, 0x74 POWER -> EdgeKeys keys 1, 0, 2.
     // 0x50000000 = FLAG_RECEIVER_FOREGROUND | FLAG_RECEIVER_REGISTERED_ONLY.
+    // Each edge is sent before the next is read (~20 ms a broadcast): sent in the background, a
+    // short tap's release could reach SystemUI before its press, and the dent stayed in.
     private val START = """
         devs=""
         for d in /dev/input/event*; do getevent -pl ${'$'}d 2>/dev/null | grep -qE 'KEY_VOLUME(UP|DOWN)' && devs="${'$'}devs ${'$'}d"; done
@@ -119,7 +121,7 @@ object PopOutKeyDaemon {
                     [ "${'$'}t" = 0001 ] || continue
                     case "${'$'}c" in 0073) k=0;; 0072) k=1;; 0074) k=2;; *) continue;; esac
                     case "${'$'}v" in 00000001) d=true;; 00000000) d=false;; *) continue;; esac
-                    cmd activity broadcast -a ${EdgeKeys.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key ${'$'}k --ez down ${'$'}d >/dev/null 2>&1 &
+                    cmd activity broadcast -a ${EdgeKeys.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key ${'$'}k --ez down ${'$'}d >/dev/null 2>&1
                 done &
             done
             wait
