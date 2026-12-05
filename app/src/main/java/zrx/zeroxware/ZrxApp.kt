@@ -86,6 +86,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -357,11 +358,17 @@ private fun SearchPill(onClick: () -> Unit) {
 private fun StatusCard(state: UiState, model: MainViewModel, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
     val scopeOk = state.scopeStatus.contains("предоставлен")
+    val context = LocalContext.current
     val checking = state.root == null || state.root == true && state.moduleActive == null
     val problem: Triple<String, String, (() -> Unit)?>? = when {
         checking -> null
         state.root == false -> Triple(t("Нет root", "No root"), t("Без него настройки не записываются", "Settings cannot be written without it"), model::checkRoot)
         state.moduleActive != true -> Triple(t("Модуль не активен", "The module is off"), t("Включите ZeroXWare в Vector", "Enable ZeroXWare in Vector"), null)
+        // On vivo Vector's daemon can fail to post its request (vivo's Notification.Builder reads a
+        // setting through a null context there): the card names what to tick in Vector by hand.
+        !scopeOk && state.missingScope.isNotEmpty() -> Triple(t("Нужен доступ в Vector", "Vector access needed"),
+            t("Разрешите в уведомлении Vector или отметьте в Vector → Модули → ZeroXWare: ", "Allow it in Vector's notification or tick in Vector → Modules → ZeroXWare: ") +
+                state.missingScope.joinToString { appLabel(context, it) }, model::requestVectorScope)
         !scopeOk -> Triple(t("Нужен доступ в Vector", "Vector access needed"), t("Разрешите его в уведомлении Vector", "Allow it in Vector's notification"), model::requestVectorScope)
         else -> null
     }
@@ -660,3 +667,9 @@ private fun SettingRow(option: Option, place: Place, flash: Boolean, state: UiSt
         is BlockOption -> SettingBlock(option, place, flash, state, model)
     }
 }
+
+/** An app's name as the launcher shows it, or its package when it is gone. */
+private fun appLabel(context: android.content.Context, pkg: String): String = runCatching {
+    val pm = context.packageManager
+    pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString()
+}.getOrDefault(pkg)

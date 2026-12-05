@@ -58,6 +58,8 @@ data class UiState(
     val moduleActive: Boolean? = null,
     val scopeStatus: String = "",
     val grantedScope: List<String> = emptyList(),
+    /** Packages the scope still lacks, named in the access card: Vector's own request may never show. */
+    val missingScope: List<String> = emptyList(),
     val predictiveBack: Boolean = false,
     val icons: IconPackState = IconPackState(),
     val hookStatus: HookStatus? = null,
@@ -95,7 +97,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             LsposedScopeSync.state.collect { scope ->
                 val active = if (scope.connected || vectorHadTime) scope.connected else null
-                ui.update { it.copy(moduleActive = active, scopeStatus = scope.message, grantedScope = scope.granted) }
+                ui.update { it.copy(moduleActive = active, scopeStatus = scope.message, grantedScope = scope.granted, missingScope = scope.missing) }
             }
         }
         viewModelScope.launch {

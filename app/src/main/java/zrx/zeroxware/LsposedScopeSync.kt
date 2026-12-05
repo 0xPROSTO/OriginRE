@@ -34,7 +34,7 @@ object ScopeTargets {
         approved.filter { it == AospInstaller.PACKAGE || it in ImeSwitchKey.keyboards(context) }
 }
 
-data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList())
+data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList(), val missing: List<String> = emptyList())
 
 /** Framework-owned consent. No sqlite access or silent scope grants. */
 object LsposedScopeSync {
@@ -80,7 +80,7 @@ object LsposedScopeSync {
             val granted = framework.scope.map { if (it == "system") "android" else it }
             val missing = ScopeTargets.required(app).filter { it !in granted }
             Log.i("ZeroXWareScope", "granted=$granted missing=$missing")
-            mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted)
+            mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted, missing)
             if (missing.isEmpty() || missing == lastRequest) return@runCatching
             lastRequest = missing
             val currentRequest = ++requestId
@@ -92,11 +92,11 @@ object LsposedScopeSync {
                     restartGranted(app, approved)
                     requestMissing()
                 }
-                override fun onScopeRequestFailed(message: String) { ++requestId; Log.e("ZeroXWareScope", message); mutableState.value = ScopeState(true, "Vector: $message", granted) }
+                override fun onScopeRequestFailed(message: String) { ++requestId; Log.e("ZeroXWareScope", message); mutableState.value = ScopeState(true, "Vector: $message", granted, missing) }
             })
             handler.postDelayed({
                 if (currentRequest == requestId && service === framework) {
-                    mutableState.value = ScopeState(true, "Vector не подтвердил запрос. Проверьте уведомление Vector или scope модуля в менеджере; нажмите для повтора", granted)
+                    mutableState.value = ScopeState(true, "Vector не подтвердил запрос. Проверьте уведомление Vector или scope модуля в менеджере; нажмите для повтора", granted, mutableState.value.missing)
                     Log.w("ZeroXWareScope", "Scope consent callback timed out; no grant assumed")
                 }
             }, 30_000)
