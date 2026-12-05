@@ -13,8 +13,9 @@ import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 /**
  * Glass in notifications. App icons come from vivo's
  * `NotificationImageUtil.getDefaultVivoThemeIcon(Context, String)` (status bar and rows) and are
- * redrawn the way the home screen draws glass icons: themed glass when themed icons are on,
- * otherwise the app's own glyph on a glass plate.
+ * redrawn the way the home screen draws glass icons: themed glass when themed icons are on (with
+ * the Flux or iOS glyphs when the home screen has them), otherwise the app's own glyph on a glass
+ * plate.
  *
  * The rest of a row is switched part by part: system apps' own icons, avatars (conversation and
  * sender pictures, and the large icon vivo shows in the app icon's place) and media previews (big
@@ -58,8 +59,9 @@ object NotificationGlassHook {
                 val pkg = param.args.getOrNull(1) as? String ?: return
                 val glass = mode(context)
                 if (glass == 0) return
-                val key = "$pkg:${original.width}:${context.resources.configuration.uiMode}"
-                val result = cache.get(key) ?: render(context, pkg, original, glass)?.also { cache.put(key, it); ours += it } ?: return
+                val style = if (glass == 2) glassStyle() else null
+                val key = "$pkg:${original.width}:${context.resources.configuration.uiMode}:$style"
+                val result = cache.get(key) ?: render(context, pkg, original, glass, style)?.also { cache.put(key, it); ours += it } ?: return
                 param.result = result
                 HookDiagnostics.applied("NotificationGlassHook", "status bar icon on glass")
             }
@@ -257,15 +259,24 @@ object NotificationGlassHook {
         return mode
     }
 
+    /** The home screen's glyphs on glass icons (Flux or iOS), null for the themed one; read live, like the launcher does. */
+    private fun glassStyle(): FluxIcons.GlassStyle? = FluxIcons.GlassStyle.of(SettingCache.int(ThemedIcons.SETTING_GLASS_GLYPH, 0))
+
     /**
-     * A package without a launcher activity (a watch plugin) has no component: its own application
-     * icon stands in, since vivo's flattened bitmap of it (a black tile) has no glyph to find.
+     * The same glass icon the home screen shows: with Flux or iOS glyphs picked there, the same
+     * [ThemedIcons.renderGlassFlux] over vivo's themed bitmap (its plate is the one the launcher
+     * gets), else the themed glyph. A package without a launcher activity (a watch plugin) has no
+     * component: its own application icon stands in, since vivo's flattened bitmap of it (a black
+     * tile) has no glyph to find.
      */
-    private fun render(context: Context, pkg: String, original: Bitmap, glass: Int): Bitmap? {
+    private fun render(context: Context, pkg: String, original: Bitmap, glass: Int, style: FluxIcons.GlassStyle?): Bitmap? {
         val component = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull()
         val appIcon = if (component == null) ThemedIcons.rawApplicationIcon(context, pkg) else null
         if (glass == 2) {
             val scale = (Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
+            if (style != null && component != null) {
+                ThemedIcons.renderGlassFlux(context, original, component, SystemGlyphs.keyOf(component.packageName, component.className), scale, style)?.let { return it }
+            }
             ThemedIcons.renderAospThemedLive(
                 context, appIcon ?: BitmapDrawable(context.resources, original), pkg, original.width, true, scale, original, component, original.height
             )?.let { return it }
