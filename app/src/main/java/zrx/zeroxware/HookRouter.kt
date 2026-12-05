@@ -55,6 +55,7 @@ object HookRouter {
                 guarded("AboutSpecsHook") { AboutSpecsHook.install() }
             }
             SMARTSHOT -> guarded("SystemNotices") { SystemNotices.installSmartShot() }
+            AospInstaller.PACKAGE -> guarded("AospInstaller") { AospInstaller.install(loader) }
             LAUNCHER -> {
                 guarded("ShakeToFall") { ShakeToFall.install(loader) }
                 guarded("IconParallax") { IconParallax.install(loader) }

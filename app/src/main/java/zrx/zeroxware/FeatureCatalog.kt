@@ -570,7 +570,12 @@ object FeatureCatalog {
                     help = Txt("Касание значка клавиатуры под клавиатурой, в полосе жестов, переключает на следующий язык или клавиатуру, как в AOSP; удержание открывает список vivo. " +
                         "Кнопка — часть каждой клавиатуры: при включении подтвердите в Vector доступ к клавиатурам, после этого они перезапустятся сами.",
                         "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the next language or keyboard, as on AOSP; holding it opens vivo's list. " +
-                        "The button is part of each keyboard: when turning this on, allow the keyboards in Vector; they then restart by themselves."))
+                        "The button is part of each keyboard: when turning this on, allow the keyboards in Vector; they then restart by themselves.")),
+                SwitchOption(AospInstaller.SETTING, Txt("Установщик AOSP", "AOSP installer"), Txt("Без проверки приложений vivo", "Without vivo's app check"),
+                    help = Txt("Установка APK идёт через экраны Android, как у Google Play: без внешнего источника vivo, облачной регистрации и проверки на вирусы, SuperGuard и списка запрета vivo. " +
+                        "Android сам спросит разрешение «Установка неизвестных приложений» у того, кто ставит. Удаление остаётся как у vivo. При включении подтвердите в Vector доступ к установщику.",
+                        "APKs install through Android's own screens, as Google Play's do: no vivo external-source prompt, cloud registration and virus check, SuperGuard or vivo's blocklist. " +
+                        "Android itself asks the installing app for \"Install unknown apps\". Uninstalling stays vivo's. When turning this on, allow the installer in Vector."))
             ))
         )
     ))

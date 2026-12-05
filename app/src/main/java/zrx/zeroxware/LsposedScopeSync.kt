@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 
 object ScopeTargets {
-    val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT)
+    val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT, AospInstaller.PACKAGE)
     fun required(context: Context): List<String> {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
@@ -22,15 +22,16 @@ object ScopeTargets {
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
             AboutSpecs.rows.any { !Settings.Global.getString(context.contentResolver, it.key).isNullOrEmpty() }) result.add(HookRouter.SETTINGS)
         if (Settings.Global.getInt(context.contentResolver, SystemNotices.SETTING_SCREENSHOT, 0) != 0) result.add(HookRouter.SMARTSHOT)
+        if (on(AospInstaller.SETTING)) result.add(AospInstaller.PACKAGE)
         // The switch key under the keyboard is drawn by each keyboard's own process.
         val keyboards = if (on(ImeSwitchKey.SETTING)) ImeSwitchKey.keyboards(context) else emptyList()
         return result.filter { it in allowed && (it == "android" || runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess) } +
             keyboards.filter { it !in result }
     }
 
-    /** Packages that load the module only once restarted after the scope took them in: they are running already. */
+    /** Packages that load the module only once restarted after the scope took them in: they may be running already. */
     fun restartAfterGrant(context: Context, approved: List<String>): List<String> =
-        approved.filter { it in ImeSwitchKey.keyboards(context) }
+        approved.filter { it == AospInstaller.PACKAGE || it in ImeSwitchKey.keyboards(context) }
 }
 
 data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList())
@@ -63,7 +64,7 @@ object LsposedScopeSync {
     }
     fun requestAgain() { lastRequest = emptyList(); requestMissing() }
 
-    /** A keyboard that was running when the scope took it in gets the module from its next start: it is stopped now. */
+    /** A keyboard or the installer running when the scope took it in gets the module from its next start: it is stopped now. */
     private fun restartGranted(app: Context, approved: List<String>) = worker.execute {
         val stale = ScopeTargets.restartAfterGrant(app, approved).filter { PACKAGE.matches(it) }
         if (stale.isEmpty()) return@execute
