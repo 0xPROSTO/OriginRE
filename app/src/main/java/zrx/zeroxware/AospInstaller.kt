@@ -1,5 +1,8 @@
 package zrx.zeroxware
 
+import android.content.Context
+import android.content.res.ColorStateList
+import android.widget.ProgressBar
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Modifier
 
@@ -22,6 +25,11 @@ import java.lang.reflect.Modifier
  *
  * The names are this build's (12.4.2.x, R8): a missing method or field skips the feature with a
  * diagnostic record, and vivo's flow stays.
+ *
+ * AOSP's screens draw their progress bars with Material Components in the light theme only
+ * (`PackageUtil.isMaterialDesignEnabled`: not night). At night they take plain `ProgressBar`s
+ * styled `?android:progressBarStyleHorizontal`, which vivo's dark dialog theme draws as a thick
+ * grey striped band; they get the framework's Material drawables instead ([fixProgressBars]).
  */
 object AospInstaller {
     const val PACKAGE = "com.android.packageinstaller"
@@ -33,6 +41,9 @@ object AospInstaller {
     private const val SPECIAL = "v"
     /** `InstallStart.b(boolean)`: checkDevicePolicyRestrictions, called just before the branch. */
     private const val POLICY = "b"
+    /** AOSP's one dialog for every install stage; its bars are kept in these fields. */
+    private const val SCREEN = "com.google.packageinstaller.v2.ui.fragments.InstallationFragment"
+    private val BARS = listOf("mIndeterminateProgressBar", "mProgressBar")
 
     fun install(loader: ClassLoader) {
         val start = runCatching { HookDiagnostics.findClass(START, false, loader) }.getOrElse {
@@ -56,5 +67,43 @@ object AospInstaller {
                 HookDiagnostics.applied(FEATURE, "install request sent to AOSP's installer")
             }
         })
+        runCatching { fixProgressBars(loader) }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "progress bars", it) }
+    }
+
+    private fun fixProgressBars(loader: ClassLoader) {
+        val screen = HookDiagnostics.findClass(SCREEN, false, loader)
+        val fields = BARS.mapNotNull { name -> runCatching { screen.getDeclaredField(name).apply { isAccessible = true } }.getOrNull() }
+        if (fields.size != BARS.size) return HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$SCREEN progress bar fields: ${fields.size}")
+        HookBridge.hookAllMethods(screen, "onCreateDialog", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                fields.forEach { field -> (field.get(param.thisObject) as? ProgressBar)?.let(::materialBar) }
+            }
+        })
+    }
+
+    /**
+     * A plain bar (the Material Components one of the light theme is left alone) gets the
+     * framework's Material drawables: a thin track with the moving segments, or the filled share
+     * of it, in the dialog's accent.
+     */
+    private fun materialBar(bar: ProgressBar) {
+        if (bar.javaClass != ProgressBar::class.java) return
+        val context = bar.context
+        fun drawable(name: String) = context.resources.getIdentifier(name, "drawable", "android").takeIf { it != 0 }
+            ?.let { runCatching { context.getDrawable(it) }.getOrNull() }
+        val accent = accent(context)
+        if (bar.isIndeterminate) {
+            bar.indeterminateDrawable = drawable("progress_indeterminate_horizontal_material") ?: return
+            accent?.let { bar.indeterminateTintList = it }
+        } else {
+            bar.progressDrawable = drawable("progress_horizontal_material") ?: return
+            accent?.let { bar.progressTintList = it; bar.progressBackgroundTintList = it }
+        }
+        HookDiagnostics.applied(FEATURE, "Material progress bar")
+    }
+
+    private fun accent(context: Context): ColorStateList? {
+        val values = context.obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent))
+        return try { values.getColorStateList(0) } finally { values.recycle() }
     }
 }
