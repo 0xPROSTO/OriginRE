@@ -11,12 +11,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * The keyboard switch key as on AOSP. Under the keyboard, in the gesture bar's strip, the IME
  * process draws its own navigation bar (`android.inputmethodservice.navigationbar.NavigationBarView`)
- * with a switch button (the globe). AOSP's tap switches to the next language or keyboard
+ * with a switch button (the globe). AOSP's tap walks every language of every keyboard
  * (`InputMethodService.onImeSwitchButtonClickFromClient` -> `InputMethodManagerService
- * .onImeSwitchButtonClickLocked`: the next subtype if there is one, else the picker). vivo's
+ * .onImeSwitchButtonClickLocked`: the next subtype in the whole list, else the picker). vivo's
  * framework gives the tap and the long press to its own quick-switch list instead
- * (`showVivoQuickSwitchImeView`). With [SETTING] on, a tap switches to the next one, and the long
- * press keeps vivo's list.
+ * (`showVivoQuickSwitchImeView`). With [SETTING] on, a tap switches to the next language of the
+ * keyboard in use (its next subtype), and the long press keeps vivo's list for another keyboard.
  *
  * The button lives in the keyboard's own process, so the keyboards are in the scope while the
  * setting is on ([keyboards], [ScopeTargets]); this is the only hook a keyboard gets.
@@ -56,10 +56,11 @@ object ImeSwitchKey {
                 if (param.args.getOrNull(2) != false || !SettingCache.on(SETTING)) return
                 val view = param.thisObject as? View ?: return
                 val service = inputMethod(view) ?: return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "no input method behind the bar")
-                // Nothing to switch to (one keyboard, one language): vivo's list, as AOSP shows its picker.
-                if (!service.switchToNextInputMethod(false)) return
+                // Only this keyboard's languages: other keyboards are for the long press. A keyboard
+                // with one language gets vivo's list, as AOSP shows its picker.
+                if (!service.switchToNextInputMethod(true)) return
                 param.result = null
-                HookDiagnostics.applied(FEATURE, "switch key: next input method")
+                HookDiagnostics.applied(FEATURE, "switch key: next language of the keyboard")
             }
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$NAV_BAR#$QUICK_SWITCH")

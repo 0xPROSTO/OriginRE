@@ -567,10 +567,10 @@ object FeatureCatalog {
             ), Txt("Если SystemUI дважды подряд упадёт с панелью AOSP, модуль сам вернёт панель vivo.", "If SystemUI crashes twice in a row with an AOSP panel, the module restores vivo's.")),
             Group(Txt("Как в AOSP", "As on AOSP"), listOf(
                 SwitchOption(ImeSwitchKey.SETTING, Txt("Глобус меняет язык", "Globe switches language"), Txt("Без списка клавиатур vivo", "Without vivo's keyboard list"),
-                    help = Txt("Касание значка клавиатуры под клавиатурой, в полосе жестов, переключает на следующий язык или клавиатуру, как в AOSP; удержание открывает список vivo. " +
+                    help = Txt("Касание значка клавиатуры под клавиатурой, в полосе жестов, переключает на следующий язык этой клавиатуры; удержание открывает список vivo, чтобы сменить клавиатуру. У клавиатуры с одним языком список открывает и касание. " +
                         "Кнопка — часть каждой клавиатуры: при включении подтвердите в Vector доступ к клавиатурам, после этого они перезапустятся сами. " +
                         "Чтобы не отмечать каждую новую клавиатуру, включите в Vector на странице ZeroXWare добавление новых приложений: всё, кроме клавиатур, ZeroXWare уберёт из списка сам.",
-                        "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the next language or keyboard, as on AOSP; holding it opens vivo's list. " +
+                        "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the keyboard's next language; holding it opens vivo's list to change the keyboard. For a keyboard with one language a tap opens the list too. " +
                         "The button is part of each keyboard: when turning this on, allow the keyboards in Vector; they then restart by themselves. " +
                         "To skip ticking every new keyboard, turn on including new apps on ZeroXWare's page in Vector: ZeroXWare takes everything but keyboards off the list itself.")),
                 SwitchOption(AospInstaller.SETTING, Txt("Установщик AOSP", "AOSP installer"), Txt("Без проверки приложений vivo", "Without vivo's app check"),
