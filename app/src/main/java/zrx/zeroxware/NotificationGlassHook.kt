@@ -1,6 +1,9 @@
 package zrx.zeroxware
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -59,14 +62,25 @@ object NotificationGlassHook {
                 val pkg = param.args.getOrNull(1) as? String ?: return
                 val glass = mode(context)
                 if (glass == 0) return
+                // A plugin without an icon of its own (the watch's, installed by Galaxy Wearable)
+                // wears the icon of the app it belongs to. vivo's icon of that app comes from
+                // calling the method again: this hook sits that nested call out (a DiagnosticHook
+                // runs once per thread), so the glass is drawn here, from the host's picture.
+                val hosted = hostOf(context, pkg)?.let { host ->
+                    runCatching { (param.method as java.lang.reflect.Method).invoke(param.thisObject, *param.args.clone().also { it[1] = host }) as? Bitmap }
+                        .getOrNull()?.takeUnless { it.isRecycled }?.let { host to it }
+                }
+                val (iconPkg, base) = hosted ?: (pkg to original)
                 val style = if (glass == 2) glassStyle() else null
-                val key = "$pkg:${original.width}:${context.resources.configuration.uiMode}:$style"
-                val result = cache.get(key) ?: render(context, pkg, original, glass, style)?.also { cache.put(key, it); ours += it } ?: return
+                val key = "$iconPkg:${base.width}:${context.resources.configuration.uiMode}:$style"
+                val result = cache.get(key) ?: render(context, iconPkg, base, glass, style)?.also { cache.put(key, it); ours += it } ?: return
                 param.result = result
-                HookDiagnostics.applied("NotificationGlassHook", "status bar icon on glass")
+                if (hosted != null) HookDiagnostics.applied("NotificationGlassHook", "plugin wears its host's icon: $pkg -> $iconPkg")
+                else HookDiagnostics.applied("NotificationGlassHook", "status bar icon on glass")
             }
         })
         runCatching { installSummaryIcons(loader) }.onFailure { HookDiagnostics.event("NotificationGlassHook", "INSTALL_ERROR", "summary icons", it) }
+        runCatching { installPluginIcons(loader) }.onFailure { HookDiagnostics.event("NotificationGlassHook", "INSTALL_ERROR", "plugin icons", it) }
         runCatching { installRowParts(loader) }.onFailure { HookDiagnostics.event("NotificationGlassHook", "INSTALL_ERROR", "row parts", it) }
     }
 
@@ -257,6 +271,85 @@ object NotificationGlassHook {
             else -> 1
         }
         return mode
+    }
+
+    private val hosts = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val shownAsApps: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * vivo's status bar takes an app's icon (`getStatusBarIcon` -> `getDefaultVivoThemeIcon`) only
+     * for a package with a home screen icon: `setRedrawStyleIcon` keeps the answer in `showAppCache`,
+     * false when `getLaunchIntentForPackage` is null, and then shows the notification's small icon
+     * on vivo's black tile. While notification icons are on glass, a plugin with a host ([hostOf])
+     * is marked as one with an icon there, so it gets the host's glass icon like every other app.
+     */
+    private fun installPluginIcons(loader: ClassLoader) {
+        val helper = HookDiagnostics.findClass(REDRAW_HELPER, false, loader)
+        val shown = helper.getDeclaredField("showAppCache").apply { isAccessible = true }
+        val context = helper.getDeclaredField("mContext").apply { isAccessible = true }
+        HookBridge.hookAllMethods(helper, "setRedrawStyleIcon", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                val pkg = sbnOf(param.args.firstOrNull())?.packageName ?: return
+                @Suppress("UNCHECKED_CAST") val cache = shown.get(param.thisObject) as? MutableMap<Any?, Any?> ?: return
+                val app = context.get(param.thisObject) as? Context ?: return
+                if (mode(app) == 0) {
+                    // Glass turned off: vivo decides again.
+                    if (shownAsApps.remove(pkg)) cache.remove(pkg)
+                    return
+                }
+                if (cache[pkg] == true || hostOf(app, pkg) == null) return
+                cache[pkg] = true
+                shownAsApps += pkg
+                HookDiagnostics.applied("NotificationGlassHook", "plugin shown with an app icon in the status bar: $pkg")
+            }
+        })
+    }
+
+
+    /** Stores, installers and file managers install apps for others: their icon is no plugin's. */
+    private val NOT_HOSTS = setOf(
+        "com.android.vending", "com.bbk.appstore", "com.vivo.appstore", "com.android.packageinstaller",
+        "com.google.android.packageinstaller", "com.android.shell", "com.android.filemanager", "com.google.android.apps.nbu.files",
+    )
+
+    /**
+     * The app a downloaded package without a home screen icon belongs to; null for everything
+     * else. Galaxy Wearable installs a plugin per watch (`com.samsung.wearable.watch7plugin`), and
+     * the plugin posts the watch's notifications with its own black "Wear" tile.
+     *
+     * The app that asked for the install (`InstallSourceInfo.originatingPackageName`) says it, but
+     * only to a caller holding INSTALL_PACKAGES, which SystemUI does not. Then the host is the
+     * downloaded app with an icon, signed with the same key, that declares the most of the
+     * permissions the package asks for: Galaxy Wearable declares a dozen of the plugin's, Samsung's
+     * Smart Switch (signed alike, it backs the watch up) one. A tie names no host.
+     */
+    private fun hostOf(context: Context, pkg: String): String? = hosts.getOrPut(pkg) {
+        runCatching { findHost(context.packageManager, pkg) }
+            .onFailure { HookDiagnostics.event("NotificationGlassHook", "NOT_APPLIED", "plugin host of $pkg", it) }.getOrNull() ?: ""
+    }.takeIf { it.isNotEmpty() }
+
+    private fun findHost(pm: PackageManager, pkg: String): String? {
+        val info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
+        val app = info.applicationInfo ?: return null
+        if (app.flags and ApplicationInfo.FLAG_SYSTEM != 0 || pm.getLaunchIntentForPackage(pkg) != null) return null
+        fun hasIcon(host: String) = runCatching { pm.getLaunchIntentForPackage(host) }.getOrNull() != null
+        runCatching { pm.getInstallSourceInfo(pkg) }.getOrNull()?.let { source ->
+            listOfNotNull(source.originatingPackageName, source.initiatingPackageName)
+                .firstOrNull { it != pkg && it !in NOT_HOSTS && hasIcon(it) }?.let { return it }
+        }
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val signedAlike = pm.queryIntentActivities(launcher, 0).map { it.activityInfo.applicationInfo }
+            .filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 && it.packageName != pkg }
+            .map { it.packageName }.distinct()
+            .filter { pm.checkSignatures(pkg, it) == PackageManager.SIGNATURE_MATCH }
+        val asked = info.requestedPermissions.orEmpty().toSet()
+        val ties = signedAlike.associateWith { host ->
+            runCatching { pm.getPackageInfo(host, PackageManager.GET_PERMISSIONS).permissions.orEmpty().count { it.name in asked } }.getOrDefault(0)
+        }
+        val ranked = ties.entries.sortedByDescending { it.value }
+        return ranked.firstOrNull()?.takeIf { it.value > (ranked.getOrNull(1)?.value ?: -1) }?.key.also {
+            HookDiagnostics.event("NotificationGlassHook", "HOST", "$pkg: permissions shared with apps signed alike $ties -> $it")
+        }
     }
 
     /** The home screen's glyphs on glass icons (Flux or iOS), null for the themed one; read live, like the launcher does. */
