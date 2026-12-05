@@ -16,7 +16,12 @@ class OriginOs7Entry : XposedModule() {
     }
     override fun onPackageReady(param: PackageReadyParam) {
         if (param.packageName == "android" && process != "system_server") return
-        if (param.packageName !in ScopeTargets.allowed) return
+        if (param.packageName !in ScopeTargets.allowed) {
+            // Any other package in the scope is a keyboard asked for by the AOSP switch key ([ScopeTargets.required]): that hook only.
+            if (param.isFirstPackage && installed.add(param.classLoader)) runCatching { ImeSwitchKey.install() }
+                .onFailure { HookDiagnostics.event("entry", "INSTALL_ERROR", param.packageName, it) }
+            return
+        }
         if (!installed.add(param.classLoader)) return
         runCatching { HookRouter.handle(HookPackage(param.packageName, process, param.classLoader)) }
             .onFailure { HookDiagnostics.event("entry", "INSTALL_ERROR", param.packageName, it) }

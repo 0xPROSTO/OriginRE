@@ -22,8 +22,15 @@ object ScopeTargets {
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
             AboutSpecs.rows.any { !Settings.Global.getString(context.contentResolver, it.key).isNullOrEmpty() }) result.add(HookRouter.SETTINGS)
         if (Settings.Global.getInt(context.contentResolver, SystemNotices.SETTING_SCREENSHOT, 0) != 0) result.add(HookRouter.SMARTSHOT)
-        return result.filter { it in allowed && (it == "android" || runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess) }
+        // The switch key under the keyboard is drawn by each keyboard's own process.
+        val keyboards = if (on(ImeSwitchKey.SETTING)) ImeSwitchKey.keyboards(context) else emptyList()
+        return result.filter { it in allowed && (it == "android" || runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess) } +
+            keyboards.filter { it !in result }
     }
+
+    /** Packages that load the module only once restarted after the scope took them in: they are running already. */
+    fun restartAfterGrant(context: Context, approved: List<String>): List<String> =
+        approved.filter { it in ImeSwitchKey.keyboards(context) }
 }
 
 data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList())
@@ -55,6 +62,16 @@ object LsposedScopeSync {
         })
     }
     fun requestAgain() { lastRequest = emptyList(); requestMissing() }
+
+    /** A keyboard that was running when the scope took it in gets the module from its next start: it is stopped now. */
+    private fun restartGranted(app: Context, approved: List<String>) = worker.execute {
+        val stale = ScopeTargets.restartAfterGrant(app, approved).filter { PACKAGE.matches(it) }
+        if (stale.isEmpty()) return@execute
+        runCatching { ProcessBuilder("su", "-c", stale.joinToString("; ") { "am force-stop $it" }).redirectErrorStream(true).start().waitFor() }
+            .onFailure { Log.w("ZeroXWareScope", "restart after grant failed", it) }
+    }
+
+    private val PACKAGE = Regex("[A-Za-z0-9_.]+")
     fun requestMissing() { worker.execute {
         val app = context ?: return@execute
         val framework = service ?: return@execute
@@ -68,7 +85,12 @@ object LsposedScopeSync {
             val currentRequest = ++requestId
             Log.i("ZeroXWareScope", "requestScope=$missing")
             framework.requestScope(missing, object : XposedService.OnScopeEventListener {
-                override fun onScopeRequestApproved(approved: List<String>) { ++requestId; Log.i("ZeroXWareScope", "Scope approved: $approved"); requestMissing() }
+                override fun onScopeRequestApproved(approved: List<String>) {
+                    ++requestId
+                    Log.i("ZeroXWareScope", "Scope approved: $approved")
+                    restartGranted(app, approved)
+                    requestMissing()
+                }
                 override fun onScopeRequestFailed(message: String) { ++requestId; Log.e("ZeroXWareScope", message); mutableState.value = ScopeState(true, "Vector: $message", granted) }
             })
             handler.postDelayed({

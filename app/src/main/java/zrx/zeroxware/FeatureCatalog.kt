@@ -551,7 +551,7 @@ object FeatureCatalog {
     )
 
     private val controls = Section(Icons.Rounded.TouchApp, Page(
-        "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, панели AOSP", "Back gesture, assistant, AOSP panels"),
+        "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, AOSP", "Back gesture, assistant, AOSP"),
         groups = listOf(
             Group(Txt("Жесты", "Gestures"), listOf(
                 BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture"))
@@ -564,7 +564,14 @@ object FeatureCatalog {
             Group(Txt("Панели AOSP", "AOSP panels"), listOf(
                 SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель Android", "Android's own panel"), restart = Restart.SYSTEMUI),
                 SwitchOption(Keys.AOSP_POWER_MENU, Txt("Меню питания", "Power menu"), Txt("Штатное меню Android", "Android's own menu"), restart = Restart.SYSTEMUI)
-            ), Txt("Если SystemUI дважды подряд упадёт с панелью AOSP, модуль сам вернёт панель vivo.", "If SystemUI crashes twice in a row with an AOSP panel, the module restores vivo's."))
+            ), Txt("Если SystemUI дважды подряд упадёт с панелью AOSP, модуль сам вернёт панель vivo.", "If SystemUI crashes twice in a row with an AOSP panel, the module restores vivo's.")),
+            Group(Txt("Как в AOSP", "As on AOSP"), listOf(
+                SwitchOption(ImeSwitchKey.SETTING, Txt("Глобус меняет язык", "Globe switches language"), Txt("Без списка клавиатур vivo", "Without vivo's keyboard list"),
+                    help = Txt("Касание значка клавиатуры под клавиатурой, в полосе жестов, переключает на следующий язык или клавиатуру, как в AOSP; удержание открывает список vivo. " +
+                        "Кнопка — часть каждой клавиатуры: при включении подтвердите в Vector доступ к клавиатурам, после этого они перезапустятся сами.",
+                        "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the next language or keyboard, as on AOSP; holding it opens vivo's list. " +
+                        "The button is part of each keyboard: when turning this on, allow the keyboards in Vector; they then restart by themselves."))
+            ))
         )
     ))
 
