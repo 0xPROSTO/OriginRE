@@ -48,8 +48,12 @@ class SwitchOption(
     key: String, title: Txt, summary: Txt?, val default: Boolean = false, restart: Restart? = null,
     visible: (Values) -> Boolean = { true }, help: Txt? = null,
     /** A second process that needs the restart too. */
-    val restartToo: Restart? = null
-) : Option(key, title, summary, restart, visible, help)
+    val restartToo: Restart? = null,
+    /** What "on" writes: 1 for the module's own keys, another value for a key of Android's own. */
+    val onValue: String = "1"
+) : Option(key, title, summary, restart, visible, help) {
+    fun value(on: Boolean) = if (on) onValue else "0"
+}
 
 /** A slider shows its name and value only; what it does goes to [help], behind the info button. */
 class SliderOption(
@@ -124,6 +128,12 @@ object Keys {
     const val LOCK_NOTIFICATIONS_OVERLAP = "zeroxware_lock_notifications_overlap"
     const val AOSP_VOLUME = "zeroxware_aosp_volume"
     const val AOSP_POWER_MENU = "zeroxware_aosp_power_menu"
+    /**
+     * Android's own setting for power + volume up (`Settings.Global.KEY_CHORD_POWER_VOLUME_UP`):
+     * 0 nothing (vivo's default), 1 mute, 2 the power menu. `KeyGestureController` reads it live.
+     */
+    const val POWER_VOLUME_UP = "key_chord_power_volume_up"
+    const val POWER_VOLUME_UP_MENU = "2"
     /** Stamp of the own About phone banner; 0 or missing keeps vivo's. */
     const val ABOUT_BANNER = "zeroxware_about_banner"
 
@@ -579,12 +589,11 @@ object FeatureCatalog {
             Group(Txt("Боковые кнопки", "Side keys"), listOf(
                 PageOption(popOutPage),
                 SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Gemini на кнопке питания", "Gemini on power hold"), Txt("Удержание 0,5 с вместо меню питания", "0.5 s hold instead of the power menu"),
-                    help = Txt("Питание + громкость вверх по-прежнему открывают меню питания.", "Power + volume up still opens the power menu.")),
-                SwitchOption(PowerMenuChord.SETTING, Txt("Меню питания громкостью", "Power menu on volume keys"), Txt("Громкость вниз и вверх вместе", "Volume down and up together"),
-                    help = Txt("Одновременное нажатие обеих кнопок громкости открывает меню питания — то же, что питание + громкость вверх. Сочетание заменяет быстрое включение спец. возможностей двумя кнопками громкости. " +
-                        "Пока функция включена, громкость отзывается до 0,15 с позже: система ждёт, не нажата ли вторая кнопка. Нужен «Системный фреймворк» в Vector; системный сервер берёт модуль и его новую версию только при загрузке телефона.",
-                        "Pressing both volume keys together opens the power menu, the one power + volume up opens. The chord replaces the accessibility shortcut on both volume keys. " +
-                        "While it is on, volume reacts up to 0.15 s later: the system waits for the other key. Needs System Framework in Vector; the system server takes the module and a new version of it only when the phone boots."))
+                    help = Txt("Меню питания тогда открывает сочетание питания и громкости вверх, если оно включено ниже.", "The power menu is then on power + volume up, if that is on below.")),
+                SwitchOption(Keys.POWER_VOLUME_UP, Txt("Меню питания: питание + громкость вверх", "Power menu: power + volume up"), Txt("Обе кнопки вместе, как на Pixel", "Both keys together, as on a Pixel"),
+                    onValue = Keys.POWER_VOLUME_UP_MENU,
+                    help = Txt("Нажмите питание и громкость вверх вместе — откроется меню питания. Это настройка самого Android, у vivo она выключена: модуль для неё не нужен, действует сразу и без перезагрузки.",
+                        "Press power and volume up together to open the power menu. It is Android's own setting, off on vivo: it needs no module and works at once, without a reboot."))
             )),
             Group(Txt("Панели AOSP", "AOSP panels"), listOf(
                 SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель Android", "Android's own panel"), restart = Restart.SYSTEMUI),

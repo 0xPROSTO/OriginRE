@@ -621,7 +621,7 @@ private fun Lines(
                     is Line.Header -> PageHeader(line.id, state.values, Modifier.padding(bottom = 12.dp))
                     is Line.Master -> MainSwitch(
                         page.title.toString(), state.values.on(line.option.key, line.option.default), flash == line.key
-                    ) { model.set(line.option, if (it) "1" else "0") }
+                    ) { model.set(line.option, line.option.value(it)) }
                     is Line.Text -> when (line.kind) {
                         Line.Kind.INTRO -> Intro(line.text.toString())
                         Line.Kind.LABEL -> SectionLabel(line.text.toString(), first = line === lines.first())
@@ -646,7 +646,7 @@ private fun SettingRow(option: Option, place: Place, flash: Boolean, state: UiSt
     val summary = option.summary?.toString()
     val help = option.help?.toString()
     when (option) {
-        is SwitchOption -> SwitchRow(title, summary, values.on(option.key, option.default), place, help, flash) { model.set(option, if (it) "1" else "0") }
+        is SwitchOption -> SwitchRow(title, summary, values.on(option.key, option.default), place, help, flash) { model.set(option, option.value(it)) }
         is SliderOption -> SliderRow(title, values.int(option.key, option.default), option.default, option.range, option.typed, option.unit, place, help,
             option.ends?.let { it.first.toString() to it.second.toString() }, flash) { model.set(option, it.toString()) }
         is ChoiceOption -> {
@@ -661,7 +661,7 @@ private fun SettingRow(option: Option, place: Place, flash: Boolean, state: UiSt
             val now = if (option.page.id == FeatureCatalog.ICONS) t("Сейчас: ", "Now: ") + IconLook.title(IconLook.used(values), state.icons.packs) else summary
             LinkRow(title, now, place, checked = master?.let { values.on(it.key, it.default) }, flash = flash,
                 trailing = if (master == null) ({ Chevron() }) else null,
-                onChange = { on -> master?.let { model.set(it, if (on) "1" else "0") } }) { open(Routes.page(option.page.id)) }
+                onChange = { on -> master?.let { model.set(it, it.value(on)) } }) { open(Routes.page(option.page.id)) }
         }
         is ShortcutOption -> LinkRow(title, summary, place, trailing = { Chevron() }) { open(Routes.page(option.page, option.focus)) }
         is BlockOption -> SettingBlock(option, place, flash, state, model)

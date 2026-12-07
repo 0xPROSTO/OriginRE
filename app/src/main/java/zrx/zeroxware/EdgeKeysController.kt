@@ -93,6 +93,7 @@ internal class EdgeKeysController(private val context: Context) {
         if (realDown[key] == down) return
         realDown[key] = down
         if (key == KEY_POWER) {
+            if (down) powerDownAt = SystemClock.uptimeMillis()
             main.removeCallbacks(assistantTimer)
             if (down && assistant) main.postDelayed(assistantTimer, ASSIST_HOLD_MS)
         }
@@ -196,8 +197,15 @@ internal class EdgeKeysController(private val context: Context) {
         main.postDelayed(guessedRelease[key], holdMs)
     }
 
-    /** Power is held with the assistant on; power together with volume up keeps vivo's menu. */
-    fun powerHeldForAssistant() = assistant && realDown[KEY_POWER] && !realDown[KEY_VOLUME_UP]
+    private var powerDownAt = 0L
+
+    /**
+     * Power is held with the assistant on. Power together with volume up opens the power menu
+     * ([Keys.POWER_VOLUME_UP]) within the chord's 150 ms, sometimes before volume up's edge gets
+     * here: a menu that soon after the press is the chord, not a hold.
+     */
+    fun powerHeldForAssistant() = assistant && realDown[KEY_POWER] && !realDown[KEY_VOLUME_UP] &&
+        SystemClock.uptimeMillis() - powerDownAt >= CHORD_GRACE_MS
 
     /**
      * vivo sleeps on the power key's release unless its gesture detector dropped the press, which
@@ -276,6 +284,8 @@ internal class EdgeKeysController(private val context: Context) {
         /** After the screen starts waking, how long presses are taken for the one that woke it. */
         const val WAKE_QUIET_MS = 600L
         const val ASSIST_HOLD_MS = 500L
+        /** Past `KeyCombinationManager`'s 150 ms for the second key, short of the 500 ms hold. */
+        const val CHORD_GRACE_MS = 250L
         const val ASSIST_SLEEP_GRACE_MS = 1500L
         /** PowerManager.WAKE_REASON_APPLICATION. */
         const val WAKE_REASON_APPLICATION = 2
