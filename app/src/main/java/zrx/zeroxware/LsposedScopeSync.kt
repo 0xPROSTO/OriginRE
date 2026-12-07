@@ -36,9 +36,8 @@ object ScopeTargets {
     }
 
     /**
-     * Packages in the scope the module does nothing in: neither a target nor a keyboard. With
-     * Vector's "include new apps" on for ZeroXWare, every app installed from then on lands in the
-     * scope, so a downloaded keyboard needs no grant; the rest leave it again.
+     * Packages in the scope the module does nothing in: neither a target nor a keyboard (one taken
+     * in by Vector's "include new apps", say). They leave the scope again.
      */
     fun unused(context: Context, granted: Collection<String>): List<String> {
         val keyboards = ImeSwitchKey.installed(context)
@@ -106,8 +105,7 @@ object LsposedScopeSync {
         val app = context ?: return@execute
         val framework = service ?: return@execute
         runCatching {
-            val scope = framework.scope
-            ScopeTargets.unused(app, scope).filter { PACKAGE.matches(it) }.takeIf { it.isNotEmpty() }?.let { unused ->
+            ScopeTargets.unused(app, framework.scope).filter { PACKAGE.matches(it) }.takeIf { it.isNotEmpty() }?.let { unused ->
                 Log.i("ZeroXWareScope", "removeScope=$unused")
                 runCatching { framework.removeScope(unused) }.onFailure { Log.w("ZeroXWareScope", "removeScope failed", it) }
             }
