@@ -2,10 +2,18 @@ package zrx.zeroxware
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -19,7 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * keyboard in use (its next subtype), and the long press keeps vivo's list for another keyboard.
  *
  * The button lives in the keyboard's own process, so the keyboards are in the scope while the
- * setting is on ([keyboards], [ScopeTargets]); this is the only hook a keyboard gets.
+ * setting is on ([keyboards], [ScopeTargets]). A keyboard gets two hooks, both on framework classes
+ * of its bar: the switch key, and the tint of the bar's buttons ([installBarTint]).
  */
 object ImeSwitchKey {
     const val SETTING = "zeroxware_ime_switch_next"
@@ -39,7 +48,10 @@ object ImeSwitchKey {
             .map { it.packageName }.distinct().filter { it !in NOT_KEYBOARDS }
     }.getOrDefault(emptyList())
 
-    /** Packages of every installed keyboard, enabled or not: a new one stays in the scope until the user turns it on. */
+    /**
+     * Packages of every installed keyboard, enabled or not: one newly in the scope is restarted
+     * ([ScopeTargets.restartAfterGrant]), and one not yet turned on stays in it ([ScopeTargets.unused]).
+     */
     fun installed(context: Context): Set<String> = runCatching {
         context.getSystemService(InputMethodManager::class.java).inputMethodList.map { it.packageName }.toSet() - NOT_KEYBOARDS
     }.getOrDefault(emptySet())
@@ -64,7 +76,146 @@ object ImeSwitchKey {
             }
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$NAV_BAR#$QUICK_SWITCH")
+        runCatching { installBarTint() }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "bar tint", it) }
     }
+
+    /**
+     * The bar's buttons (globe, hide) are dark or light by vivo's `NavigationBarController
+     * .calculateTargetDarkIntensity`. On vivo's quick switch path (`InputMethodService
+     * .supportQuickSwitchIme`) that is the bar colour of the keyboard's window when it has one, else
+     * a flag the system sends with the button flags (16, `mIconUseBlackColor`), which does not follow
+     * the keyboard's own background. A keyboard drawing its background under a clear bar (Gboard)
+     * got dark buttons on its dark keys now and then. With [SETTING] on, there and with a clear bar,
+     * the buttons follow the keyboard's background under the bar instead ([BarSample]). The AOSP
+     * path follows the keyboard's own light bar flag and is left alone.
+     */
+    private fun installBarTint() {
+        val controller = HookDiagnostics.findClass(CONTROLLER, false, View::class.java.classLoader)
+        fun field(name: String) = controller.getDeclaredField(name).apply { isAccessible = true }
+        val frameField = field("mNavigationBarFrame")
+        val lastColor = field("mLastNavColor")
+        val serviceField = field("mService")
+        val destroyed = field("mDestroyed")
+        val quickSwitch = InputMethodService::class.java.getDeclaredMethod("supportQuickSwitchIme").apply { isAccessible = true }
+        val setTint = controller.getDeclaredMethod("setIconTintInternal", Float::class.javaPrimitiveType).apply { isAccessible = true }
+        // vivo's quick switch path took the tint from its flag: the keyboard's window has no bar colour.
+        fun byFlag(self: Any) = quickSwitch.invoke(serviceField.get(self)) == true && Color.alpha(lastColor.getInt(self)) == 0
+        val hooked = HookBridge.hookAllMethods(controller, "calculateTargetDarkIntensity", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val self = param.thisObject
+                if (param.result !is Float || !SettingCache.on(SETTING) || !byFlag(self)) return
+                val frame = frameField.get(self) as? View ?: return
+                val service = serviceField.get(self) as? InputMethodService ?: return
+                val sample = samples.getOrPut(frame) { BarSample(frame) }
+                sample.light?.let {
+                    param.result = if (it) 1f else 0f
+                    HookDiagnostics.applied(FEATURE, "bar buttons by the keyboard's background")
+                }
+                sample.refresh(service) { light ->
+                    // Read when copied: the keyboard may have set a bar colour, or the bar gone, meanwhile.
+                    if (destroyed.getBoolean(self) || frameField.get(self) !== frame || !SettingCache.on(SETTING) || !byFlag(self)) return@refresh
+                    runCatching { setTint.invoke(self, if (light) 1f else 0f) }
+                }
+            }
+        })
+        if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#calculateTargetDarkIntensity")
+    }
+
+    /** The keyboard bars of this process (main thread only). */
+    private val samples = WeakHashMap<View, BarSample>()
+
+    /**
+     * Whether the keyboard is light under the middle of the bar (no buttons there), copied from the
+     * window's surface with [PixelCopy]: what is on screen, without drawing the keyboard's views
+     * again. Read at most once in [REREAD_MS]; while nothing is drawn there yet, again every
+     * [RETRY_MS], [TRIES] times. [light] is null until read, and when the keyboard is translucent
+     * there: what is under the window is unknown, so vivo's choice stays.
+     */
+    private class BarSample(private val frame: View) {
+        var light: Boolean? = null
+            private set
+        private var readAt = 0L
+        private var busy = false
+        private var tries = 0
+
+        /** [changed] gets a new reading that differs from [light]. */
+        fun refresh(service: InputMethodService, changed: (Boolean) -> Unit) {
+            if (busy || readAt != 0L && SystemClock.uptimeMillis() - readAt < REREAD_MS) return
+            busy = true
+            tries = 0
+            read(service, changed)
+        }
+
+        private fun read(service: InputMethodService, changed: (Boolean) -> Unit) {
+            val window = service.window?.window
+            if (window == null || !frame.isAttachedToWindow || frame.width == 0 || frame.height == 0) return retry(service, changed)
+            val at = IntArray(2).also(frame::getLocationInWindow)
+            val x = at[0] + frame.width / 2
+            val y = at[1] + frame.height / 2
+            val rect = Rect(x - SAMPLE / 2, y - SAMPLE / 2, x + SAMPLE / 2, y + SAMPLE / 2)
+            val probe = Bitmap.createBitmap(SAMPLE, SAMPLE, Bitmap.Config.ARGB_8888)
+            runCatching {
+                PixelCopy.request(window, rect, probe, { result ->
+                    val seen = if (result == PixelCopy.SUCCESS) classify(probe) else NOT_DRAWN
+                    probe.recycle()
+                    if (seen == NOT_DRAWN) return@request retry(service, changed)
+                    done()
+                    val value = if (seen == TRANSLUCENT) null else seen == LIGHT
+                    val old = light
+                    light = value
+                    if (value != null && value != old) changed(value)
+                }, handler)
+            }.onFailure {
+                // No surface yet.
+                probe.recycle()
+                retry(service, changed)
+            }
+        }
+
+        private fun retry(service: InputMethodService, changed: (Boolean) -> Unit) {
+            if (++tries > TRIES) return done()
+            handler.postDelayed({ read(service, changed) }, RETRY_MS)
+        }
+
+        private fun done() {
+            busy = false
+            readAt = SystemClock.uptimeMillis()
+        }
+
+        private val handler get() = frame.handler ?: Handler(Looper.getMainLooper())
+
+        private fun classify(probe: Bitmap): Int {
+            var sum = 0f
+            var drawn = 0
+            var translucent = false
+            for (py in 0 until SAMPLE) for (px in 0 until SAMPLE) {
+                val c = probe.getPixel(px, py)
+                val alpha = Color.alpha(c)
+                if (alpha < 255) translucent = true
+                if (alpha == 0) continue
+                drawn++
+                sum += 0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)
+            }
+            return when {
+                drawn == 0 -> NOT_DRAWN
+                translucent -> TRANSLUCENT
+                sum / drawn >= LIGHT_GRAY -> LIGHT
+                else -> DARK
+            }
+        }
+    }
+
+    private const val CONTROLLER = "android.inputmethodservice.NavigationBarController"
+    private const val SAMPLE = 6
+    /** vivo's own line between a light and a dark bar colour. */
+    private const val LIGHT_GRAY = 194f
+    private const val REREAD_MS = 1000L
+    private const val RETRY_MS = 100L
+    private const val TRIES = 20
+    private const val NOT_DRAWN = 0
+    private const val TRANSLUCENT = 1
+    private const val DARK = 2
+    private const val LIGHT = 3
 
     /** The bar is built on the input method service's context (NavigationBarController passes it). */
     private fun inputMethod(view: View): InputMethodService? {
