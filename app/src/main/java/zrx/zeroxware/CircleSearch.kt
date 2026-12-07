@@ -1,0 +1,282 @@
+package zrx.zeroxware
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.MotionEvent
+import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.util.WeakHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Google's Circle to Search on the gesture bar, as on vivo's global phones.
+ *
+ * vivo's launcher carries the global long press of the bottom gesture area
+ * (`GoogleCircleSearchInputConsumer`: 400 ms still in `NavigationTouchRegionHelper`'s circle search
+ * region, then the haptic and `GoogleCircleSearchController.invokeOmni(context, 1)`), but picks it
+ * only on global firmware (`FeatureUtils.isOversea()`); the CN build takes its own
+ * `CircleSearchInputConsumer` (vivo's copilot, `g.M()`), and its `invokeOmni` is an empty stub
+ * (`@RestrictedUsage(supportRegions = 1)`). The region is the bottom gesture strip whether or not
+ * the bar is drawn, so with the bar hidden the long press works the same; vivo's copilot path
+ * gives up there (`shouldShowForceNotice`).
+ *
+ * In the launcher ([installLauncher]): [SETTING] makes the long press vivo's global one (the CN
+ * consumer hands its events to a global twin) and makes `invokeOmni` start Android's contextual
+ * search (`ContextualSearchManager.startContextualSearch`, entrypoint 1: long press of the nav handle).
+ *
+ * In system_server ([installSystemServer]): AOSP's `ContextualSearchManagerService` starts only when
+ * `config_defaultContextualSearchPackageName` is set, and the CN build leaves it empty. The service
+ * is started at boot with [SETTING] on, or on the spot when it is turned on later; it then sends the
+ * screenshot to the Google app (its constructor also writes that package to `Settings.Secure`
+ * `contextual_search_package`), and the launcher may call it (it lacks ACCESS_CONTEXTUAL_SEARCH). Testing without
+ * the launcher: `cmd contextual_search` (the service's shell command).
+ *
+ * In the Google app ([installGoogle]): Google turns Circle to Search on per device on its servers
+ * ("Omni invocation failed: not enabled"); with [SETTING_PIXEL] the app sees a Pixel's make and model.
+ */
+object CircleSearch {
+    const val SETTING = "zeroxware_circle_search"
+    /** On by default: the Google app sees a Pixel 9 Pro while Circle to Search is on. */
+    const val SETTING_PIXEL = "zeroxware_circle_search_pixel"
+    const val GOOGLE = "com.google.android.googlequicksearchbox"
+    private const val FEATURE = "CircleSearch"
+
+    private const val SERVICE = "contextual_search"
+    private const val SERVICE_CLASS = "com.android.server.contextualsearch.ContextualSearchManagerService"
+    private const val SERVICE_MANAGER = "com.android.server.SystemServiceManager"
+    private const val ACTION = "android.app.contextualsearch.action.LAUNCH_CONTEXTUAL_SEARCH"
+    /** `ContextualSearchManager.ENTRYPOINT_LONG_PRESS_NAV_HANDLE`, what vivo passes too. */
+    private const val ENTRY_NAV_HANDLE = 1
+    /** System components the service lets start a search: SystemUI, the launcher. */
+    private const val CALLER_PERMISSION = "android.permission.STATUS_BAR"
+    private const val LAUNCHER = "com.bbk.launcher2"
+
+    private val inSystemServer = AtomicBoolean(false)
+    private val inLauncher = AtomicBoolean(false)
+    private val inGoogle = AtomicBoolean(false)
+
+    // ------------------------------------------------------------------ system_server
+
+    fun installSystemServer(loader: ClassLoader) {
+        if (!inSystemServer.compareAndSet(false, true)) return
+        val service = runCatching { HookDiagnostics.findClass(SERVICE_CLASS, false, loader) }.getOrElse { return }
+
+        // Boot: SystemServer starts the service only when the package config string is set, in a check
+        // small enough for ART to inline. It is started here instead once the settings are read (boot
+        // phase 550; it needs no boot phase of its own), and on the spot when the switch is turned on.
+        ServerSettings.watch(loader, SETTING) { on -> if (on) startService(loader, service) }
+
+        // The package the screenshot goes to: the config string, empty on CN.
+        val name = HookBridge.hookAllMethods(service, "getContextualSearchPackageName", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                if ((param.result as? String).isNullOrEmpty() && ServerSettings.on(SETTING)) param.result = GOOGLE
+            }
+        })
+        // SystemUI and the launcher hold STATUS_BAR but not ACCESS_CONTEXTUAL_SEARCH.
+        val permission = HookBridge.hookAllMethods(service, "enforcePermission", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                if (!ServerSettings.on(SETTING)) return
+                val context = ServerSettings.context() ?: return
+                val allowed = context.checkCallingPermission(CALLER_PERMISSION) == PackageManager.PERMISSION_GRANTED ||
+                    context.packageManager.getNameForUid(android.os.Binder.getCallingUid()) == LAUNCHER
+                if (!allowed) return
+                param.result = null
+                HookDiagnostics.applied(FEATURE, "contextual search started by a system component")
+            }
+        })
+        // Callers ask before showing anything; AOSP also wants Google's feature flag declared.
+        runCatching {
+            val stub = HookDiagnostics.findClass("$SERVICE_CLASS\$ContextualSearchManagerStub", false, loader)
+            HookBridge.hookAllMethods(stub, "isContextualSearchAvailable", object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (param.result == true || !ServerSettings.on(SETTING)) return
+                    val context = ServerSettings.context() ?: return
+                    param.result = googleResolves(context)
+                }
+            })
+        }
+        if (name.isEmpty() || permission.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$SERVICE_CLASS: package ${name.size}, permission ${permission.size}")
+        else HookDiagnostics.event(FEATURE, "INSTALLED", "system_server")
+    }
+
+    /** `SystemServiceManager.startService(Class)`, on system_server's main thread; skipped once the service runs. */
+    private fun startService(loader: ClassLoader, service: Class<*>) = runCatching {
+        val registry = Class.forName("android.os.ServiceManager")
+        if (registry.getMethod("checkService", String::class.java).invoke(null, SERVICE) != null) return@runCatching
+        val manager = loader.loadClass(SERVICE_MANAGER)
+        val services = loader.loadClass("com.android.server.LocalServices").getMethod("getService", Class::class.java).invoke(null, manager)
+            ?: return@runCatching HookDiagnostics.event(FEATURE, "NOT_APPLIED", "no SystemServiceManager in LocalServices")
+        manager.getMethod("startService", Class::class.java).invoke(services, service)
+        HookDiagnostics.applied(FEATURE, "contextual search service started")
+    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "start contextual search service", it) }
+
+    private fun googleResolves(context: Context) = runCatching {
+        context.packageManager.queryIntentActivities(Intent(ACTION).setPackage(GOOGLE), PackageManager.MATCH_ALL).isNotEmpty()
+    }.getOrDefault(false)
+
+    // ------------------------------------------------------------------ launcher
+
+    private const val CONSUMER = "com.android.quickstep.circlesearch.CircleSearchInputConsumer"
+    private const val GLOBAL_CONSUMER = "com.android.quickstep.circlesearch.GoogleCircleSearchInputConsumer"
+    private const val CONTROLLER = "com.android.quickstep.circlesearch.GoogleCircleSearchController"
+    private const val NAV_MODE = "com.android.quickstep.SysUINavigationMode"
+    private const val DELEGATE = "com.android.quickstep.inputconsumers.DelegateInputConsumer"
+
+    /** The search call waits on the screenshot in system_server: not on the launcher's main thread. */
+    private val starter by lazy { Executors.newSingleThreadExecutor { Thread(it, "ZeroXWareCircleSearch").apply { isDaemon = true } } }
+
+    fun installLauncher(loader: ClassLoader) {
+        if (!inLauncher.compareAndSet(false, true)) return
+        val controller = runCatching { HookDiagnostics.findClass(CONTROLLER, false, loader) }.getOrElse { return }
+        // The global trigger, an empty stub on CN.
+        val omni = HookBridge.hookAllMethods(controller, "invokeOmni", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                if (!SettingCache.on(SETTING)) return
+                val context = param.args.getOrNull(0) as? Context ?: return
+                val entry = param.args.getOrNull(1) as? Int ?: ENTRY_NAV_HANDLE
+                starter.execute { start(context.applicationContext ?: context, entry) }
+                param.result = true
+            }
+        })
+        if (omni.isEmpty()) return HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#invokeOmni")
+        runCatching { hookRegion(loader) }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "circle search region", it) }
+        runCatching { hookConsumer(loader) }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "circle search consumer", it) }
+    }
+
+    /**
+     * `SysUINavigationMode.canCircleSearchAction`: on CN it follows vivo's copilot switches and
+     * refuses with the bar hidden. With [SETTING] only the gesture mode, a drag in progress and the
+     * touch region count, as on global firmware.
+     */
+    private fun hookRegion(loader: ClassLoader) {
+        val mode = HookDiagnostics.findClass(NAV_MODE, false, loader)
+        val dragging = mode.getDeclaredField("mIsStartDrag").apply { isAccessible = true }
+        val helperField = mode.getDeclaredField("mNavigationTouchRegionHelper").apply { isAccessible = true }
+        val buttons = mode.getDeclaredMethod("isNavibarMode")
+        val inRegion = helperField.type.getDeclaredMethod("isTouchInCircleSearArea", MotionEvent::class.java)
+        val hooked = HookBridge.hookAllMethods(mode, "canCircleSearchAction", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                if (!SettingCache.on(SETTING)) return
+                val event = param.args.getOrNull(0) as? MotionEvent ?: return
+                val self = param.thisObject
+                val helper = helperField.get(self) ?: return
+                param.result = buttons.invoke(self) != true && !dragging.getBoolean(self) && inRegion.invoke(helper, event) == true
+            }
+        })
+        if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$NAV_MODE#canCircleSearchAction")
+    }
+
+    /**
+     * TouchInteractionService builds `isOversea() ? Google… : CircleSearchInputConsumer` for each
+     * long-press candidate. The CN consumer hands every event to a global twin built on the same
+     * delegate and input monitor, and mirrors its state, which the service reads
+     * (`allowInterceptByParent`).
+     */
+    private fun hookConsumer(loader: ClassLoader) {
+        val consumer = HookDiagnostics.findClass(CONSUMER, false, loader)
+        val global = HookDiagnostics.findClass(GLOBAL_CONSUMER, false, loader)
+        val base = HookDiagnostics.findClass(DELEGATE, false, loader)
+        val delegate = base.getDeclaredField("mDelegate").apply { isAccessible = true }
+        val monitor = base.getDeclaredField("mInputMonitor").apply { isAccessible = true }
+        val state = base.getDeclaredField("mState").apply { isAccessible = true }
+        val contextField = consumer.getDeclaredField("mContext").apply { isAccessible = true }
+        val make = global.declaredConstructors.single { it.parameterTypes.size == 3 }.apply { isAccessible = true }
+        val onMotion = global.getMethod("onMotionEvent", MotionEvent::class.java)
+        val twins = WeakHashMap<Any, Any>()
+        val hooked = HookBridge.hookAllMethods(consumer, "onMotionEvent", object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                val self = param.thisObject
+                val event = param.args.getOrNull(0) as? MotionEvent ?: return
+                val twin = synchronized(twins) {
+                    twins[self] ?: run {
+                        // A gesture keeps the path it started on, even if the switch flips midway.
+                        if (event.actionMasked != MotionEvent.ACTION_DOWN || !SettingCache.on(SETTING)) return
+                        make.newInstance(contextField.get(self), delegate.get(self), monitor.get(self)).also { twins[self] = it }
+                    }
+                }
+                onMotion.invoke(twin, event)
+                state.setInt(self, state.getInt(twin))
+                param.result = null
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) HookDiagnostics.applied(FEATURE, "gesture bar long press goes to Google's consumer")
+            }
+        })
+        if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONSUMER#onMotionEvent")
+    }
+
+    /** `new ContextualSearchManager()` looks the service up again: the cached system service keeps a missing binder. */
+    private fun start(context: Context, entry: Int) = runCatching {
+        val type = Class.forName("android.app.contextualsearch.ContextualSearchManager")
+        val manager = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+        val binder = type.getDeclaredField("mService").apply { isAccessible = true }.get(manager)
+        if (binder == null) return@runCatching HookDiagnostics.event(FEATURE, "NOT_APPLIED",
+            "no contextual search service: System Framework not in the module's scope, or not restarted since", once = false)
+        type.getMethod("startContextualSearch", Int::class.javaPrimitiveType).invoke(manager, entry)
+        HookDiagnostics.applied(FEATURE, "Circle to Search started (entrypoint $entry)")
+    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "start Circle to Search in ${context.packageName}", it) }
+
+    // ------------------------------------------------------------------ Google app
+
+    /** A Pixel 9 Pro's make and model, as Google's own Circle to Search devices report them. */
+    private val PIXEL = linkedMapOf("MANUFACTURER" to "Google", "BRAND" to "google", "MODEL" to "Pixel 9 Pro", "DEVICE" to "caiman")
+    private val real = HashMap<String, String>()
+
+    /** Declared by Google's own Circle to Search devices; AOSP's service asks for it too. */
+    private const val CTS_FEATURE = "com.google.android.feature.CONTEXTUAL_SEARCH"
+    @Volatile private var googleOn = false
+
+    /**
+     * Every process of the Google app. The fields are set as soon as the app has a context (before its
+     * providers and `onCreate`) and follow the switches while it runs; with them off the real values return.
+     * The app also sees the Circle to Search system feature while [SETTING] is on.
+     */
+    fun installGoogle() {
+        if (!inGoogle.compareAndSet(false, true)) return
+        HookBridge.hookAllMethods(android.app.Instrumentation::class.java, "newApplication", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val app = param.result as? Application ?: return
+                watchGoogle(param.args.lastOrNull() as? Context ?: app)
+            }
+        })
+        runCatching {
+            HookBridge.hookAllMethods(HookDiagnostics.findClass("android.app.ApplicationPackageManager"), "hasSystemFeature", object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (googleOn && param.args.getOrNull(0) == CTS_FEATURE && param.result == false) param.result = true
+                }
+            })
+        }
+        // Loaded into a process whose Application exists already: no newApplication to wait for.
+        HookDiagnostics.currentApplication()?.let(::watchGoogle)
+    }
+
+    private val googleWatched = AtomicBoolean(false)
+
+    private fun watchGoogle(context: Context) {
+        if (!googleWatched.compareAndSet(false, true)) return
+        fun apply() {
+            googleOn = ServerSettings.read(context, SETTING)
+            spoof(googleOn && ServerSettings.read(context, SETTING_PIXEL, true))
+        }
+        apply()
+        runCatching {
+            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) = apply() }
+            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false, observer)
+            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING_PIXEL), false, observer)
+        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_APPLIED", "observe switches in the Google app", it) }
+    }
+
+    @Synchronized private fun spoof(on: Boolean) = runCatching {
+        for ((name, value) in PIXEL) {
+            val field = Build::class.java.getDeclaredField(name).apply { isAccessible = true }
+            if (name !in real) real[name] = field.get(null) as? String ?: continue
+            field.set(null, if (on) value else real[name])
+        }
+        if (on) HookDiagnostics.applied(FEATURE, "Google app sees a Pixel")
+    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "Build fields", it) }
+}

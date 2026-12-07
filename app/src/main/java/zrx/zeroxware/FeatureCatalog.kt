@@ -550,11 +550,31 @@ object FeatureCatalog {
         )
     )
 
+    private val circleSearchPage = Page(
+        "circle_search", Txt("Circle to Search", "Circle to Search"), Txt("Поиск Google по удержанию полосы жестов", "Google search on a gesture bar hold"),
+        master = SwitchOption(CircleSearch.SETTING, Txt("Circle to Search", "Circle to Search"), Txt("Удержание полосы жестов", "Hold the gesture bar")),
+        intro = Txt("Удержание середины полосы жестов (0,4 с, до лёгкой вибрации) открывает Circle to Search приложения Google — как на глобальных vivo, и со скрытой полосой тоже. " +
+            "Поиск vivo на этом жесте больше не открывается. Нужно приложение Google. В Vector отметьте «Системный фреймворк» и Google; если фреймворка в списке ещё не было, после отметки нужен перезапуск системы.",
+            "Holding the middle of the gesture bar (0.4 s, until a light buzz) opens the Google app's Circle to Search, as on global vivo phones, with the bar hidden too. " +
+            "vivo's own search no longer opens on this gesture. Needs the Google app. In Vector tick System Framework and Google; if the framework was not ticked before, the system has to restart after that."),
+        groups = listOf(
+            Group(null, listOf(
+                SwitchOption(CircleSearch.SETTING_PIXEL, Txt("Google видит Pixel", "Google sees a Pixel"), Txt("Модель Pixel 9 Pro для приложения Google", "A Pixel 9 Pro's make and model for the Google app"),
+                    default = true, visible = { it.on(CircleSearch.SETTING) },
+                    help = Txt("Google включает Circle to Search на своих серверах не для всех телефонов. С этим переключателем приложение Google (и только оно) видит производителя и модель Pixel 9 Pro. " +
+                        "Если удержание вибрирует, а поиск не открывается, остановите Google в настройках приложений и попробуйте снова; иногда помогает очистка его данных.",
+                        "Google turns Circle to Search on per phone on its servers. With this switch the Google app (and only it) sees a Pixel 9 Pro's make and model. " +
+                        "If the hold buzzes but no search opens, force-stop Google in the app settings and try again; clearing its data sometimes helps."))
+            ))
+        )
+    )
+
     private val controls = Section(Icons.Rounded.TouchApp, Page(
         "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, AOSP", "Back gesture, assistant, AOSP"),
         groups = listOf(
             Group(Txt("Жесты", "Gestures"), listOf(
-                BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture"))
+                BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture")),
+                PageOption(circleSearchPage)
             )),
             Group(Txt("Боковые кнопки", "Side keys"), listOf(
                 PageOption(popOutPage),

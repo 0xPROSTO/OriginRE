@@ -13,11 +13,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.Executors
 
 object ScopeTargets {
-    val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT, AospInstaller.PACKAGE)
+    val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT, AospInstaller.PACKAGE, CircleSearch.GOOGLE)
     fun required(context: Context): List<String> {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
-        if (on(EdgeKeys.SETTING_ENABLED)) result.add("android")
+        if (on(EdgeKeys.SETTING_ENABLED) || on(CircleSearch.SETTING)) result.add("android")
+        if (on(CircleSearch.SETTING)) result.add(CircleSearch.GOOGLE)
         if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE) || on(Keys.PLAYER_LYRICS)) result.add(HookRouter.MUSIC_CARD)
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
             AboutSpecs.rows.any { !Settings.Global.getString(context.contentResolver, it.key).isNullOrEmpty() }) result.add(HookRouter.SETTINGS)
@@ -32,7 +33,7 @@ object ScopeTargets {
     /** Packages that load the module only once restarted after the scope took them in: they may be running already. */
     fun restartAfterGrant(context: Context, approved: Collection<String>): List<String> {
         val keyboards = ImeSwitchKey.installed(context)
-        return approved.filter { it == AospInstaller.PACKAGE || it in keyboards }
+        return approved.filter { it == AospInstaller.PACKAGE || it == CircleSearch.GOOGLE || it in keyboards }
     }
 
     /**

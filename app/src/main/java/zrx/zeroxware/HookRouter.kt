@@ -22,7 +22,11 @@ object HookRouter {
         if (target.packageName in GlassShader.PACKAGES) guarded("GlassShader") { GlassShader.install(target.processName) }
         if (target.packageName in GlassStyleHook.PACKAGES) guarded("GlassStyleHook") { GlassStyleHook.install() }
         when (target.packageName) {
-            SYSTEM -> guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
+            SYSTEM -> {
+                guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
+                guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
+            }
+            CircleSearch.GOOGLE -> guarded("CircleSearch") { CircleSearch.installGoogle() }
             SYSTEMUI -> {
                 guarded("EdgeKeys") { EdgeKeys.installSystemUi(loader) }
                 guarded("Island") { Island.install(loader) }
@@ -62,6 +66,7 @@ object HookRouter {
                 guarded("IconJiggle") { IconJiggle.install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
                 guarded("GoogleFeed") { GoogleFeed.install(loader) }
+                guarded("CircleSearch") { CircleSearch.installLauncher(loader) }
                 guarded("AppLaunchMotion") { AppLaunchMotion.install(loader) }
                 if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }
