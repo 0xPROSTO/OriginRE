@@ -554,9 +554,9 @@ object FeatureCatalog {
         "circle_search", Txt("Circle to Search", "Circle to Search"), Txt("Поиск Google по удержанию полосы жестов", "Google search on a gesture bar hold"),
         master = SwitchOption(CircleSearch.SETTING, Txt("Circle to Search", "Circle to Search"), Txt("Удержание полосы жестов", "Hold the gesture bar")),
         intro = Txt("Удержание середины полосы жестов (0,4 с, до лёгкой вибрации) открывает Circle to Search приложения Google — как на глобальных vivo, и со скрытой полосой тоже. " +
-            "Поиск vivo на этом жесте больше не открывается. Нужно приложение Google. В Vector отметьте «Системный фреймворк» и Google; если фреймворка в списке ещё не было, после отметки нужен перезапуск системы.",
+            "Поиск vivo на этом жесте больше не открывается. Нужно приложение Google. В Vector отметьте «Системный фреймворк» и Google. Служба поиска живёт в системном сервере: он берёт модуль, его новую версию и новую отметку только при загрузке телефона.",
             "Holding the middle of the gesture bar (0.4 s, until a light buzz) opens the Google app's Circle to Search, as on global vivo phones, with the bar hidden too. " +
-            "vivo's own search no longer opens on this gesture. Needs the Google app. In Vector tick System Framework and Google; if the framework was not ticked before, the system has to restart after that."),
+            "vivo's own search no longer opens on this gesture. Needs the Google app. In Vector tick System Framework and Google. The search service lives in the system server, which takes the module, a new version of it and a new tick only when the phone boots."),
         groups = listOf(
             Group(null, listOf(
                 SwitchOption(CircleSearch.SETTING_PIXEL, Txt("Google видит Pixel", "Google sees a Pixel"), Txt("Модель Pixel 9 Pro для приложения Google", "A Pixel 9 Pro's make and model for the Google app"),
@@ -582,9 +582,9 @@ object FeatureCatalog {
                     help = Txt("Питание + громкость вверх по-прежнему открывают меню питания.", "Power + volume up still opens the power menu.")),
                 SwitchOption(PowerMenuChord.SETTING, Txt("Меню питания громкостью", "Power menu on volume keys"), Txt("Громкость вниз и вверх вместе", "Volume down and up together"),
                     help = Txt("Одновременное нажатие обеих кнопок громкости открывает меню питания — то же, что питание + громкость вверх. Сочетание заменяет быстрое включение спец. возможностей двумя кнопками громкости. " +
-                        "Пока функция включена, громкость отзывается до 0,15 с позже: система ждёт, не нажата ли вторая кнопка. Нужен «Системный фреймворк» в Vector.",
+                        "Пока функция включена, громкость отзывается до 0,15 с позже: система ждёт, не нажата ли вторая кнопка. Нужен «Системный фреймворк» в Vector; системный сервер берёт модуль и его новую версию только при загрузке телефона.",
                         "Pressing both volume keys together opens the power menu, the one power + volume up opens. The chord replaces the accessibility shortcut on both volume keys. " +
-                        "While it is on, volume reacts up to 0.15 s later: the system waits for the other key. Needs System Framework in Vector."))
+                        "While it is on, volume reacts up to 0.15 s later: the system waits for the other key. Needs System Framework in Vector; the system server takes the module and a new version of it only when the phone boots."))
             )),
             Group(Txt("Панели AOSP", "AOSP panels"), listOf(
                 SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель Android", "Android's own panel"), restart = Restart.SYSTEMUI),
