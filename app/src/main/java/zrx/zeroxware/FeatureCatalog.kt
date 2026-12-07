@@ -579,7 +579,12 @@ object FeatureCatalog {
             Group(Txt("Боковые кнопки", "Side keys"), listOf(
                 PageOption(popOutPage),
                 SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Gemini на кнопке питания", "Gemini on power hold"), Txt("Удержание 0,5 с вместо меню питания", "0.5 s hold instead of the power menu"),
-                    help = Txt("Питание + громкость вверх по-прежнему открывают меню питания.", "Power + volume up still opens the power menu."))
+                    help = Txt("Питание + громкость вверх по-прежнему открывают меню питания.", "Power + volume up still opens the power menu.")),
+                SwitchOption(PowerMenuChord.SETTING, Txt("Меню питания громкостью", "Power menu on volume keys"), Txt("Громкость вниз и вверх вместе", "Volume down and up together"),
+                    help = Txt("Одновременное нажатие обеих кнопок громкости открывает меню питания — то же, что питание + громкость вверх. Сочетание заменяет быстрое включение спец. возможностей двумя кнопками громкости. " +
+                        "Пока функция включена, громкость отзывается до 0,15 с позже: система ждёт, не нажата ли вторая кнопка. Нужен «Системный фреймворк» в Vector.",
+                        "Pressing both volume keys together opens the power menu, the one power + volume up opens. The chord replaces the accessibility shortcut on both volume keys. " +
+                        "While it is on, volume reacts up to 0.15 s later: the system waits for the other key. Needs System Framework in Vector."))
             )),
             Group(Txt("Панели AOSP", "AOSP panels"), listOf(
                 SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель Android", "Android's own panel"), restart = Restart.SYSTEMUI),

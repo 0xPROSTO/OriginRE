@@ -25,6 +25,7 @@ object HookRouter {
             SYSTEM -> {
                 guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
+                guarded("PowerMenuChord") { PowerMenuChord.install(loader) }
             }
             CircleSearch.GOOGLE -> guarded("CircleSearch") { CircleSearch.installGoogle() }
             SYSTEMUI -> {
