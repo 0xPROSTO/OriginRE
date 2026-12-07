@@ -26,7 +26,7 @@ object ScopeTargets {
         if (Settings.Global.getInt(context.contentResolver, SystemNotices.SETTING_SCREENSHOT, 0) != 0) result.add(HookRouter.SMARTSHOT)
         if (on(AospInstaller.SETTING)) result.add(AospInstaller.PACKAGE)
         // The switch key under the keyboard is drawn by each keyboard's own process.
-        val keyboards = if (on(ImeSwitchKey.SETTING)) ImeSwitchKey.keyboards(context) else emptyList()
+        val keyboards = if (on(ImeSwitchKey.SETTING) || on(ImeSwitchKey.SETTING_SWAP)) ImeSwitchKey.keyboards(context) else emptyList()
         return result.filter { it in allowed && (it == "android" || runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess) } +
             keyboards.filter { it !in result }
     }

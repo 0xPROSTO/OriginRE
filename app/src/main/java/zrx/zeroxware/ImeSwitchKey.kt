@@ -2,6 +2,7 @@ package zrx.zeroxware
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -9,6 +10,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.PixelCopy
 import android.view.View
@@ -28,12 +30,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  * keyboard in use (its next subtype), and the long press keeps vivo's list for another keyboard.
  *
  * The button lives in the keyboard's own process, so the keyboards are in the scope while the
- * setting is on ([keyboards], [ScopeTargets]). A keyboard gets two hooks, both on framework classes
- * of its bar: the switch key, and the tint of the bar's buttons ([installBarTint]).
+ * setting or [SETTING_SWAP] is on ([keyboards], [ScopeTargets]). A keyboard gets three hooks, all on
+ * framework classes of its bar: the switch key, the tint of the bar's buttons ([installBarTint]) and
+ * their order ([installSwap]).
  */
 object ImeSwitchKey {
     const val SETTING = "zeroxware_ime_switch_next"
+    /** 1: the globe and the hide button of the bar trade places ([installSwap]). */
+    const val SETTING_SWAP = "zeroxware_ime_bar_swap"
     private const val FEATURE = "ImeSwitchKey"
+    private const val INFLATER = "android.inputmethodservice.navigationbar.NavigationBarInflaterView"
     private const val NAV_BAR = "android.inputmethodservice.navigationbar.NavigationBarView"
     /** vivo's list for a tap (the third argument says long press). */
     private const val QUICK_SWITCH = "showVivoQuickSwitchImeView"
@@ -79,6 +85,63 @@ object ImeSwitchKey {
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$NAV_BAR#$QUICK_SWITCH")
         runCatching { installBarTint() }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "bar tint", it) }
+        runCatching { installSwap() }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "button swap", it) }
+    }
+
+    /**
+     * The bar's two buttons trade places ([SETTING_SWAP]). `NavigationBarInflaterView
+     * .getDefaultLayout` gives the bar's three groups: on vivo's quick switch path
+     * `ime_switcher[70AC];home_handle;back[70AC]` (globe left, hide right), on AOSP's the other way
+     * round. The first and last groups swap. A bar already built is laid out again at once the way
+     * its own `onFinishInflate` does it (`clearViews`, `inflateLayout`): `ButtonDispatcher.addView`
+     * gives the new buttons their icon, tint, visibility and listeners back.
+     */
+    private fun installSwap() {
+        val inflater = HookDiagnostics.findClass(INFLATER, false, View::class.java.classLoader)
+        val clearViews = inflater.getDeclaredMethod("clearViews").apply { isAccessible = true }
+        val inflateLayout = inflater.getDeclaredMethod("inflateLayout", String::class.java).apply { isAccessible = true }
+        val hooked = HookBridge.hookAllMethods(inflater, "getDefaultLayout", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val layout = param.result as? String ?: return
+                val view = param.thisObject as? View ?: return
+                inflaters[view] = true
+                watchSwap(view) {
+                    // A null layout makes inflateLayout ask getDefaultLayout, this hook, again.
+                    for (bar in inflaters.keys.toList()) runCatching { clearViews.invoke(bar); inflateLayout.invoke(bar, *arrayOf<Any?>(null)) }
+                        .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "button swap relayout", it) }
+                }
+                if (swapOn != true) return
+                val groups = layout.split(';')
+                if (groups.size != 3) return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "bar layout $layout")
+                param.result = "${groups[2]};${groups[1]};${groups[0]}"
+                HookDiagnostics.applied(FEATURE, "bar buttons swapped")
+            }
+        })
+        if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$INFLATER#getDefaultLayout")
+    }
+
+    /** The keyboard bars' layout views of this process (main thread only). */
+    private val inflaters = WeakHashMap<View, Boolean>()
+
+    /** [SETTING_SWAP], read by the observer itself: [SettingCache]'s own may not have run yet. */
+    @Volatile private var swapOn: Boolean? = null
+
+    /** Reads [SETTING_SWAP] once and lays the bars out again on each change (main thread). */
+    private fun watchSwap(view: View, relayout: () -> Unit) {
+        if (swapOn != null) return
+        val resolver = view.context.contentResolver
+        fun read() = runCatching { Settings.Global.getInt(resolver, SETTING_SWAP, 0) == 1 }.getOrDefault(false)
+        swapOn = read()
+        runCatching {
+            resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_SWAP), false, object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) {
+                    val now = read()
+                    if (now == swapOn) return
+                    swapOn = now
+                    relayout()
+                }
+            })
+        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_APPLIED", "observe $SETTING_SWAP", it) }
     }
 
     /**

@@ -605,6 +605,11 @@ object FeatureCatalog {
                         "Кнопка — часть самой клавиатуры, поэтому клавиатура должна быть в scope ZeroXWare: отметьте её в Vector → Модули → ZeroXWare (и каждую новую тоже), после этого она перезапустится сама.",
                         "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the keyboard's next language; holding it opens vivo's list to change the keyboard. For a keyboard with one language a tap opens the list too. " +
                         "The button is part of the keyboard itself, so the keyboard must be in ZeroXWare's scope: tick it in Vector → Modules → ZeroXWare (each new one too); it then restarts by itself.")),
+                SwitchOption(ImeSwitchKey.SETTING_SWAP, Txt("Глобус справа", "Globe on the right"), Txt("«Свернуть клавиатуру» — слева", "Hide keyboard on the left"),
+                    help = Txt("Меняет местами две кнопки под клавиатурой: у vivo глобус слева, а «свернуть» справа. Действует сразу, и в уже открытой клавиатуре. " +
+                        "Кнопки — часть самой клавиатуры, поэтому, как и для «Глобус меняет язык», клавиатура должна быть отмечена в Vector → Модули → ZeroXWare.",
+                        "Swaps the two buttons under the keyboard: vivo has the globe on the left and hide on the right. Takes effect at once, in an open keyboard too. " +
+                        "The buttons are part of the keyboard itself, so, as for \"Globe switches language\", the keyboard must be ticked in Vector → Modules → ZeroXWare.")),
                 SwitchOption(AospInstaller.SETTING, Txt("Установщик AOSP", "AOSP installer"), Txt("Без проверки приложений vivo", "Without vivo's app check"),
                     help = Txt("Установка APK идёт через экраны Android, как у Google Play: без внешнего источника vivo, облачной регистрации и проверки на вирусы, SuperGuard и списка запрета vivo. " +
                         "Android сам спросит разрешение «Установка неизвестных приложений» у того, кто ставит. Удаление остаётся как у vivo. При включении подтвердите в Vector доступ к установщику.",
