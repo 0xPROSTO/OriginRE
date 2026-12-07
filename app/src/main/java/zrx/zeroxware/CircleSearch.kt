@@ -1,6 +1,5 @@
 package zrx.zeroxware
 
-import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -248,16 +247,17 @@ object CircleSearch {
     @Volatile private var googleOn = false
 
     /**
-     * Every process of the Google app. The fields are set as soon as the app has a context (before its
-     * providers and `onCreate`) and follow the switches while it runs; with them off the real values return.
+     * Every process of the Google app. The fields are set as soon as the app has a context, before
+     * its Application is made, and follow the switches while it runs; with them off the real values return.
      * The app also sees the Circle to Search system features while [SETTING] is on.
      */
     fun installGoogle() {
         if (!inGoogle.compareAndSet(false, true)) return
+        // Before, not after: newApplication makes the Application (its class initializer) and attaches
+        // it (`attachBaseContext`) before it returns, and what the app reads there must see a Pixel.
         HookBridge.hookAllMethods(android.app.Instrumentation::class.java, "newApplication", object : DiagnosticHook() {
-            override fun afterSafe(param: MethodHookParam) {
-                val app = param.result as? Application ?: return
-                watchGoogle(param.args.lastOrNull() as? Context ?: app)
+            override fun beforeSafe(param: MethodHookParam) {
+                watchGoogle(param.args.lastOrNull() as? Context ?: return)
             }
         })
         runCatching {
