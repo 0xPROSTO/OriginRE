@@ -93,10 +93,10 @@ object LsposedScopeSync {
     fun requestAgain() { lastRequest = emptyList(); requestMissing() }
 
     /**
-     * A keyboard or the installer running when the scope took it in gets the module from its next
-     * start: a running one is killed now. Vector's own approval callback never comes when its
-     * request could not be shown (vivo), so newly granted packages are found by comparing the
-     * scope with the one seen last ([KNOWN]).
+     * A keyboard, the installer or the Google app running when the scope took it in gets the module
+     * from its next start: every running process of it is killed now. Vector's own approval callback
+     * never comes when its request could not be shown (vivo), so newly granted packages are found by
+     * comparing the scope with the one seen last ([KNOWN]).
      */
     private fun restartGranted(app: Context, granted: List<String>) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -107,8 +107,11 @@ object LsposedScopeSync {
         Log.i("ZeroXWareScope", "restart after grant: $stale")
         // Killed, not force-stopped: a force-stop of the current keyboard makes the system pick
         // another one as the default (InputMethodManagerService resets it); a killed one is bound
-        // again as it was.
-        runCatching { ProcessBuilder("su", "-c", stale.joinToString("; ") { "for p in $(pidof $it); do kill -9 \$p; done" }).redirectErrorStream(true).start().waitFor() }
+        // again as it was. An app's other processes are named `package:name`, which pidof does not
+        // match: the Google app runs several, and one left alive kept running without the module.
+        val names = stale.joinToString("|") { "$it|$it:*" }
+        val script = "ps -A -o PID,NAME | while read -r pid name; do case \"\$name\" in $names) kill -9 \$pid;; esac; done"
+        runCatching { ProcessBuilder("su", "-c", script).redirectErrorStream(true).start().waitFor() }
             .onFailure { Log.w("ZeroXWareScope", "restart after grant failed", it) }
     }
 
