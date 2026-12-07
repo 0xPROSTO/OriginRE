@@ -84,24 +84,25 @@ object ImeSwitchKey {
     /**
      * The bar's buttons (globe, hide) are dark or light by vivo's `NavigationBarController
      * .calculateTargetDarkIntensity`. On vivo's quick switch path (`InputMethodService
-     * .supportQuickSwitchIme`) that is the bar colour of the keyboard's window when it has one, else
-     * a flag the system sends with the button flags (16, `mIconUseBlackColor`), which does not follow
-     * the keyboard's own background. A keyboard drawing its background under a clear bar (Gboard)
-     * got dark buttons on its dark keys now and then. With [SETTING] on, there and with a clear bar,
-     * the buttons follow the keyboard's background under the bar instead ([BarSample]). The AOSP
-     * path follows the keyboard's own light bar flag and is left alone.
+     * .supportQuickSwitchIme`) that is the luminance of the bar colour of the keyboard's window
+     * (`mLastNavColor`, light from 194) when it has one, else a flag the system sends with the button
+     * flags (16, `mIconUseBlackColor`) for the app below. Neither need be what lies under the buttons
+     * when the keyboard draws its own background there: a keyboard drawn edge to edge may keep a
+     * bar colour in its window that is never shown. Build 509 read the background only with a clear
+     * bar colour, and the user still saw a dark globe. With [SETTING] on, the buttons follow the
+     * keyboard's background under the bar ([BarSample]) whatever the window's colour; where that is
+     * translucent, or not read yet, vivo's choice stays. The AOSP path follows the keyboard's own
+     * light bar flag and is left alone.
      */
     private fun installBarTint() {
         val controller = HookDiagnostics.findClass(CONTROLLER, false, View::class.java.classLoader)
         fun field(name: String) = controller.getDeclaredField(name).apply { isAccessible = true }
         val frameField = field("mNavigationBarFrame")
-        val lastColor = field("mLastNavColor")
         val serviceField = field("mService")
         val destroyed = field("mDestroyed")
         val quickSwitch = InputMethodService::class.java.getDeclaredMethod("supportQuickSwitchIme").apply { isAccessible = true }
         val setTint = controller.getDeclaredMethod("setIconTintInternal", Float::class.javaPrimitiveType).apply { isAccessible = true }
-        // vivo's quick switch path took the tint from its flag: the keyboard's window has no bar colour.
-        fun byFlag(self: Any) = quickSwitch.invoke(serviceField.get(self)) == true && Color.alpha(lastColor.getInt(self)) == 0
+        fun byFlag(self: Any) = quickSwitch.invoke(serviceField.get(self)) == true
         val hooked = HookBridge.hookAllMethods(controller, "calculateTargetDarkIntensity", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val self = param.thisObject
@@ -114,7 +115,7 @@ object ImeSwitchKey {
                     HookDiagnostics.applied(FEATURE, "bar buttons by the keyboard's background")
                 }
                 sample.refresh(service) { light ->
-                    // Read when copied: the keyboard may have set a bar colour, or the bar gone, meanwhile.
+                    // Read when copied: the setting or the bar may be gone meanwhile.
                     if (destroyed.getBoolean(self) || frameField.get(self) !== frame || !SettingCache.on(SETTING) || !byFlag(self)) return@refresh
                     runCatching { setTint.invoke(self, if (light) 1f else 0f) }
                 }
