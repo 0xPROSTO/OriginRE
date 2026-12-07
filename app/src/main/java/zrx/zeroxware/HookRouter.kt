@@ -26,7 +26,12 @@ object HookRouter {
                 guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
             }
-            CircleSearch.GOOGLE -> guarded("CircleSearch") { CircleSearch.installGoogle() }
+            CircleSearch.GOOGLE -> {
+                guarded("CircleSearch") { CircleSearch.installGoogle() }
+                // The Google app is a keyboard too (Google voice typing). OriginOs7Entry gives the
+                // keyboard hooks only to packages outside ScopeTargets.allowed, so its bar gets them here.
+                guarded("ImeSwitchKey") { ImeSwitchKey.install() }
+            }
             SYSTEMUI -> {
                 guarded("EdgeKeys") { EdgeKeys.installSystemUi(loader) }
                 guarded("Island") { Island.install(loader) }
