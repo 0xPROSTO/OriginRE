@@ -11,6 +11,8 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.MotionEvent
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.lang.reflect.Field
+import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -287,8 +289,25 @@ object CircleSearch {
         for ((name, value) in PIXEL) {
             val field = Build::class.java.getDeclaredField(name).apply { isAccessible = true }
             if (name !in real) real[name] = field.get(null) as? String ?: continue
-            field.set(null, if (on) value else real[name])
+            val want = if (on) value else real[name]
+            setStatic(field, want)
+            if (field.get(null) != want) return@runCatching HookDiagnostics.event(FEATURE, "NOT_APPLIED", "Build.$name still ${field.get(null)}")
         }
         if (on) HookDiagnostics.applied(FEATURE, "Google app sees a Pixel")
     }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "Build fields", it) }
+
+    /**
+     * ART on Android 17 refuses to set a static final field even when it is accessible, as the JDK
+     * does ("Cannot set public static final field … Build.MANUFACTURER"), and clearing `final` on
+     * the [Field] object does not help: build 512 and before never showed Google a Pixel. A static
+     * field lives in its [Class] object at the field's offset, which ART's Unsafe writes as is.
+     */
+    private fun setStatic(field: Field, value: Any?) {
+        if (!Modifier.isFinal(field.modifiers)) return field.set(null, value)
+        val offset = Field::class.java.getDeclaredField("offset").apply { isAccessible = true }.getInt(field)
+        val type = Class.forName("sun.misc.Unsafe")
+        val unsafe = type.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        type.getMethod("putObject", Any::class.java, Long::class.javaPrimitiveType, Any::class.java)
+            .invoke(unsafe, field.declaringClass, offset.toLong(), value)
+    }
 }
