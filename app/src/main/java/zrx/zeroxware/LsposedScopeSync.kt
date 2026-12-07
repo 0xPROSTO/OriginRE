@@ -17,7 +17,8 @@ object ScopeTargets {
     fun required(context: Context): List<String> {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
-        if (on(EdgeKeys.SETTING_ENABLED) || on(CircleSearch.SETTING)) result.add("android")
+        // The key relay in system_server serves the dents and the power-hold assistant alike.
+        if (on(EdgeKeys.SETTING_ENABLED) || on(EdgeKeys.SETTING_POWER_ASSISTANT) || on(CircleSearch.SETTING)) result.add("android")
         if (on(CircleSearch.SETTING)) result.add(CircleSearch.GOOGLE)
         if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE) || on(Keys.PLAYER_LYRICS)) result.add(HookRouter.MUSIC_CARD)
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
@@ -29,6 +30,19 @@ object ScopeTargets {
         return result.filter { it in allowed && (it == "android" || runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess) } +
             keyboards.filter { it !in result }
     }
+
+    /**
+     * Vector's name for system_server in a scope. Only a row of this name loads the module there
+     * (`ConfigCache`); a row "android" is a package's own and loads it nowhere, so the framework is
+     * asked for, and counted, by this name.
+     */
+    const val FRAMEWORK = "system"
+
+    /** The scope as Vector lists it, in the names of [required] ("android" for the framework). */
+    fun granted(scope: List<String>): List<String> = scope.filter { it != "android" }.map { if (it == FRAMEWORK) "android" else it }
+
+    /** [required] names as a scope request takes them. */
+    fun requestNames(packages: List<String>): List<String> = packages.map { if (it == "android") FRAMEWORK else it }
 
     /** Packages that load the module only once restarted after the scope took them in: they may be running already. */
     fun restartAfterGrant(context: Context, approved: Collection<String>): List<String> {
@@ -44,7 +58,7 @@ object ScopeTargets {
         val keyboards = ImeSwitchKey.installed(context)
         // A phone always has a keyboard: none read means the list failed, and nothing is removed.
         if (keyboards.isEmpty()) return emptyList()
-        return granted.filter { it !in allowed && it != "system" && it !in keyboards }
+        return granted.filter { it !in allowed && it != FRAMEWORK && it !in keyboards }
     }
 }
 
@@ -110,7 +124,7 @@ object LsposedScopeSync {
                 Log.i("ZeroXWareScope", "removeScope=$unused")
                 runCatching { framework.removeScope(unused) }.onFailure { Log.w("ZeroXWareScope", "removeScope failed", it) }
             }
-            val granted = framework.scope.map { if (it == "system") "android" else it }
+            val granted = ScopeTargets.granted(framework.scope)
             restartGranted(app, granted)
             val missing = ScopeTargets.required(app).filter { it !in granted }
             Log.i("ZeroXWareScope", "granted=$granted missing=$missing")
@@ -119,7 +133,7 @@ object LsposedScopeSync {
             lastRequest = missing
             val currentRequest = ++requestId
             Log.i("ZeroXWareScope", "requestScope=$missing")
-            framework.requestScope(missing, object : XposedService.OnScopeEventListener {
+            framework.requestScope(ScopeTargets.requestNames(missing), object : XposedService.OnScopeEventListener {
                 override fun onScopeRequestApproved(approved: List<String>) {
                     ++requestId
                     Log.i("ZeroXWareScope", "Scope approved: $approved")
