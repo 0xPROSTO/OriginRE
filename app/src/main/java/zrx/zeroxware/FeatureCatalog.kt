@@ -575,7 +575,10 @@ object FeatureCatalog {
                         "Если удержание вибрирует, а поиск не открывается, остановите Google в настройках приложений и попробуйте снова; иногда помогает очистка его данных.",
                         "Google turns Circle to Search on per phone on its servers. With this switch the Google app (and only it) sees a Pixel 9 Pro's make and model. " +
                         "If the hold buzzes but no search opens, force-stop Google in the app settings and try again; clearing its data sometimes helps."))
-            ))
+            ), Txt("Live-перевод: в Circle to Search нажмите «Перевести», затем кнопку перевода при прокрутке (Scroll and translate) — перевод идёт дальше, пока вы листаете и переключаете приложения. " +
+                "Захват экрана и право рисовать перевод поверх приложений даёт сам Android, а модуль показывает Google телефон с Circle to Search; кнопку Google включает не на всех телефонах.",
+                "Live translation: in Circle to Search tap Translate, then Scroll and translate; it keeps translating as you scroll and switch apps. " +
+                "Android itself gives the screen capture and the right to draw the translation over apps, and the module shows Google a Circle to Search phone; Google turns the button on for some phones only."))
         )
     )
 

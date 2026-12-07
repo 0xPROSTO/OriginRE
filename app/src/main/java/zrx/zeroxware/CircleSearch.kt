@@ -40,6 +40,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * In the Google app ([installGoogle]): Google turns Circle to Search on per device on its servers
  * ("Omni invocation failed: not enabled"); with [SETTING_PIXEL] the app sees a Pixel's make and model.
+ * It sees the system features of a Circle to Search phone too ([CTS_FEATURES]).
+ *
+ * Live translation (Google's "Scroll and translate" behind the Translate button) needs nothing else
+ * from the system: Android 17's service puts a projection of the screen into the launch intent
+ * (`getMediaProjection`: `createProjection` with `setRecordingOverlay(true)`,
+ * `EXTRA_MEDIA_PROJECTION`), and while it runs `MediaProjection.start` lets the app draw over others
+ * (SYSTEM_ALERT_WINDOW and op 164); vivo only notes the capture (`noteScreenShot`). Whether the
+ * button shows is Google's choice per device.
  */
 object CircleSearch {
     const val SETTING = "zeroxware_circle_search"
@@ -227,14 +235,18 @@ object CircleSearch {
     private val PIXEL = linkedMapOf("MANUFACTURER" to "Google", "BRAND" to "google", "MODEL" to "Pixel 9 Pro", "DEVICE" to "caiman")
     private val real = HashMap<String, String>()
 
-    /** Declared by Google's own Circle to Search devices; AOSP's service asks for it too. */
-    private const val CTS_FEATURE = "com.google.android.feature.CONTEXTUAL_SEARCH"
+    /**
+     * System features Circle to Search devices declare: Google's own (AOSP's service asks for it too),
+     * and `PackageManager.FEATURE_CONTEXTUAL_SEARCH_HELPER`, by which the Google app tells a phone
+     * that carries the platform's contextual search. The CN build declares neither.
+     */
+    private val CTS_FEATURES = setOf("com.google.android.feature.CONTEXTUAL_SEARCH", "android.software.contextualsearch")
     @Volatile private var googleOn = false
 
     /**
      * Every process of the Google app. The fields are set as soon as the app has a context (before its
      * providers and `onCreate`) and follow the switches while it runs; with them off the real values return.
-     * The app also sees the Circle to Search system feature while [SETTING] is on.
+     * The app also sees the Circle to Search system features while [SETTING] is on.
      */
     fun installGoogle() {
         if (!inGoogle.compareAndSet(false, true)) return
@@ -247,7 +259,7 @@ object CircleSearch {
         runCatching {
             HookBridge.hookAllMethods(HookDiagnostics.findClass("android.app.ApplicationPackageManager"), "hasSystemFeature", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
-                    if (googleOn && param.args.getOrNull(0) == CTS_FEATURE && param.result == false) param.result = true
+                    if (googleOn && param.args.getOrNull(0) in CTS_FEATURES && param.result == false) param.result = true
                 }
             })
         }
