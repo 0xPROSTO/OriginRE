@@ -9,6 +9,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.PixelCopy
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -72,6 +73,7 @@ object ImeSwitchKey {
                 // with one language gets vivo's list, as AOSP shows its picker.
                 if (!service.switchToNextInputMethod(true)) return
                 param.result = null
+                buzz(view)
                 HookDiagnostics.applied(FEATURE, "switch key: next language of the keyboard")
             }
         })
@@ -216,6 +218,16 @@ object ImeSwitchKey {
     private const val TRANSLUCENT = 1
     private const val DARK = 2
     private const val LIGHT = 3
+
+    /**
+     * A tick for the language change. vivo's bar buttons skip their own haptic in quick-switch mode,
+     * so the switch alone was silent. The system's touch feedback
+     * setting still applies; only the button's own (off) flag is ignored.
+     */
+    private fun buzz(view: View) {
+        if (view.performHapticFeedback(HapticFeedbackConstants.CONFIRM, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)) return
+        HookDiagnostics.event(FEATURE, "NOT_APPLIED", "switch key haptic refused")
+    }
 
     /** The bar is built on the input method service's context (NavigationBarController passes it). */
     private fun inputMethod(view: View): InputMethodService? {
