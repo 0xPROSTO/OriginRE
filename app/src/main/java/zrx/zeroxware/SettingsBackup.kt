@@ -5,9 +5,10 @@ import android.util.Base64
 import org.json.JSONObject
 
 /**
- * Every setting of the module in one JSON file: the Settings.Global keys the hooks read and the
- * app's own preferences (icon packs, look). Importing writes the global keys back through root,
- * each value base64-wrapped so names with tabs, quotes or line breaks survive the shell.
+ * Every setting of the module in one JSON file: the Settings.Global keys the hooks read, Android's
+ * own keys the catalog switches ([ANDROID_KEYS]), and the app's own preferences (icon packs, look).
+ * Importing writes the global keys back through root, each value base64-wrapped so names with
+ * tabs, quotes or line breaks survive the shell.
  */
 object SettingsBackup {
     private const val FORMAT = "zeroxware-settings"
@@ -15,10 +16,15 @@ object SettingsBackup {
     private const val PREFIX = "zeroxware_"
     private val KEY = Regex("[a-z0-9_]+")
 
+    /** Android's own Settings.Global keys that catalog switches write: no `zeroxware_` prefix. */
+    private val ANDROID_KEYS = setOf(Keys.POWER_VOLUME_UP)
+
+    private fun ours(key: String) = key.matches(KEY) && (key.startsWith(PREFIX) || key in ANDROID_KEYS)
+
     /** `settings list global` lines of the module's keys, as one map. */
     fun parseGlobal(listing: String): Map<String, String> = listing.lineSequence()
         .mapNotNull { line -> line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it) to line.substring(it + 1) } }
-        .filter { (key, _) -> key.startsWith(PREFIX) && key.matches(KEY) }
+        .filter { (key, _) -> ours(key) }
         .toMap(sortedMapOf())
 
     fun export(global: Map<String, String>, preferences: SharedPreferences): String {
@@ -51,7 +57,7 @@ object SettingsBackup {
         val global = json.optJSONObject("global") ?: JSONObject()
         val values = LinkedHashMap<String, String>()
         global.keys().forEach { key ->
-            if (key.startsWith(PREFIX) && key.matches(KEY)) values[key] = global.get(key).toString()
+            if (ours(key)) values[key] = global.get(key).toString()
         }
         return Parsed(values, json.optJSONObject("app_prefs"))
     }
