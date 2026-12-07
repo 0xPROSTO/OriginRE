@@ -154,7 +154,8 @@ object ImeSwitchKey {
      * bar colour in its window that is never shown. Build 509 read the background only with a clear
      * bar colour, and the user still saw a dark globe. With [SETTING] on, the buttons follow the
      * keyboard's background under the bar ([BarSample]) whatever the window's colour; where that is
-     * translucent, or not read yet, vivo's choice stays. The AOSP path follows the keyboard's own
+     * translucent, or not read yet, vivo's choice stays. The background is read when vivo works the
+     * tint out and each time the keyboard is shown (`onWindowShown`). The AOSP path follows the keyboard's own
      * light bar flag and is left alone.
      */
     private fun installBarTint() {
@@ -166,25 +167,41 @@ object ImeSwitchKey {
         val quickSwitch = InputMethodService::class.java.getDeclaredMethod("supportQuickSwitchIme").apply { isAccessible = true }
         val setTint = controller.getDeclaredMethod("setIconTintInternal", Float::class.javaPrimitiveType).apply { isAccessible = true }
         fun byFlag(self: Any) = quickSwitch.invoke(serviceField.get(self)) == true
+        fun follow(self: Any, frame: View, service: InputMethodService) =
+            samples.getOrPut(frame) { BarSample(frame) }.refresh(service) { light ->
+                // Read when copied: the setting or the bar may be gone meanwhile.
+                if (destroyed.getBoolean(self) || frameField.get(self) !== frame || !SettingCache.on(SETTING) || !byFlag(self)) return@refresh
+                runCatching { setTint.invoke(self, if (light) 1f else 0f) }
+                    .onSuccess { HookDiagnostics.applied(FEATURE, "bar buttons by the keyboard's background, as read") }
+                    .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "bar tint", it) }
+            }
         val hooked = HookBridge.hookAllMethods(controller, "calculateTargetDarkIntensity", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val self = param.thisObject
                 if (param.result !is Float || !SettingCache.on(SETTING) || !byFlag(self)) return
                 val frame = frameField.get(self) as? View ?: return
                 val service = serviceField.get(self) as? InputMethodService ?: return
-                val sample = samples.getOrPut(frame) { BarSample(frame) }
-                sample.light?.let {
+                samples[frame]?.light?.let {
                     param.result = if (it) 1f else 0f
                     HookDiagnostics.applied(FEATURE, "bar buttons by the keyboard's background")
                 }
-                sample.refresh(service) { light ->
-                    // Read when copied: the setting or the bar may be gone meanwhile.
-                    if (destroyed.getBoolean(self) || frameField.get(self) !== frame || !SettingCache.on(SETTING) || !byFlag(self)) return@refresh
-                    runCatching { setTint.invoke(self, if (light) 1f else 0f) }
-                }
+                follow(self, frame, service)
             }
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#calculateTargetDarkIntensity")
+        // vivo works the tint out when it installs the bar, before the keyboard is ever on screen,
+        // and again only when the bar colour or the app's bars change: build 510 read the background
+        // then, found nothing drawn and never read again. Read it each time the keyboard is shown too.
+        val shown = HookBridge.hookAllMethods(controller, "onWindowShown", object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val self = param.thisObject
+                if (!SettingCache.on(SETTING) || destroyed.getBoolean(self) || !byFlag(self)) return
+                val frame = frameField.get(self) as? View ?: return
+                val service = serviceField.get(self) as? InputMethodService ?: return
+                follow(self, frame, service)
+            }
+        })
+        if (shown.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#onWindowShown")
     }
 
     /** The keyboard bars of this process (main thread only). */
@@ -194,8 +211,8 @@ object ImeSwitchKey {
      * Whether the keyboard is light under the middle of the bar (no buttons there), copied from the
      * window's surface with [PixelCopy]: what is on screen, without drawing the keyboard's views
      * again. Read at most once in [REREAD_MS]; while nothing is drawn there yet, again every
-     * [RETRY_MS], [TRIES] times. [light] is null until read, and when the keyboard is translucent
-     * there: what is under the window is unknown, so vivo's choice stays.
+     * [RETRY_MS], [TRIES] times. [light] is null until read, and when the keyboard is so translucent
+     * there that what is under the window (unknown) would decide: then vivo's choice stays.
      */
     private class BarSample(private val frame: View) {
         var light: Boolean? = null
@@ -239,7 +256,10 @@ object ImeSwitchKey {
         }
 
         private fun retry(service: InputMethodService, changed: (Boolean) -> Unit) {
-            if (++tries > TRIES) return done()
+            if (++tries > TRIES) {
+                HookDiagnostics.event(FEATURE, "NOT_APPLIED", "keyboard not drawn under the bar yet")
+                return done()
+            }
             handler.postDelayed({ read(service, changed) }, RETRY_MS)
         }
 
@@ -250,24 +270,35 @@ object ImeSwitchKey {
 
         private val handler get() = frame.handler ?: Handler(Looper.getMainLooper())
 
+        /**
+         * The keyboard may draw its background under the bar a little translucent (GboardWu's dark
+         * theme does), so the probe is judged as it would look over black and over white: light or
+         * dark only when both agree, whatever lies under the window.
+         */
         private fun classify(probe: Bitmap): Int {
-            var sum = 0f
+            var overBlack = 0f
+            var overWhite = 0f
+            var opacity = 0f
             var drawn = 0
-            var translucent = false
             for (py in 0 until SAMPLE) for (px in 0 until SAMPLE) {
                 val c = probe.getPixel(px, py)
-                val alpha = Color.alpha(c)
-                if (alpha < 255) translucent = true
-                if (alpha == 0) continue
-                drawn++
-                sum += 0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)
+                val alpha = Color.alpha(c) / 255f
+                if (alpha > 0f) drawn++
+                val luma = alpha * (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c))
+                overBlack += luma
+                overWhite += luma + (1f - alpha) * 255f
+                opacity += alpha
             }
-            return when {
+            val n = SAMPLE * SAMPLE
+            val seen = when {
                 drawn == 0 -> NOT_DRAWN
-                translucent -> TRANSLUCENT
-                sum / drawn >= LIGHT_GRAY -> LIGHT
-                else -> DARK
+                overBlack / n >= LIGHT_GRAY -> LIGHT
+                overWhite / n < LIGHT_GRAY -> DARK
+                else -> TRANSLUCENT
             }
+            if (seen == TRANSLUCENT) HookDiagnostics.event(FEATURE, "NOT_APPLIED",
+                "keyboard too translucent under the bar (opacity ${(opacity * 100 / n).toInt()}%): vivo's tint stays")
+            return seen
         }
     }
 
