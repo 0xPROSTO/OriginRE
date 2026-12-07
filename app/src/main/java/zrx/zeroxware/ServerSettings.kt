@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -57,14 +58,19 @@ internal object ServerSettings {
     private fun hook(loader: ClassLoader) {
         if (!hooked.compareAndSet(false, true)) return
         val manager = runCatching { HookDiagnostics.findClass(SERVICE_MANAGER, false, loader) }.getOrElse { return }
-        val done = HookBridge.hookAllMethods(manager, "startBootPhase", object : DiagnosticHook() {
-            override fun afterSafe(param: MethodHookParam) {
+        // A plain hook, not a DiagnosticHook: its first call is boot phase 100, and a DiagnosticHook
+        // reads the kill switches (HookDiagnostics.enabled) on its first call. Read before the
+        // activity manager and the settings provider are up, they failed and stayed empty for good.
+        val done = HookBridge.hookAllMethods(manager, "startBootPhase", object : XC_MethodHook() {
+            override fun afterHookedMethod(param: MethodHookParam) {
                 val phase = param.args.lastOrNull() as? Int ?: return
                 if (phase < PHASE_ACTIVITY_MANAGER_READY || ready != null) return
-                val context = systemContext() ?: return
-                ready = context
-                keys.forEach { (key, entry) -> load(context, key, entry, true) }
-                HookDiagnostics.event("ServerSettings", "APPLIED", "settings read at boot phase $phase: ${values.keys.sorted()}")
+                runCatching {
+                    val context = systemContext() ?: return
+                    ready = context
+                    keys.forEach { (key, entry) -> load(context, key, entry, true) }
+                    HookDiagnostics.event("ServerSettings", "APPLIED", "settings read at boot phase $phase: ${values.keys.sorted()}")
+                }.onFailure { HookDiagnostics.event("ServerSettings", "CALLBACK_ERROR", "boot phase $phase", it) }
             }
         })
         if (done.isEmpty()) HookDiagnostics.event("ServerSettings", "UNSUPPORTED_SIGNATURE", "$SERVICE_MANAGER#startBootPhase")

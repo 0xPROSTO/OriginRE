@@ -81,7 +81,9 @@ object CircleSearch {
         // Boot: SystemServer starts the service only when the package config string is set, in a check
         // small enough for ART to inline. It is started here instead once the settings are read (boot
         // phase 550; it needs no boot phase of its own), and on the spot when the switch is turned on.
-        ServerSettings.watch(loader, SETTING) { on -> if (on) startService(loader, service) }
+        // The listener runs in ServerSettings' plain boot phase hook, not in a DiagnosticHook: the
+        // feature's kill switch is asked here (the settings are up by then).
+        ServerSettings.watch(loader, SETTING) { on -> if (on && HookDiagnostics.enabled(FEATURE)) startService(loader, service) }
 
         // The package the screenshot goes to: the config string, empty on CN.
         val name = HookBridge.hookAllMethods(service, "getContextualSearchPackageName", object : DiagnosticHook() {
