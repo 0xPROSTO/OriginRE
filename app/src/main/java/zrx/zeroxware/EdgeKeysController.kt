@@ -92,6 +92,8 @@ internal class EdgeKeysController(private val context: Context) {
         val down = intent.getBooleanExtra(EdgeKeys.EXTRA_DOWN, false)
         if (realDown[key] == down) return
         realDown[key] = down
+        if (key == KEY_POWER && down) chordInPress = realDown[KEY_VOLUME_UP]
+        if (key == KEY_VOLUME_UP && down && realDown[KEY_POWER]) chordInPress = true
         if (key == KEY_POWER) {
             if (down) powerDownAt = SystemClock.uptimeMillis()
             main.removeCallbacks(assistantTimer)
@@ -202,10 +204,14 @@ internal class EdgeKeysController(private val context: Context) {
     /**
      * Power is held with the assistant on. Power together with volume up opens the power menu
      * ([Keys.POWER_VOLUME_UP]) within the chord's 150 ms, sometimes before volume up's edge gets
-     * here: a menu that soon after the press is the chord, not a hold.
+     * here: a menu that soon after the press is the chord, not a hold. A press that had volume up
+     * with it at any time ([chordInPress]) is the chord too, even once volume up is let go first.
      */
-    fun powerHeldForAssistant() = assistant && realDown[KEY_POWER] && !realDown[KEY_VOLUME_UP] &&
+    fun powerHeldForAssistant() = assistant && realDown[KEY_POWER] && !realDown[KEY_VOLUME_UP] && !chordInPress &&
         SystemClock.uptimeMillis() - powerDownAt >= CHORD_GRACE_MS
+
+    /** Volume up was down together with power during this power press. */
+    private var chordInPress = false
 
     /**
      * vivo sleeps on the power key's release unless its gesture detector dropped the press, which

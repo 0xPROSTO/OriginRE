@@ -166,8 +166,9 @@ object EdgeKeys {
                 enabledReadAt = now
             }
             // Releases always go out, so a dent never stays in after the feature is turned off.
-            // The power assistant needs real power presses even with the dents off.
-            if (down && !enabled && !(assistant && key == KEY_POWER)) return@post
+            // The power assistant needs real power presses even with the dents off, and volume up's
+            // too: power with volume up is the power menu chord, not a hold.
+            if (down && !enabled && !(assistant && (key == KEY_POWER || key == KEY_VOLUME_UP))) return@post
             if (down && logged < 20) { logged++; HookBridge.log("ZeroXWare edge key $key down") }
             val edge = Intent(ACTION_KEY).apply {
                 `package` = SYSTEMUI
