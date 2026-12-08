@@ -298,7 +298,13 @@ object FeatureCatalog {
     private val desktop = Section(Icons.Rounded.GridView, Page(
         "desktop", Txt("Рабочий стол", "Home screen"), Txt("Значки, анимации, движение, виджеты", "Icons, animations, motion, widgets"),
         groups = listOf(
-            Group(null, listOf(PageOption(iconsPage))),
+            Group(null, listOf(
+                PageOption(iconsPage),
+                SwitchOption(HomeDeclutter.SETTING_SHORTCUT_BADGE, Txt("Ярлыки без значка", "Shortcuts without badge"),
+                    Txt("Без значка приложения в углу", "No app icon in the corner"), restart = Restart.LAUNCHER),
+                SwitchOption(HomeDeclutter.SETTING_FOLDER_PLATE, Txt("Папки без подложки", "Folders without plate"),
+                    Txt("Мини-значки в углу большой папки", "Small icons in a big folder's corner"))
+            )),
             Group(Txt("Открытие приложений", "App launch"), listOf(
                 PageOption(geniePage),
                 SliderOption(AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT, AppLaunchMotion.DURATIONS, "%", typed = AppLaunchMotion.DURATIONS_TYPED,
