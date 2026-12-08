@@ -8,6 +8,8 @@ import android.view.LayoutInflater
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Method
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Pinned shortcuts that change size like apps (1×1, 2×1, 1×2, 2×2).
@@ -48,6 +50,17 @@ internal object ShortcutResize {
     private const val WORKSPACE = -100L
     /** Pinned shortcuts and those of a cloned app. */
     private val TYPES = setOf(40, 41)
+    /** Where along the picture's edges its plate is sampled, a share of its side in from it. */
+    private const val PLATE_INSET = 0.06f
+    /** Opaque enough to be the plate, of 255. */
+    private const val OPAQUE = 250
+    /** Fewer opaque samples than this along the edges: no plate. */
+    private const val PLATE_SAMPLES = 40
+    /** The share of samples that must be the plate's colour for the picture to have one. */
+    private const val PLATE_SHARE = 0.85f
+    /** Colour distance from the plate (RGB) under which a pixel is the plate, and over which it is all logo. */
+    private const val KEY_LOW = 14f
+    private const val KEY_HIGH = 48f
 
     /** What a home screen shortcut is made of, found once. */
     private class Parts(
@@ -129,9 +142,13 @@ internal object ShortcutResize {
                 val spanY = param.args[5] as Int
                 if (spanX == 1 && spanY == 1) return
                 val source = picture(built, info) ?: return
-                val bitmap = built.render.invoke(null, info, param.args[2], param.args[3], spanX, spanY, false, source) as? Bitmap ?: return
+                // vivo's renderer sizes the picture for the cell and works out the card's colour; its
+                // picture is the shortcut's cut into a circle, which shows on the card (and the glass
+                // takes it for part of the glyph). The shortcut goes on the card without its plate instead.
+                val circle = built.render.invoke(null, info, param.args[2], param.args[3], spanX, spanY, false, source) as? Bitmap ?: return
+                val bitmap = withoutPlate(source, circle.width, circle.height) ?: circle
                 param.result = bitmap
-                HookDiagnostics.applied(TAG, "shortcut picture ${spanX}x$spanY")
+                HookDiagnostics.applied(TAG, "shortcut picture ${spanX}x$spanY${if (bitmap === circle) " in vivo's circle" else ""}")
             }
         })
         HookDiagnostics.applied(TAG, "shortcut factory $FACTORY.A, morph picture $PRESENTER.j4")
@@ -170,6 +187,63 @@ internal object ShortcutResize {
         parts.show.invoke(view, attributes)
         HookDiagnostics.applied(TAG, "shortcut made a morph icon")
         return view
+    }
+
+    /**
+     * [source] at [width]×[height] with its plate taken away: a pinned shortcut's picture is its icon
+     * on a plate of one colour (Vector's statue on near black), which comes out clear here, softly
+     * at the logo's edge. A picture without a plate of one colour stays as it is (null on failure).
+     */
+    private fun withoutPlate(source: Bitmap, width: Int, height: Int): Bitmap? = runCatching {
+        val readable = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+        val bitmap = Bitmap.createScaledBitmap(readable, width, height, true).let { if (it.isMutable && it !== readable) it else it.copy(Bitmap.Config.ARGB_8888, true) }
+        if (readable !== source) readable.recycle()
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val plate = plateColour(pixels, width, height) ?: return@runCatching bitmap
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val alpha = c ushr 24
+            if (alpha == 0) continue
+            val keep = ((distance(c, plate) - KEY_LOW) / (KEY_HIGH - KEY_LOW)).coerceIn(0f, 1f)
+            pixels[i] = ((alpha * keep).toInt() shl 24) or (c and 0xFFFFFF)
+        }
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        bitmap
+    }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "shortcut picture without its plate", it) }.getOrNull()
+
+    /**
+     * The plate's colour: what lies along the picture's edges a little inside (the middle of each
+     * side, clear of the rounded corners), when nearly all of it is one colour; null otherwise.
+     */
+    private fun plateColour(pixels: IntArray, width: Int, height: Int): Int? {
+        val inset = (min(width, height) * PLATE_INSET).toInt().coerceAtLeast(1)
+        val samples = ArrayList<Int>()
+        fun take(x: Int, y: Int) {
+            val c = pixels[y * width + x]
+            if (c ushr 24 >= OPAQUE) samples += c
+        }
+        for (x in width / 5 until width - width / 5) {
+            take(x, inset)
+            take(x, height - 1 - inset)
+        }
+        for (y in height / 5 until height - height / 5) {
+            take(inset, y)
+            take(width - 1 - inset, y)
+        }
+        if (samples.size < PLATE_SAMPLES) return null
+        fun median(shift: Int) = samples.map { it shr shift and 0xFF }.sorted()[samples.size / 2]
+        val plate = (0xFF shl 24) or (median(16) shl 16) or (median(8) shl 8) or median(0)
+        val alike = samples.count { distance(it, plate) <= KEY_LOW }
+        return plate.takeIf { alike >= samples.size * PLATE_SHARE }
+    }
+
+    /** Distance of two colours in RGB, 0..441. */
+    private fun distance(a: Int, b: Int): Float {
+        val r = (a shr 16 and 0xFF) - (b shr 16 and 0xFF)
+        val g = (a shr 8 and 0xFF) - (b shr 8 and 0xFF)
+        val bl = (a and 0xFF) - (b and 0xFF)
+        return sqrt((r * r + g * g + bl * bl).toFloat())
     }
 
     /** The shortcut's own picture, as stored by the launcher. */

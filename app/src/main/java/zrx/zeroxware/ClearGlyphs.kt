@@ -132,6 +132,8 @@ internal object ClearGlyphs {
     private const val PER_USER = 100_000
     /** A glyph made bigger than this is of a 2×2 icon: vivo keeps a bigger picture for those. */
     private const val CUSTOM_LARGE = 360
+    /** The side vivo's picture is sampled at for [fingerprint]. */
+    private const val FINGERPRINT = 24
 
     /**
      * The clear glyph of [component] on a white [width] x [height] picture, the 72 dp its icon
@@ -146,7 +148,19 @@ internal object ClearGlyphs {
         if (component.packageName in FluxIcons.LIVE_ICONS) return null
         val size = analysedSize(box)
         val custom = runCatching { customPicture(component, size) }.getOrNull()
-        val glyph = cached(context, component, size, custom?.let { "${it.name}@${it.lastModified()}" }) {
+        val activity = runCatching { context.packageManager.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS) }.getOrNull()
+        // A tall or wide icon's glyph goes into a square of its shorter side ([box]): vivo's picture
+        // is read over that square at the plate's centre, not shrunk until all the plate fits into it
+        // (a 1×2 shortcut's picture came out at some 40 % of the glyph's size).
+        val side = min(plate.width(), plate.height())
+        val square = Rect(plate.centerX() - side / 2, plate.centerY() - side / 2, plate.centerX() - side / 2 + side, plate.centerY() - side / 2 + side)
+        // Without an icon of its own (a pinned shortcut to a component that is not there, or has no
+        // icon, as Vector's in the shell), the glyph is made from vivo's picture: it is kept by that
+        // picture too. Kept by the component alone, a shortcut's big glyph stayed as vivo's picture first drew it.
+        val picture = custom?.let { "${it.name}@${it.lastModified()}" }
+            ?: if ((activity?.iconResource ?: 0) == 0) runCatching { "vivo's ${fingerprint(original, square)}" }
+                .onFailure { HookDiagnostics.event("ClearGlyphs", "CALLBACK_ERROR", "vivo's picture of ${component.flattenToShortString()}", it) }.getOrNull() else null
+        val glyph = cached(context, component, size, picture) {
             val notes = StringBuilder()
             val started = SystemClock.uptimeMillis()
             if (custom != null) {
@@ -155,11 +169,8 @@ internal object ClearGlyphs {
                     "${component.flattenToShortString()} $size px ${notes}${SystemClock.uptimeMillis() - started} ms")
                 if (made != null) return@cached made
             }
-            val own = runCatching {
-                val activity = context.packageManager.getActivityInfo(component, PackageManager.MATCH_DISABLED_COMPONENTS)
-                dayIcon(context, activity.applicationInfo, activity.iconResource)
-            }.getOrNull()
-            val made = (if (own != null) analyse(own, size, notes) else plated(drawn(original, plate, size), size, notes.append("vivo's picture: ")))
+            val own = activity?.let { runCatching { dayIcon(context, it.applicationInfo, it.iconResource) }.getOrNull() }
+            val made = (if (own != null) analyse(own, size, notes) else plated(drawn(original, square, size), size, notes.append("vivo's picture: ")))
                 ?: SystemGlyphs.twinOf(glyphKey)?.let { twin ->
                     runCatching { context.packageManager.getApplicationInfo(twin, PackageManager.MATCH_DISABLED_COMPONENTS) }.getOrNull()
                         ?.let { dayIcon(context, it, it.icon) }
@@ -348,6 +359,17 @@ internal object ClearGlyphs {
         icon.setBounds(left, top, left + (PROBE * k).roundToInt(), top + (PROBE * k).roundToInt())
         icon.draw(plainCanvas(bitmap))
         return IconArt.pixelsOf(bitmap).also { bitmap.recycle() }
+    }
+
+    /** What vivo's [original] shows over its [plate], coarsely: the same picture gives the same text again. */
+    private fun fingerprint(original: Bitmap, plate: Rect): String {
+        val bitmap = Bitmap.createBitmap(FINGERPRINT, FINGERPRINT, Bitmap.Config.ARGB_8888)
+        plainCanvas(bitmap).drawBitmap(original, plate, Rect(0, 0, FINGERPRINT, FINGERPRINT), Paint(Paint.FILTER_BITMAP_FLAG))
+        val pixels = IconArt.pixelsOf(bitmap).also { bitmap.recycle() }
+        val bytes = ByteBuffer.allocate(pixels.size * 4)
+        // Six bits a channel: a resampling's last bits do not make another picture.
+        pixels.forEach { bytes.putInt(it and 0xFCFCFCFC.toInt()) }
+        return MessageDigest.getInstance("SHA-1").digest(bytes.array()).take(10).joinToString("") { String.format(Locale.ROOT, "%02x", it) }
     }
 
     /** vivo's [original] icon, its [plate] over [size]. */
