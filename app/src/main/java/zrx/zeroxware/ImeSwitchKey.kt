@@ -94,12 +94,23 @@ object ImeSwitchKey {
      * `ime_switcher[70AC];home_handle;back[70AC]` (globe left, hide right), on AOSP's the other way
      * round. The first and last groups swap. A bar already built is laid out again at once the way
      * its own `onFinishInflate` does it (`clearViews`, `inflateLayout`): `ButtonDispatcher.addView`
-     * gives the new buttons their icon, tint, visibility and listeners back.
+     * gives the new buttons their icon, tint, visibility and listeners back. Not the globe's link to
+     * its `NavigationBarView`, which only `setService` makes (once, when vivo installs the bar) and
+     * which hold, slide and release in vivo's list needs: it is made again here.
      */
     private fun installSwap() {
         val inflater = HookDiagnostics.findClass(INFLATER, false, View::class.java.classLoader)
         val clearViews = inflater.getDeclaredMethod("clearViews").apply { isAccessible = true }
         val inflateLayout = inflater.getDeclaredMethod("inflateLayout", String::class.java).apply { isAccessible = true }
+        val navBar = HookDiagnostics.findClass(NAV_BAR, false, View::class.java.classLoader)
+        val navService = navBar.getDeclaredField("mService").apply { isAccessible = true }
+        val setService = navBar.getDeclaredMethod("setService", InputMethodService::class.java).apply { isAccessible = true }
+        fun relink(bar: View) {
+            var parent = bar.parent
+            while (parent != null && !navBar.isInstance(parent)) parent = parent.parent
+            val service = parent?.let(navService::get) ?: return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "globe not linked to its bar after relayout")
+            setService.invoke(parent, service)
+        }
         val hooked = HookBridge.hookAllMethods(inflater, "getDefaultLayout", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val layout = param.result as? String ?: return
@@ -107,7 +118,7 @@ object ImeSwitchKey {
                 inflaters[view] = true
                 watchSwap(view) {
                     // A null layout makes inflateLayout ask getDefaultLayout, this hook, again.
-                    for (bar in inflaters.keys.toList()) runCatching { clearViews.invoke(bar); inflateLayout.invoke(bar, *arrayOf<Any?>(null)) }
+                    for (bar in inflaters.keys.toList()) runCatching { clearViews.invoke(bar); inflateLayout.invoke(bar, *arrayOf<Any?>(null)); relink(bar) }
                         .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "button swap relayout", it) }
                 }
                 if (swapOn != true) return
