@@ -303,7 +303,13 @@ object FeatureCatalog {
                 SwitchOption(HomeDeclutter.SETTING_SHORTCUT_BADGE, Txt("Ярлыки без значка", "Shortcuts without badge"),
                     Txt("Без значка приложения в углу", "No app icon in the corner"), restart = Restart.LAUNCHER),
                 SwitchOption(HomeDeclutter.SETTING_FOLDER_PLATE, Txt("Папки без подложки", "Folders without plate"),
-                    Txt("Мини-значки в углу большой папки", "Small icons in a big folder's corner"))
+                    Txt("Мини-значки в углу большой папки", "Small icons in a big folder's corner")),
+                SwitchOption(ShortcutResize.SETTING, Txt("Размер ярлыков", "Shortcut size"),
+                    Txt("1×1, 2×1, 1×2 и 2×2, как у приложений", "1×1, 2×1, 1×2 and 2×2, like apps"), restart = Restart.LAUNCHER,
+                    help = Txt("Ярлыки на рабочем столе получают кнопку размера, как приложения. Большой ярлык vivo рисует из его картинки так же, как приложение без значков темы. " +
+                        "Ярлык, который уже больше 1×1, остаётся большим и с выключенной настройкой.",
+                        "Shortcuts on the home screen get the size button apps have. vivo draws a big shortcut from its own picture, the way it draws an app without theme icons. " +
+                        "A shortcut already bigger than 1×1 stays big with the setting off."))
             )),
             Group(Txt("Открытие приложений", "App launch"), listOf(
                 PageOption(geniePage),

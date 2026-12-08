@@ -75,6 +75,7 @@ object HookRouter {
                 guarded("IconJiggle") { IconJiggle.install(loader) }
                 guarded("OriginOs7IconHook") { OriginOs7IconHook.install(loader) }
                 guarded("HomeDeclutter") { HomeDeclutter.install(loader) }
+                guarded("ShortcutResize") { ShortcutResize.install(loader) }
                 guarded("GoogleFeed") { GoogleFeed.install(loader) }
                 guarded("CircleSearch") { CircleSearch.installLauncher(loader) }
                 guarded("AppLaunchMotion") { AppLaunchMotion.install(loader) }
