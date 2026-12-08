@@ -120,6 +120,16 @@ object HookDiagnostics {
         return blocked.isEmpty() || feature !in blocked
     }
 
+    /**
+     * [enabled] read now through [context], for work done before the process has an Application
+     * (when [enabled] cannot read and lets everything through) and for switches that follow a setting.
+     */
+    fun enabled(context: android.content.Context, feature: String): Boolean =
+        runCatching { Settings.Global.getString(context.contentResolver, KILL_SWITCH + feature) != "1" }.getOrDefault(true)
+
+    /** The kill switch's own key, for observers. */
+    fun killSwitch(feature: String) = KILL_SWITCH + feature
+
     private const val KILL_SWITCH = "zeroxware_disable_"
 
     private fun loadKillSwitches(): Set<String>? {

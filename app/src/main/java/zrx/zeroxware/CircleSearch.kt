@@ -275,8 +275,11 @@ object CircleSearch {
 
     private fun watchGoogle(context: Context) {
         if (!googleWatched.compareAndSet(false, true)) return
+        // The kill switch is read here, through this context: before the Application is made
+        // HookDiagnostics.enabled cannot read it and lets everything through, and this observer
+        // runs outside any DiagnosticHook.
         fun apply() {
-            googleOn = ServerSettings.read(context, SETTING)
+            googleOn = HookDiagnostics.enabled(context, FEATURE) && ServerSettings.read(context, SETTING)
             spoof(googleOn && ServerSettings.read(context, SETTING_PIXEL, true))
         }
         apply()
@@ -284,6 +287,7 @@ object CircleSearch {
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) = apply() }
             context.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false, observer)
             context.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING_PIXEL), false, observer)
+            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(HookDiagnostics.killSwitch(FEATURE)), false, observer)
         }.onFailure { HookDiagnostics.event(FEATURE, "NOT_APPLIED", "observe switches in the Google app", it) }
     }
 
