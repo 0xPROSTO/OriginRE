@@ -175,34 +175,45 @@ object ImeSwitchKey {
         val frameField = field("mNavigationBarFrame")
         val serviceField = field("mService")
         val destroyed = field("mDestroyed")
+        val lastColor = field("mLastNavColor")
         val quickSwitch = InputMethodService::class.java.getDeclaredMethod("supportQuickSwitchIme").apply { isAccessible = true }
         val setTint = controller.getDeclaredMethod("setIconTintInternal", Float::class.javaPrimitiveType).apply { isAccessible = true }
         fun byFlag(self: Any) = quickSwitch.invoke(serviceField.get(self)) == true
-        fun follow(self: Any, frame: View, service: InputMethodService) =
-            samples.getOrPut(frame) { BarSample(frame) }.refresh(service) { light ->
+        fun follow(self: Any, frame: View, service: InputMethodService, delay: Long = 0L) =
+            samples.getOrPut(frame) { BarSample(frame) }.refresh(service, delay) { light ->
                 // Read when copied: the setting or the bar may be gone meanwhile.
                 if (destroyed.getBoolean(self) || frameField.get(self) !== frame || !SettingCache.on(SETTING) || !byFlag(self)) return@refresh
-                runCatching { setTint.invoke(self, if (light) 1f else 0f) }
-                    .onSuccess { HookDiagnostics.applied(FEATURE, "bar buttons by the keyboard's background, as read") }
+                // Too translucent now: vivo's own tint comes back in place of the last reading's.
+                val tint = if (light == null) samples[frame]?.vivo ?: return@refresh else if (light) 1f else 0f
+                runCatching { setTint.invoke(self, tint) }
+                    .onSuccess { HookDiagnostics.applied(FEATURE, if (light == null) "bar buttons by vivo again" else "bar buttons by the keyboard's background, as read") }
                     .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "bar tint", it) }
             }
         val hooked = HookBridge.hookAllMethods(controller, "calculateTargetDarkIntensity", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val self = param.thisObject
-                if (param.result !is Float || !SettingCache.on(SETTING) || !byFlag(self)) return
+                val own = param.result as? Float ?: return
+                if (!SettingCache.on(SETTING) || !byFlag(self)) return
                 val frame = frameField.get(self) as? View ?: return
                 val service = serviceField.get(self) as? InputMethodService ?: return
-                samples[frame]?.light?.let {
+                val sample = samples.getOrPut(frame) { BarSample(frame) }
+                sample.vivo = own
+                // A new bar colour (vivo has just stored it) is a keyboard drawn anew, a theme switch
+                // say: the last reading is of the old one, and the screen still shows it. vivo's tint
+                // stays until the background is read again a little later.
+                val recolored = sample.recolor(lastColor.getInt(self))
+                sample.light?.let {
                     param.result = if (it) 1f else 0f
                     HookDiagnostics.applied(FEATURE, "bar buttons by the keyboard's background")
                 }
-                follow(self, frame, service)
+                follow(self, frame, service, if (recolored) FRESH_MS else 0L)
             }
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#calculateTargetDarkIntensity")
-        // vivo works the tint out when it installs the bar, before the keyboard is ever on screen,
-        // and again only when the bar colour or the app's bars change: build 510 read the background
-        // then, found nothing drawn and never read again. Read it each time the keyboard is shown too.
+        // vivo works the tint out when it installs the bar, before the keyboard is ever on screen, at
+        // each input start, and when the bar colour or the app's bars change: build 510 read the
+        // background at the first, found nothing drawn and did not read again for a while. Read it
+        // each time the keyboard is shown too.
         val shown = HookBridge.hookAllMethods(controller, "onWindowShown", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val self = param.thisObject
@@ -228,21 +239,40 @@ object ImeSwitchKey {
     private class BarSample(private val frame: View) {
         var light: Boolean? = null
             private set
+        /** vivo's own tint for this bar, from its last `calculateTargetDarkIntensity`. */
+        var vivo: Float? = null
+        /** The window's bar colour the reading belongs to. */
+        private var color: Int? = null
         private var readAt = 0L
         private var busy = false
         private var tries = 0
+        /** Counts new bar colours: a copy started before one is of the old keyboard. */
+        private var generation = 0
 
-        /** [changed] gets a new reading that differs from [light]. */
-        fun refresh(service: InputMethodService, changed: (Boolean) -> Unit) {
+        /** The bar colour vivo has just stored; true when it is a new one and the reading is dropped. */
+        fun recolor(value: Int): Boolean {
+            if (color == value) return false
+            val first = color == null
+            color = value
+            if (first) return false
+            light = null
+            readAt = 0L
+            generation++
+            return true
+        }
+
+        /** [changed] gets a new reading that differs from [light], null when it is now too translucent. */
+        fun refresh(service: InputMethodService, delay: Long, changed: (Boolean?) -> Unit) {
             if (busy || readAt != 0L && SystemClock.uptimeMillis() - readAt < REREAD_MS) return
             busy = true
             tries = 0
-            read(service, changed)
+            if (delay > 0L) handler.postDelayed({ read(service, changed) }, delay) else read(service, changed)
         }
 
-        private fun read(service: InputMethodService, changed: (Boolean) -> Unit) {
+        private fun read(service: InputMethodService, changed: (Boolean?) -> Unit) {
             val window = service.window?.window
             if (window == null || !frame.isAttachedToWindow || frame.width == 0 || frame.height == 0) return retry(service, changed)
+            val started = generation
             val at = IntArray(2).also(frame::getLocationInWindow)
             val x = at[0] + frame.width / 2
             val y = at[1] + frame.height / 2
@@ -252,12 +282,17 @@ object ImeSwitchKey {
                 PixelCopy.request(window, rect, probe, { result ->
                     val seen = if (result == PixelCopy.SUCCESS) classify(probe) else NOT_DRAWN
                     probe.recycle()
+                    // The bar colour changed while copying: what was copied is the old keyboard.
+                    if (started != generation) {
+                        handler.postDelayed({ read(service, changed) }, FRESH_MS)
+                        return@request
+                    }
                     if (seen == NOT_DRAWN) return@request retry(service, changed)
                     done()
                     val value = if (seen == TRANSLUCENT) null else seen == LIGHT
                     val old = light
                     light = value
-                    if (value != null && value != old) changed(value)
+                    if (value != old) changed(value)
                 }, handler)
             }.onFailure {
                 // No surface yet.
@@ -266,7 +301,7 @@ object ImeSwitchKey {
             }
         }
 
-        private fun retry(service: InputMethodService, changed: (Boolean) -> Unit) {
+        private fun retry(service: InputMethodService, changed: (Boolean?) -> Unit) {
             if (++tries > TRIES) {
                 HookDiagnostics.event(FEATURE, "NOT_APPLIED", "keyboard not drawn under the bar yet")
                 return done()
@@ -319,6 +354,8 @@ object ImeSwitchKey {
     private const val LIGHT_GRAY = 194f
     private const val REREAD_MS = 1000L
     private const val RETRY_MS = 100L
+    /** After a new bar colour: time for the keyboard drawn anew to reach the screen. */
+    private const val FRESH_MS = 250L
     private const val TRIES = 20
     private const val NOT_DRAWN = 0
     private const val TRANSLUCENT = 1
