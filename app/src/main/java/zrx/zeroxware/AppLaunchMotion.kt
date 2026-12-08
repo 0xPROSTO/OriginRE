@@ -290,6 +290,12 @@ internal object AppLaunchMotion {
      */
     private const val BACK_FIT_MS = 180L
     private const val BACK_FIT_LEAD_MS = 50L
+    /**
+     * A held genie goes along with a card growing from a point once the card has this share of its
+     * width; it glides onto where vivo's card from its rect would have taken it over [CARD_CATCH_MS].
+     */
+    private const val CARD_CATCH = 0.9f
+    private const val CARD_CATCH_MS = 110f
     /** A circle's inset along the diagonal of its corner, per unit of radius (1 - 1/sqrt 2). */
     private const val DIAGONAL_INSET = 0.2929f
     private const val CLEAR_WINDOWS_KEPT = 8
@@ -572,6 +578,9 @@ internal object AppLaunchMotion {
          * from there, not stretched onto it (a jump of 60–90 px at its bottom as the swipe starts).
          */
         @Volatile var cardStart: RectF? = null
+        /** The card grew from a point and the genie waited for it ([CARD_CATCH]); when it caught up, ns. */
+        @Volatile var cardWaited = false
+        @Volatile var cardCaught = 0L
         /** The held frame, moved onto the card. */
         val moved = GenieLayer.Frame()
         /** Going on from a genie moved onto the card: that move at this leg's start ([carry]), and the growth then. */
@@ -929,13 +938,34 @@ internal object AppLaunchMotion {
                     val alpha = param.args[CARD_ALPHA] as? Float ?: return
                     lastCard = CardCall(param.method as Method, owner, Array(param.args.size) { i -> (param.args[i] as? RectF)?.let(::RectF) ?: param.args[i] }, alpha)
                     lastCardAt = System.nanoTime()
+                    run.trace?.append(" | vivo card ${(lastCardAt - run.started) / 1_000_000L}ms ${(param.args[CARD_RECT] as? RectF)?.toShortString()}")
                     // Clear while the genie stands in for it; coming in while it is given back ([BACK_MS]).
                     param.args[CARD_ALPHA] = if (run.backStart != 0L) alpha * backCard(run, lastCardAt) else 0f
                     run.cardCalls++
                     // The held genie goes where the card goes, on the next frame.
                     if (run.held && !run.continued) {
                         (param.args[CARD_RECT] as? RectF)?.takeIf { !it.isEmpty }?.let {
-                            if (run.cardStart == null) run.cardStart = RectF(it)
+                            if (run.cardStart == null) {
+                                // A gesture that comes before the window showed (~100 ms into the open)
+                                // gets a card growing from a point at the genie's centre, not from the
+                                // genie's rect ([handBack]). Moved by the card's change from there, the
+                                // genie blew up some 40 times over the screen; from where the card first
+                                // had its height (half its width then), still twice and off to a side.
+                                // It stays where it is until the card has about its width, then glides
+                                // onto where vivo's card from its rect would have taken it: its width
+                                // and top, the card's proportions ([cardMove]).
+                                val held = run.cardFrom
+                                if (held != null && it.width() < held.width() * CARD_CATCH) {
+                                    run.cardWaited = true
+                                    post { schedule() }
+                                    return
+                                }
+                                run.cardStart = if (held != null && run.cardWaited) {
+                                    run.cardCaught = lastCardAt
+                                    RectF(held.left, held.top, held.right, held.top + held.width() * it.height() / max(1f, it.width()))
+                                } else RectF(it)
+                                run.trace?.append(" | card caught up at ${(lastCardAt - run.started) / 1_000_000L}ms")
+                            }
                             run.cardTo?.let { last ->
                                 run.cardStep = maxOf(abs(it.left - last.left), abs(it.top - last.top), abs(it.right - last.right), abs(it.bottom - last.bottom))
                             }
@@ -1093,6 +1123,8 @@ internal object AppLaunchMotion {
         // The card starts from the genie's rect ([handBack]): the genie moves as it does from there.
         run.cardFrom = run.shownRect?.let(::RectF)?.takeIf { !it.isEmpty }
         run.cardStart = null
+        run.cardWaited = false
+        run.cardCaught = 0L
         handler.postDelayed({ runCatching { holdOver(run, late = false) } }, HOLD_WAIT_MS)
         post { schedule() }
         run.trace?.append(" | held by recents at ${(run.broken - run.started) / 1_000_000L} ms")
@@ -1373,7 +1405,7 @@ internal object AppLaunchMotion {
         val thrown = !open && from?.held == true && widthSpeed != 0f
         if (gesture || thrown) {
             val share = SettingCache.int(SETTING_THROW, THROW_DEFAULT).coerceIn(THROWS.typed()) / 100f
-            val scale = if (!thrown) 1f else (from?.cardStart ?: from?.cardFrom)?.let { a -> from?.cardTo?.let { b -> b.width() / max(1f, a.width()) } } ?: 1f
+            val scale = if (!thrown) 1f else from?.takeIf { it.cardTo != null }?.let { cardMove(it, System.nanoTime())?.sx } ?: 1f
             fun kick(channel: Channel, speed: Float, span: Float) {
                 if (abs(span) > 1f) channel.kick(speed * share / span)
             }
@@ -1634,7 +1666,7 @@ internal object AppLaunchMotion {
             // The close the gesture threw home: the card stays clear while it flies.
             if (cardHidden === prev) cardHidden = if (run.open) null else run
             // It starts where the genie was drawn: moved onto the card, if it was held.
-            val held = (prev.cardStart ?: prev.cardFrom)?.let { from -> prev.cardTo?.let { to -> Move.of(from, to) } }?.takeIf { prev.held }
+            val held = prev.cardTo?.let { cardMove(prev, System.nanoTime()) }?.takeIf { prev.held }
             run.carry = held?.let { prev.shownMove?.then(it) ?: it } ?: prev.shownMove
             run.carryQ0 = -1f
             run.carry?.let { run.trace?.append(" | carried $it") }
@@ -1999,14 +2031,25 @@ internal object AppLaunchMotion {
     }
 
     /**
+     * Where the held genie goes with the card at [now]: as the card has moved and grown since
+     * [Run.cardStart]. After a card that grew from a point caught up, it glides into that over
+     * [CARD_CATCH_MS] from where it waited. Null before the genie was held.
+     */
+    private fun cardMove(run: Run, now: Long): Move? {
+        val from = run.cardStart ?: run.cardFrom ?: return null
+        val move = Move.of(from, run.cardTo ?: from)
+        return if (run.cardCaught == 0L) move else move.part(smooth((now - run.cardCaught) / 1_000_000f / CARD_CATCH_MS))
+    }
+
+    /**
      * The held genie on the gesture's card: its frame moved from the rect it was held at to the
      * card's. Its pictures go on fading (captures still come).
      */
     private fun onCard(run: Run) {
-        val from = run.cardStart ?: run.cardFrom ?: return
-        val to = run.cardTo ?: from
-        pictures(run, run.frame, System.nanoTime())
-        var move = Move.of(from, to)
+        val now = System.nanoTime()
+        var move = cardMove(run, now) ?: return
+        val to = run.cardTo ?: run.cardStart ?: run.cardFrom ?: return
+        pictures(run, run.frame, now)
         val fit = if (run.backAsked != 0L) smooth((System.nanoTime() - run.backAsked) / 1_000_000f / BACK_FIT_MS) else 0f
         val held = run.frame
         if (fit > 0f) {
@@ -2236,6 +2279,7 @@ internal object AppLaunchMotion {
     private fun handBack(run: Run, state: java.util.ArrayList<Any?>) {
         val rect = run.shownRect ?: return
         if (rect.isEmpty) return
+        run.trace?.append(" | vivo's state ${INTERRUPT_RECTS.filter { it + 3 < state.size }.joinToString { i -> (i..i + 3).joinToString(",") { "${state[it]}" } }}")
         INTERRUPT_RECTS.filter { it + 3 < state.size && state[it] is Float }.forEach { i ->
             state[i] = rect.left
             state[i + 1] = rect.top
