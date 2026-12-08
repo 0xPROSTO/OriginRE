@@ -47,8 +47,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * from the system: Android 17's service puts a projection of the screen into the launch intent
  * (`getMediaProjection`: `createProjection` with `setRecordingOverlay(true)`,
  * `EXTRA_MEDIA_PROJECTION`), and while it runs `MediaProjection.start` lets the app draw over others
- * (SYSTEM_ALERT_WINDOW and op 164); vivo only notes the capture (`noteScreenShot`). Whether the
- * button shows is Google's choice per device.
+ * (SYSTEM_ALERT_WINDOW and op 164); vivo only notes the capture (`noteScreenShot`). The Google app
+ * shows the button where the phone declares `com.google.android.feature.CONTEXTUAL_SEARCH_LIVE_TRANSLATE`
+ * and its own server flags allow it; the module answers that feature too ([CTS_FEATURES]).
  */
 object CircleSearch {
     const val SETTING = "zeroxware_circle_search"
@@ -240,10 +241,17 @@ object CircleSearch {
 
     /**
      * System features Circle to Search devices declare: Google's own (AOSP's service asks for it too),
-     * and `PackageManager.FEATURE_CONTEXTUAL_SEARCH_HELPER`, by which the Google app tells a phone
-     * that carries the platform's contextual search. The CN build declares neither.
+     * its live translation ("Scroll and translate"), and `PackageManager.FEATURE_CONTEXTUAL_SEARCH_HELPER`,
+     * by which the Google app tells a phone that carries the platform's contextual search. The CN
+     * build declares none. A Nothing Phone (2) on Nothing OS 5 that has live translation declares
+     * the first two in `/product/etc/sysconfig/sysconfig_contextual_search.xml`, and the Google app
+     * (17.81) reads the live one with a plain `hasSystemFeature`, next to its own server flags.
      */
-    private val CTS_FEATURES = setOf("com.google.android.feature.CONTEXTUAL_SEARCH", "android.software.contextualsearch")
+    private val CTS_FEATURES = setOf(
+        "com.google.android.feature.CONTEXTUAL_SEARCH",
+        "com.google.android.feature.CONTEXTUAL_SEARCH_LIVE_TRANSLATE",
+        "android.software.contextualsearch",
+    )
     @Volatile private var googleOn = false
 
     /**
