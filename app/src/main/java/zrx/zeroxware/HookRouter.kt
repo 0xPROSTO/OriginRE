@@ -26,7 +26,11 @@ object HookRouter {
                 guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
             }
-            CircleSearch.GOOGLE -> {
+            // Only the Google app's own processes: another scoped process that loads Google's code
+            // (a package context with code) would get the Pixel fields and the features too.
+            CircleSearch.GOOGLE -> if (target.processName?.substringBefore(':') != CircleSearch.GOOGLE) {
+                HookDiagnostics.event("CircleSearch", "NOT_APPLIED", "Google's code in ${target.processName}")
+            } else {
                 guarded("CircleSearch") { CircleSearch.installGoogle() }
                 // The Google app is a keyboard too (Google voice typing). OriginOs7Entry gives the
                 // keyboard hooks only to packages outside ScopeTargets.allowed, so its bar gets them here.
