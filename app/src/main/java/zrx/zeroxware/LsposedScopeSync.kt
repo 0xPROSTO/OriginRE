@@ -18,7 +18,7 @@ object ScopeTargets {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
         // The key relay in system_server serves the dents and the power-hold assistant alike.
-        if (on(EdgeKeys.SETTING_ENABLED) || on(EdgeKeys.SETTING_POWER_ASSISTANT) || on(CircleSearch.SETTING)) result.add("android")
+        if (on(EdgeKeys.SETTING_ENABLED) || on(EdgeKeys.SETTING_POWER_ASSISTANT) || on(CircleSearch.SETTING) || on(GmsGlobal.SETTING)) result.add("android")
         if (on(CircleSearch.SETTING)) result.add(CircleSearch.GOOGLE)
         if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE) || on(Keys.PLAYER_LYRICS)) result.add(HookRouter.MUSIC_CARD)
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||

@@ -595,7 +595,7 @@ object FeatureCatalog {
     )
 
     private val controls = Section(Icons.Rounded.TouchApp, Page(
-        "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, AOSP", "Back gesture, assistant, AOSP"),
+        "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, AOSP, Quick Share", "Back gesture, assistant, AOSP, Quick Share"),
         groups = listOf(
             Group(Txt("Жесты", "Gestures"), listOf(
                 BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture")),
@@ -630,6 +630,15 @@ object FeatureCatalog {
                         "Android сам спросит разрешение «Установка неизвестных приложений» у того, кто ставит. Удаление остаётся как у vivo. При включении подтвердите в Vector доступ к установщику.",
                         "APKs install through Android's own screens, as Google Play's do: no vivo external-source prompt, cloud registration and virus check, SuperGuard or vivo's blocklist. " +
                         "Android itself asks the installing app for \"Install unknown apps\". Uninstalling stays vivo's. When turning this on, allow the installer in Vector."))
+            )),
+            Group(Txt("Google", "Google"), listOf(
+                SwitchOption(GmsGlobal.SETTING, Txt("Quick Share", "Quick Share"), Txt("Сервисы Google без режима Китая", "Google services without China mode"),
+                    help = Txt("Китайская прошивка объявляет функцию cn.google.services, и по ней сервисы Google Play выключают то, чего Google не даёт в Китае, — в том числе Quick Share. " +
+                        "С переключателем системный сервер не показывает эту функцию сервисам Google (и только им) и сам перезапускает их при каждом переключении. Google может включить и другие свои службы, которых в китайском режиме нет. " +
+                        "В Vector отметьте «Системный фреймворк»: системный сервер берёт модуль, его новую версию и новую отметку только при загрузке телефона.",
+                        "The Chinese firmware declares the feature cn.google.services, and by it Google Play services turn off what Google does not offer in China, Quick Share among them. " +
+                        "With this switch the system server hides that feature from Google services (and only from them) and restarts them on every change. Google may turn on other services of its own that China mode leaves out. " +
+                        "In Vector tick System Framework: the system server takes the module, a new version of it and a new tick only when the phone boots."))
             ))
         )
     ))

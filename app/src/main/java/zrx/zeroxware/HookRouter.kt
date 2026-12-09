@@ -25,6 +25,7 @@ object HookRouter {
             SYSTEM -> {
                 guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
+                guarded("GmsGlobal") { GmsGlobal.installSystemServer(loader) }
             }
             // Only the Google app's own processes: another scoped process that loads Google's code
             // (a package context with code) would get the Pixel fields and the features too.
