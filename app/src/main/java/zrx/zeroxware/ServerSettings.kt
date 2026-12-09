@@ -48,6 +48,9 @@ internal object ServerSettings {
     /** The cached value; the default until boot reaches the settings. */
     fun on(key: String): Boolean = values[key] ?: keys[key]?.default ?: false
 
+    /** Whether [key] has been read: at boot the keys are read one by one, in no set order. */
+    fun loaded(key: String): Boolean = values.containsKey(key)
+
     /** system_server's own context, once the settings are read. */
     fun context(): Context? = ready
 

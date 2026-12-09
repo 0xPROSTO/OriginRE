@@ -47,7 +47,7 @@ object GmsGlobal {
 
     fun installSystemServer(loader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
-        // Both values arrive at boot phase 550, before any app process: the first calls only set [last].
+        // Both values arrive at boot phase 550, before any app process: the boot's reads only set [last].
         ServerSettings.watch(loader, SETTING) { changed() }
         ServerSettings.watch(loader, HookDiagnostics.killSwitch(FEATURE)) { changed() }
 
@@ -94,8 +94,13 @@ object GmsGlobal {
         return runCatching { context.packageManager.getPackageUid(GMS, 0) % PER_USER_RANGE }.getOrNull()?.also { gmsAppId = it }
     }
 
-    /** On system_server's main thread: the first value is the boot's, later ones restart Play services. */
+    /**
+     * On system_server's main thread: the first value is the boot's, later ones restart Play services.
+     * At boot the two keys arrive one after the other; until both are read the state is not known yet
+     * (build 519 took the second read for a change).
+     */
     private fun changed() {
+        if (!ServerSettings.loaded(SETTING) || !ServerSettings.loaded(HookDiagnostics.killSwitch(FEATURE))) return
         val now = active()
         val before = last
         last = now
