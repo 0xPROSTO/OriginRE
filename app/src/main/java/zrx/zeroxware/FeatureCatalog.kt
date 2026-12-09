@@ -658,7 +658,14 @@ object FeatureCatalog {
                         "Android itself asks the installing app for \"Install unknown apps\". Uninstalling stays vivo's. When turning this on, allow the installer in Vector."))
             )),
             Group(Txt("Google", "Google"), listOf(
-                PageOption(googleRegionPage)
+                PageOption(googleRegionPage),
+                SwitchOption(FcmWake.SETTING, Txt("Уведомления закрытых приложений", "Notifications of closed apps"), Txt("Пуш Google запускает приложение, как на глобалке", "A Google push starts the app, as on global firmware"),
+                    help = Txt("vivo не даёт закрытому приложению без «Автозапуска» в i Manager запуститься по пушу. Сообщение Google (FCM) для него выбрасывается, и уведомление не придёт, пока не откроешь приложение сам. " +
+                        "С переключателем пуш от сервисов Google запускает любое закрытое приложение, как vivo делает сам на тайваньской прошивке. Остальные запреты автозапуска vivo остаются. " +
+                        "В Vector отметьте «Системный фреймворк»: системный сервер берёт модуль, его новую версию и новую отметку только при загрузке телефона.",
+                        "vivo does not let a closed app without Autostart in i Manager start for a push. Google's message (FCM) for it is thrown away, and no notification comes until you open the app yourself. " +
+                        "With this switch a push from Google services starts any closed app, as vivo itself does on its Taiwan firmware. vivo's other autostart limits stay. " +
+                        "In Vector tick System Framework: the system server takes the module, a new version of it and a new tick only when the phone boots."))
             ))
         )
     ))

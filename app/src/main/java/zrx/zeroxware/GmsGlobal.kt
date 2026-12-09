@@ -84,9 +84,12 @@ object GmsGlobal {
     private fun active() = ServerSettings.on(SETTING) && !ServerSettings.on(HookDiagnostics.killSwitch(FEATURE))
 
     /** Whether the binder caller is Play services' uid, in any user. */
-    private fun fromGms(): Boolean {
+    private fun fromGms(): Boolean = isGmsUid(Binder.getCallingUid())
+
+    /** Whether [uid] is Play services' (with Google Services Framework), in any user; false until boot phase 550. */
+    internal fun isGmsUid(uid: Int): Boolean {
         val id = gmsAppId.takeIf { it >= 0 } ?: resolveGms() ?: return false
-        return Binder.getCallingUid() % PER_USER_RANGE == id
+        return uid % PER_USER_RANGE == id
     }
 
     private fun resolveGms(): Int? {
