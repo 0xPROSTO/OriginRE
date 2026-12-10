@@ -298,18 +298,18 @@ object FeatureCatalog {
     private val desktop = Section(Icons.Rounded.GridView, Page(
         "desktop", Txt("Рабочий стол", "Home screen"), Txt("Значки, анимации, движение, виджеты", "Icons, animations, motion, widgets"),
         groups = listOf(
-            Group(null, listOf(
+            Group(Txt("Значки, ярлыки и папки", "Icons, shortcuts & folders"), listOf(
                 PageOption(iconsPage),
                 SwitchOption(HomeDeclutter.SETTING_SHORTCUT_BADGE, Txt("Ярлыки без значка", "Shortcuts without badge"),
                     Txt("Без значка приложения в углу", "No app icon in the corner"), restart = Restart.LAUNCHER),
-                SwitchOption(HomeDeclutter.SETTING_FOLDER_PLATE, Txt("Папки без подложки", "Folders without plate"),
-                    Txt("Мини-значки в углу большой папки", "Small icons in a big folder's corner")),
                 SwitchOption(ShortcutResize.SETTING, Txt("Размер ярлыков", "Shortcut size"),
                     Txt("1×1, 2×1, 1×2 и 2×2, как у приложений", "1×1, 2×1, 1×2 and 2×2, like apps"), restart = Restart.LAUNCHER,
                     help = Txt("Ярлыки на рабочем столе получают кнопку размера, как приложения. Большой ярлык vivo рисует из его картинки так же, как приложение без значков темы. " +
                         "Ярлык, который уже больше 1×1, остаётся большим и с выключенной настройкой.",
                         "Shortcuts on the home screen get the size button apps have. vivo draws a big shortcut from its own picture, the way it draws an app without theme icons. " +
-                        "A shortcut already bigger than 1×1 stays big with the setting off."))
+                        "A shortcut already bigger than 1×1 stays big with the setting off.")),
+                SwitchOption(HomeDeclutter.SETTING_FOLDER_PLATE, Txt("Папки без подложки", "Folders without plate"),
+                    Txt("Мини-значки в углу большой папки", "Small icons in a big folder's corner"))
             )),
             Group(Txt("Открытие приложений", "App launch"), listOf(
                 PageOption(geniePage),
@@ -352,9 +352,9 @@ object FeatureCatalog {
         groups = listOf(
             Group(Txt("Вид", "Look"), listOf(
                 PageOption(lockClockPage),
-                SwitchOption(ShadeParallax.SETTING_LOCK, Txt("Сдвиг от наклона", "Shift with tilt"), Txt("Часы, виджеты, кнопки, уведомления", "Clock, widgets, buttons, notifications"),
+                SwitchOption(ShadeParallax.SETTING_LOCK, Txt("Экран от наклона", "Screen follows tilt"), Txt("Часы, виджеты, кнопки, уведомления", "Clock, widgets, buttons, notifications"),
                     help = Txt("Работает и в центре уведомлений: там смещаются шапка с часами и список.", "Works in the notification center too: its header with the clock and the list shift there.")),
-                SliderOption(ShadeParallax.SETTING_LOCK_STRENGTH, Txt("Смещение при наклоне", "Tilt shift"), 100, 25..300, "%", visible = { it.on(ShadeParallax.SETTING_LOCK) }),
+                SliderOption(ShadeParallax.SETTING_LOCK_STRENGTH, Txt("Смещение экрана", "Screen shift"), 100, 25..300, "%", visible = { it.on(ShadeParallax.SETTING_LOCK) }),
                 SwitchOption(LockIslandHook.SETTING, Txt("Замок в островке", "Lock in the island"), Txt("Замок и скан лица вокруг камеры", "Lock and face scan around the camera"),
                     help = Txt("Как на iPhone: пока телефон заблокирован, островок показывает замок, при сканировании лица — кольцо, при неудаче замок покачивается. Значок лица vivo и подсказки над часами скрываются.",
                         "Like the iPhone: while the phone is locked the island shows a lock, a ring while the face is scanned, and the lock shakes when it fails. vivo's face icon and its tips above the clock are hidden."))
@@ -545,7 +545,7 @@ object FeatureCatalog {
                 SwitchOption(Keys.ISLAND_PLAYBACK_MODE, Txt("Режим воспроизведения", "Playback mode"), Txt("Вместо значка приложения", "Instead of the app icon"),
                     help = Txt("В островке и плеере пункта управления: по порядку, повтор, повтор трека, перемешивание, умное перемешивание. Нажатие переключает дальше.",
                         "In the island and the control center player: in order, repeat, repeat one, shuffle, smart shuffle. Tap for the next one.")),
-                SwitchOption(Keys.ISLAND_LIKE, Txt("Лайки Spotify", "Spotify likes"), Txt("Сердце сохраняет в «Любимые треки»", "The heart saves to Liked Songs"))
+                SwitchOption(Keys.ISLAND_LIKE, Txt("Лайки", "Likes"), Txt("Сердце сохраняет в «Любимые треки»", "The heart saves to Liked Songs"))
             )),
             Group(Txt("Полноэкранный плеер", "Full screen player"), listOf(
                 SwitchOption(Keys.PLAYER_LYRICS, Txt("Текст песни", "Lyrics"), Txt("Spotify, Tidal и AIMP", "Spotify, Tidal and AIMP"))
@@ -596,7 +596,7 @@ object FeatureCatalog {
 
     private val googleRegionPage = Page(
         "google_region", Txt("Google без ограничений", "Google without limits"), Txt("Quick Share, Fast Pair, Find Hub и другое", "Quick Share, Fast Pair, Find Hub and more"),
-        master = SwitchOption(GmsGlobal.SETTING, Txt("Снять ограничения Китая", "Lift China's limits"), Txt("Сервисы Google как на глобальной прошивке", "Google services as on global firmware")),
+        master = SwitchOption(GmsGlobal.SETTING, Txt("Google без ограничений", "Google without limits"), Txt("Сервисы Google как на глобальной прошивке", "Google services as on global firmware")),
         intro = Txt("Китайская прошивка объявляет функцию cn.google.services. Увидев её, сервисы Google Play считают телефон китайским и выключают у себя всё, чего Google не даёт в Китае. " +
             "С переключателем системный сервер прячет эту функцию от сервисов Google (и только от них) и сам перезапускает их при каждом переключении.\n\n" +
             "Что Google включает у себя:\n" +
@@ -621,7 +621,7 @@ object FeatureCatalog {
     )
 
     private val controls = Section(Icons.Rounded.TouchApp, Page(
-        "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», ассистент, AOSP, Google", "Back gesture, assistant, AOSP, Google"),
+        "controls", Txt("Кнопки и жесты", "Buttons & gestures"), Txt("Жест «назад», Circle to Search, кнопки, панели AOSP", "Back gesture, Circle to Search, keys, AOSP panels"),
         groups = listOf(
             Group(Txt("Жесты", "Gestures"), listOf(
                 BlockOption("predictive_back", Txt("Предиктивный жест «назад»", "Predictive back gesture")),
@@ -631,7 +631,7 @@ object FeatureCatalog {
                 PageOption(popOutPage),
                 SwitchOption(EdgeKeys.SETTING_POWER_ASSISTANT, Txt("Gemini на кнопке питания", "Gemini on power hold"), Txt("Удержание 0,5 с вместо меню питания", "0.5 s hold instead of the power menu"),
                     help = Txt("Меню питания тогда открывает сочетание питания и громкости вверх, если оно включено ниже.", "The power menu is then on power + volume up, if that is on below.")),
-                SwitchOption(Keys.POWER_VOLUME_UP, Txt("Меню питания: питание + громкость вверх", "Power menu: power + volume up"), Txt("Обе кнопки вместе, как на Pixel", "Both keys together, as on a Pixel"),
+                SwitchOption(Keys.POWER_VOLUME_UP, Txt("Питание + громкость вверх", "Power + volume up"), Txt("Открывает меню питания, как на Pixel", "Opens the power menu, as on a Pixel"),
                     onValue = Keys.POWER_VOLUME_UP_MENU,
                     help = Txt("Нажмите питание и громкость вверх вместе — откроется меню питания. Это настройка самого Android, у vivo она выключена: модуль для неё не нужен, действует сразу и без перезагрузки.",
                         "Press power and volume up together to open the power menu. It is Android's own setting, off on vivo: it needs no module and works at once, without a reboot."))
@@ -639,34 +639,7 @@ object FeatureCatalog {
             Group(Txt("Панели AOSP", "AOSP panels"), listOf(
                 SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель Android", "Android's own panel"), restart = Restart.SYSTEMUI),
                 SwitchOption(Keys.AOSP_POWER_MENU, Txt("Меню питания", "Power menu"), Txt("Штатное меню Android", "Android's own menu"), restart = Restart.SYSTEMUI)
-            ), Txt("Если SystemUI дважды подряд упадёт с панелью AOSP, модуль сам вернёт панель vivo.", "If SystemUI crashes twice in a row with an AOSP panel, the module restores vivo's.")),
-            Group(Txt("Как в AOSP", "As on AOSP"), listOf(
-                SwitchOption(ImeSwitchKey.SETTING, Txt("Глобус меняет язык", "Globe switches language"), Txt("Без списка клавиатур vivo", "Without vivo's keyboard list"),
-                    help = Txt("Касание значка клавиатуры под клавиатурой, в полосе жестов, переключает на следующий язык этой клавиатуры; удержание открывает список vivo, чтобы сменить клавиатуру. У клавиатуры с одним языком список открывает и касание. " +
-                        "Кнопка — часть самой клавиатуры, поэтому клавиатура должна быть в scope ZeroXWare: отметьте её в Vector → Модули → ZeroXWare (и каждую новую тоже), после этого она перезапустится сама.",
-                        "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the keyboard's next language; holding it opens vivo's list to change the keyboard. For a keyboard with one language a tap opens the list too. " +
-                        "The button is part of the keyboard itself, so the keyboard must be in ZeroXWare's scope: tick it in Vector → Modules → ZeroXWare (each new one too); it then restarts by itself.")),
-                SwitchOption(ImeSwitchKey.SETTING_SWAP, Txt("Глобус справа", "Globe on the right"), Txt("«Свернуть клавиатуру» — слева", "Hide keyboard on the left"),
-                    help = Txt("Меняет местами две кнопки под клавиатурой: у vivo глобус слева, а «свернуть» справа. Действует сразу, и в уже открытой клавиатуре. " +
-                        "Кнопки — часть самой клавиатуры, поэтому, как и для «Глобус меняет язык», клавиатура должна быть отмечена в Vector → Модули → ZeroXWare.",
-                        "Swaps the two buttons under the keyboard: vivo has the globe on the left and hide on the right. Takes effect at once, in an open keyboard too. " +
-                        "The buttons are part of the keyboard itself, so, as for \"Globe switches language\", the keyboard must be ticked in Vector → Modules → ZeroXWare.")),
-                SwitchOption(AospInstaller.SETTING, Txt("Установщик AOSP", "AOSP installer"), Txt("Без проверки приложений vivo", "Without vivo's app check"),
-                    help = Txt("Установка APK идёт через экраны Android, как у Google Play: без внешнего источника vivo, облачной регистрации и проверки на вирусы, SuperGuard и списка запрета vivo. " +
-                        "Android сам спросит разрешение «Установка неизвестных приложений» у того, кто ставит. Удаление остаётся как у vivo. При включении подтвердите в Vector доступ к установщику.",
-                        "APKs install through Android's own screens, as Google Play's do: no vivo external-source prompt, cloud registration and virus check, SuperGuard or vivo's blocklist. " +
-                        "Android itself asks the installing app for \"Install unknown apps\". Uninstalling stays vivo's. When turning this on, allow the installer in Vector."))
-            )),
-            Group(Txt("Google", "Google"), listOf(
-                PageOption(googleRegionPage),
-                SwitchOption(FcmWake.SETTING, Txt("Уведомления закрытых приложений", "Notifications of closed apps"), Txt("Пуш Google запускает приложение, как на глобалке", "A Google push starts the app, as on global firmware"),
-                    help = Txt("vivo не даёт закрытому приложению без «Автозапуска» в i Manager запуститься по пушу. Сообщение Google (FCM) для него выбрасывается, и уведомление не придёт, пока не откроешь приложение сам. " +
-                        "С переключателем пуш от сервисов Google запускает любое закрытое приложение, как vivo делает сам на тайваньской прошивке. Остальные запреты автозапуска vivo остаются. " +
-                        "В Vector отметьте «Системный фреймворк»: системный сервер берёт модуль, его новую версию и новую отметку только при загрузке телефона.",
-                        "vivo does not let a closed app without Autostart in i Manager start for a push. Google's message (FCM) for it is thrown away, and no notification comes until you open the app yourself. " +
-                        "With this switch a push from Google services starts any closed app, as vivo itself does on its Taiwan firmware. vivo's other autostart limits stay. " +
-                        "In Vector tick System Framework: the system server takes the module, a new version of it and a new tick only when the phone boots."))
-            ))
+            ), Txt("Если SystemUI дважды подряд упадёт с панелью AOSP, модуль сам вернёт панель vivo.", "If SystemUI crashes twice in a row with an AOSP panel, the module restores vivo's."))
         )
     ))
 
@@ -677,7 +650,7 @@ object FeatureCatalog {
         groups = listOf(Group(null, listOf(BlockOption("about_specs", Txt("Характеристики", "Specs")))))
     )
 
-    private val about = Section(Icons.Rounded.PhoneAndroid, Page(
+    private val aboutPage = Page(
         "settings", Txt("Экран «О телефоне»", "About phone screen"), Txt("Баннер и характеристики", "Banner and specs"),
         groups = listOf(
             Group(Txt("Баннер", "Banner"), listOf(BlockOption("about_banner", Txt("Своя картинка или GIF", "Your own picture or GIF"))),
@@ -685,10 +658,49 @@ object FeatureCatalog {
                     "Centre-cropped; GIFs and animated WebP loop. On first use, allow Settings in Vector.")),
             Group(null, listOf(PageOption(specsPage)))
         )
+    )
+
+    // ---------------------------------------------------------------- system
+
+    /** What is neither a look nor a key: Google services, the keyboard, installs, About phone. */
+    private val system = Section(Icons.Rounded.PhoneAndroid, Page(
+        "system", Txt("Система", "System"), Txt("Google, клавиатура, установщик, «О\u00A0телефоне»", "Google, keyboard, installer, About\u00A0phone"),
+        groups = listOf(
+            Group(Txt("Google", "Google"), listOf(
+                PageOption(googleRegionPage),
+                SwitchOption(FcmWake.SETTING, Txt("Уведомления закрытых приложений", "Notifications of closed apps"), Txt("Пуш Google запускает приложение, как на глобалке", "A Google push starts the app, as on global firmware"),
+                    help = Txt("vivo не даёт закрытому приложению без «Автозапуска» в i Manager запуститься по пушу. Сообщение Google (FCM) для него выбрасывается, и уведомление не придёт, пока не откроешь приложение сам. " +
+                        "С переключателем пуш от сервисов Google запускает любое закрытое приложение, как vivo делает сам на тайваньской прошивке. Остальные запреты автозапуска vivo остаются. " +
+                        "В Vector отметьте «Системный фреймворк»: системный сервер берёт модуль, его новую версию и новую отметку только при загрузке телефона.",
+                        "vivo does not let a closed app without Autostart in i Manager start for a push. Google's message (FCM) for it is thrown away, and no notification comes until you open the app yourself. " +
+                        "With this switch a push from Google services starts any closed app, as vivo itself does on its Taiwan firmware. vivo's other autostart limits stay. " +
+                        "In Vector tick System Framework: the system server takes the module, a new version of it and a new tick only when the phone boots."))
+            )),
+            Group(Txt("Клавиатура", "Keyboard"), listOf(
+                SwitchOption(ImeSwitchKey.SETTING, Txt("Глобус меняет язык", "Globe switches language"), Txt("Без списка клавиатур vivo", "Without vivo's keyboard list"),
+                    help = Txt("Касание значка клавиатуры под клавиатурой, в полосе жестов, переключает на следующий язык этой клавиатуры; удержание открывает список vivo, чтобы сменить клавиатуру. У клавиатуры с одним языком список открывает и касание. " +
+                        "Кнопка — часть самой клавиатуры, поэтому клавиатура должна быть в scope ZeroXWare: отметьте её в Vector → Модули → ZeroXWare (и каждую новую тоже), после этого она перезапустится сама.",
+                        "Tapping the keyboard button under the keyboard, in the gesture strip, switches to the keyboard's next language; holding it opens vivo's list to change the keyboard. For a keyboard with one language a tap opens the list too. " +
+                        "The button is part of the keyboard itself, so the keyboard must be in ZeroXWare's scope: tick it in Vector → Modules → ZeroXWare (each new one too); it then restarts by itself.")),
+                SwitchOption(ImeSwitchKey.SETTING_SWAP, Txt("Глобус справа", "Globe on the right"), Txt("«Свернуть клавиатуру» — слева", "Hide keyboard on the left"),
+                    help = Txt("Меняет местами две кнопки под клавиатурой: у vivo глобус слева, а «свернуть» справа. Действует сразу, и в уже открытой клавиатуре. " +
+                        "Кнопки — часть самой клавиатуры, поэтому, как и для «Глобус меняет язык», клавиатура должна быть отмечена в Vector → Модули → ZeroXWare.",
+                        "Swaps the two buttons under the keyboard: vivo has the globe on the left and hide on the right. Takes effect at once, in an open keyboard too. " +
+                        "The buttons are part of the keyboard itself, so, as for \"Globe switches language\", the keyboard must be ticked in Vector → Modules → ZeroXWare."))
+            )),
+            Group(Txt("Установка приложений", "App installs"), listOf(
+                SwitchOption(AospInstaller.SETTING, Txt("Установщик AOSP", "AOSP installer"), Txt("Без проверки приложений vivo", "Without vivo's app check"),
+                    help = Txt("Установка APK идёт через экраны Android, как у Google Play: без внешнего источника vivo, облачной регистрации и проверки на вирусы, SuperGuard и списка запрета vivo. " +
+                        "Android сам спросит разрешение «Установка неизвестных приложений» у того, кто ставит. Удаление остаётся как у vivo. При включении подтвердите в Vector доступ к установщику.",
+                        "APKs install through Android's own screens, as Google Play's do: no vivo external-source prompt, cloud registration and virus check, SuperGuard or vivo's blocklist. " +
+                        "Android itself asks the installing app for \"Install unknown apps\". Uninstalling stays vivo's. When turning this on, allow the installer in Vector."))
+            )),
+            Group(null, listOf(PageOption(aboutPage)))
+        )
     ))
 
     /** The home screen's two lists: what the phone looks like, and what it does. */
-    val home: List<List<Section>> = listOf(listOf(desktop, lockscreen, shade, glass), listOf(island, player, controls, about))
+    val home: List<List<Section>> = listOf(listOf(desktop, lockscreen, shade, glass), listOf(island, player, controls, system))
 
     /** One setting with the pages it sits behind, outermost first, and the group it is in (none: the page's own switch). */
     class Found(val option: Option, val pages: List<Page>, val group: Group?) {
