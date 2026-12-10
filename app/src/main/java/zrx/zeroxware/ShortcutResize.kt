@@ -27,7 +27,8 @@ import kotlin.math.sqrt
  * (`a4.g.L`, which takes a ready source picture), so the shortcut looks the way such an app does.
  *
  * A shortcut already bigger than 1×1 stays a morph icon with the setting off, so it keeps
- * drawing at its size. Names are those of launcher 17.0.0.422 / 424 ([LauncherNames.G422]).
+ * drawing at its size. Names are those of launcher 17.0.0.422 / 424 ([LauncherNames.G422]); 17.0.0.454
+ * ([LauncherNames.G454]) moved four of them by a letter (ma, N6, o8, j4 -> pa, O6, p8, k4).
  */
 internal object ShortcutResize {
     const val SETTING = "zeroxware_shortcut_resize"
@@ -86,10 +87,11 @@ internal object ShortcutResize {
     @Volatile private var layout = 0
 
     fun install(loader: ClassLoader) {
-        if (LauncherNames.generation(loader) != LauncherNames.G422) {
+        if (!LauncherNames.since422(loader)) {
             HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher generation ${LauncherNames.generation(loader)}, names known for 17.0.0.422+")
             return
         }
+        fun name(g422: String, g454: String) = LauncherNames.pick(loader, g422, g422, g422, g454)
         fun type(name: String) = HookDiagnostics.findClass(name, false, loader)
         val shortcut = type(SHORTCUT_INFO)
         val model = type(MODEL)
@@ -111,10 +113,10 @@ internal object ShortcutResize {
             setPresenter = itemIcon.diagnosticMethod("setPresenter", viewPresenter),
             attach = item.diagnosticMethod("t4", viewPresenter),
             bind = presenter.getMethod("j3", model, bool),
-            morph = morphIcon.diagnosticMethod("ma", model, attributes, bool),
-            finish = itemIcon.diagnosticMethod("N6"),
+            morph = morphIcon.diagnosticMethod(name("ma", "pa"), model, attributes, bool),
+            finish = itemIcon.diagnosticMethod(name("N6", "O6")),
             attributes = item.diagnosticMethod("U4"),
-            show = itemIcon.diagnosticMethod("o8", attributes),
+            show = itemIcon.diagnosticMethod(name("o8", "p8"), attributes),
             container = item.diagnosticMethod("b"),
             itemType = item.diagnosticMethod("getItemType"),
             spanX = item.diagnosticMethod(LauncherNames.spanXGetter(loader)),
@@ -133,7 +135,7 @@ internal object ShortcutResize {
                 param.result = view
             }
         })
-        val load = presenter.diagnosticMethod("j4", model, bool, String::class.java, String::class.java, int, int, int, int, int)
+        val load = presenter.diagnosticMethod(name("j4", "k4"), model, bool, String::class.java, String::class.java, int, int, int, int, int)
         HookBridge.hookMethod(load, object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val info = param.args[0] ?: return
@@ -151,7 +153,7 @@ internal object ShortcutResize {
                 HookDiagnostics.applied(TAG, "shortcut picture ${spanX}x$spanY${if (bitmap === circle) " in vivo's circle" else ""}")
             }
         })
-        HookDiagnostics.applied(TAG, "shortcut factory $FACTORY.A, morph picture $PRESENTER.j4")
+        HookDiagnostics.applied(TAG, "shortcut factory $FACTORY.A, morph picture $PRESENTER.${load.name}")
     }
 
     /**

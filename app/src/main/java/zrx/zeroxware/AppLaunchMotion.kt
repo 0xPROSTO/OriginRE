@@ -1006,8 +1006,8 @@ internal object AppLaunchMotion {
 
     private fun hookPicture(loader: ClassLoader) {
         runCatching {
-            val window = HookDiagnostics.findClass(LauncherNames.pick(loader, "u.f", "v.f", "u.f"), false, loader)
-            HookBridge.hookAllMethods(window, "q", object : DiagnosticHook() {
+            val window = HookDiagnostics.findClass(LauncherNames.iconWindow(loader), false, loader)
+            HookBridge.hookAllMethods(window, LauncherNames.iconWindowUpload(loader), object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (param.args.size < 4 || param.args[3] != true || !SettingCache.on(SETTING)) return
                     val picture = param.args[0] as? Bitmap ?: return

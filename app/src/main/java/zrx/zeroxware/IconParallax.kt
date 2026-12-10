@@ -56,8 +56,8 @@ internal object IconParallax : TiltShift("IconParallax") {
     private fun folderMarker(loader: ClassLoader) = LauncherNames.pick(loader, "", "ob.l", "nb.l")
     private const val FOLDER_CLOSED = "close"
     private const val DRAG_LAYER = "com.bbk.launcher2.ui.DragLayer"
-    /** float (View, int[]): the view's place in the DragLayer by layout alone; P1 on 17.0.0.402, S1 from 17.0.0.422 on. */
-    private fun layoutPlace(loader: ClassLoader) = LauncherNames.pick(loader, "", "P1", "S1")
+    /** float (View, int[]): the view's place in the DragLayer by layout alone; P1 on 17.0.0.402, S1 on 17.0.0.422, Y1 from 17.0.0.454 on. */
+    private fun layoutPlace(loader: ClassLoader) = LauncherNames.pick(loader, "", "P1", "S1", "Y1")
     private const val HOME_STATE = "WORKSPACE"
     private const val FOLDER_STATE = "FOLDER"
     /** A closing folder says when it is done; without that word the icons wait this long. */

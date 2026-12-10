@@ -162,7 +162,7 @@ internal object GlassIconMaterial {
 
     /** Hooks for the views that show an icon away from its grid view. */
     fun install(loader: ClassLoader) {
-        hook(loader, "com.bbk.launcher2.icon.ItemIcon", LauncherNames.pick(loader, "C7", "I7", "J7"), Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!) { param ->
+        hook(loader, "com.bbk.launcher2.icon.ItemIcon", LauncherNames.iconAlpha(loader), Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!) { param ->
             // setItemIconDrawableAlpha: 0 while the launch animation or a drag shows the picture elsewhere.
             val view = param.thisObject as? View ?: return@hook
             if (bound[view] == null) return@hook
@@ -230,7 +230,7 @@ internal object GlassIconMaterial {
                 param.result = it
             }
         }
-        hook(loader, LauncherNames.pick(loader, "u.f", "v.f", "u.f"), "q", Bitmap::class.java, SurfaceControl::class.java) { param ->
+        hook(loader, LauncherNames.iconWindow(loader), LauncherNames.iconWindowUpload(loader), Bitmap::class.java, SurfaceControl::class.java) { param ->
             // IconWindow.updateBuffer uploads the morph picture into the icon layer that
             // SurfaceFlinger flies. For our frosted pictures that layer also blurs what is behind
             // it, so the tile is frosted glass over the app and the home screen rather than a

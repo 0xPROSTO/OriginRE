@@ -88,7 +88,7 @@ object OriginOs7IconHook {
      * ItemIcon's. Both get the glass on vivo's plate. 1x1 icons and folders keep their own binding.
      */
     private fun installSpanCache(type: Class<*>) {
-        val bind = LauncherNames.pick(type.classLoader, "d8", "h8", "i8")
+        val bind = LauncherNames.spanBind(type.classLoader)
         val methods = listOfNotNull(
             runCatching { type.getDeclaredMethod("setCompoundDrawablesFromCache", Drawable::class.java) }.getOrNull(),
             type.declaredMethods.singleOrNull {
