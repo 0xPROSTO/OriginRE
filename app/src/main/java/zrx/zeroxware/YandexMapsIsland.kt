@@ -202,7 +202,9 @@ internal object YandexMapsIsland {
                 param.args[0] = buildSuperX(app, sbn, nav, rightText, lanes, light)
                 activeKeys.add(key)
                 lastPosted[key] = Posted(sig, now)
-                HookDiagnostics.applied(TAG, "nav card ${sbn.packageName}: $rightText | ${nav.mainHighlight} / ${nav.subText} | ${nav.remainingTime.orEmpty()} ${nav.remainingDistance.orEmpty()}")
+                // No route text here: streets, maneuvers and times would reach logcat and the
+                // diagnostics file, and each update would be a new line kept in HookDiagnostics.seen.
+                HookDiagnostics.applied(TAG, "nav card ${sbn.packageName}${if (nav.iconHash == -1) " (standby)" else ""}")
             }
         })
         HookDiagnostics.event(TAG, "REGISTERED", "SuperXCapsuleDataController.addAtomIslandElementToShow")
