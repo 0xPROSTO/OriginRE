@@ -1253,7 +1253,9 @@ internal object CoverSheet {
 
     /**
      * Whether a touch at the raw point misses the notifications: over the clock, below the last
-     * card, or near the bottom edge (iOS's home bar area, where it closes the sheet).
+     * card, or near the bottom edge (iOS's home bar area, where it closes the sheet). The gaps
+     * between the cards and the margins beside them are the list's: a swipe there scrolls it, as
+     * on the cards (taken by the sheet, a scroll that started in a gap closed it).
      */
     private val actualHeight = HashMap<Class<*>, Method?>()
 
@@ -1267,9 +1269,13 @@ internal object CoverSheet {
         val list = stack?.get() ?: return true
         val at = IntArray(2)
         list.getLocationOnScreen(at)
+        if (x < at[0] || x >= at[0] + list.width) return true
         val clip = list.clipBounds
         val shownTop = at[1] + (clip?.top ?: 0)
         val shownBottom = at[1] + (clip?.bottom ?: list.height)
+        // From the top of the first card shown to the bottom of the last one.
+        var first = Int.MAX_VALUE
+        var last = Int.MIN_VALUE
         for (i in 0 until list.childCount) {
             val row = list.getChildAt(i)
             if (row.visibility != View.VISIBLE || CARDS.none { it in row.javaClass.name }) continue
@@ -1278,9 +1284,11 @@ internal object CoverSheet {
             row.getLocationOnScreen(at)
             val top = max(at[1], shownTop)
             val bottom = min(at[1] + height, shownBottom)
-            if (top < bottom && y >= top && y < bottom && x >= at[0] && x < at[0] + row.width) return false
+            if (top >= bottom) continue
+            first = min(first, top)
+            last = max(last, bottom)
         }
-        return true
+        return y < first || y >= last
     }
 
     /** Back to vivo's own look: matrix off, the sheet's views hidden, vivo's titles shown. */
