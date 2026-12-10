@@ -336,7 +336,6 @@ class TorchCard(context: Context) : View(context) {
                             keep(true, level)
                         }
                         settle = tween(reach, share(level), SETTLE_MS, DecelerateInterpolator()) { reach = it }
-                        IslandCards.torchLevelSet()
                     }
                     tap && onTorch(event.x, event.y) -> {
                         switchTo(!enabled, level)

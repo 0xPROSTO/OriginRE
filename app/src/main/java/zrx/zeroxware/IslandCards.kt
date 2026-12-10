@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -81,11 +82,7 @@ internal object IslandCards {
 
     /** Reposts the shown torch card once its level has settled; set while the torch is watched. */
     @Volatile private var repostTorch: (() -> Unit)? = null
-
-    /** [TorchCard] kept a new level: the collapsed capsule's segment follows it. */
-    internal fun torchLevelSet() {
-        repostTorch?.invoke()
-    }
+    private val torchLevelWatch = AtomicBoolean(false)
 
     /** The one torch callback of this process and the plugin loader it posts through. */
     private var torchWatch: Pair<ClassLoader, CameraManager.TorchCallback>? = null
@@ -182,6 +179,16 @@ internal object IslandCards {
         }
         torchWatch = loader to callback
         repostTorch = settle
+        // [TorchCard] lives in vivo's island process and keeps a stepless brightness only as the
+        // finger lifts, with no coarse level change after it: the setting it writes is the sign.
+        if (torchLevelWatch.compareAndSet(false, true)) guard("torch level setting") {
+            app.contentResolver.registerContentObserver(Settings.Global.getUriFor(torch.levelSetting), false,
+                object : ContentObserver(handler) {
+                    override fun onChange(selfChange: Boolean) {
+                        repostTorch?.invoke()
+                    }
+                })
+        }
         guard("torch callback") { torch.listen(callback, handler) }
     }
 

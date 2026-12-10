@@ -13,7 +13,8 @@ internal class Torch(context: Context) {
      * vivo's stepless torch, from 17.1.13.26: hidden `CameraManager` calls take a brightness of
      * 1–100 and the HAL makes the current. vivo's own flashlight panel goes that way when the
      * phone offers its seek bar and the Google interface (`VivoFlashlightControllerImpl.setTorchGear`);
-     * the calls are hidden API, open to SystemUI, where the island cards run. Null without them.
+     * the calls are hidden API, open to SystemUI and vivo's island process, where the island
+     * cards run. Null without them.
      */
     private val brightness: Pair<Method, Method>? = if (!prop(SEEKBAR) || !prop(GOOGLE_INTERFACE)) null else runCatching {
         CameraManager::class.java.getMethod("turnOnTorchWithBrightnessLevel", String::class.java, Int::class.javaPrimitiveType) to
