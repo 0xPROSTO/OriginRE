@@ -60,6 +60,10 @@ data class UiState(
     val grantedScope: List<String> = emptyList(),
     /** Packages the scope still lacks, named in the access card: Vector's own request may never show. */
     val missingScope: List<String> = emptyList(),
+    /** The scope came from Vector's command line: the card's button adds [missingScope] itself. */
+    val scopeByCli: Boolean = false,
+    /** A system_server feature was turned on that needs a full restart first. */
+    val rebootNotice: RebootNotice? = null,
     val predictiveBack: Boolean = false,
     val icons: IconPackState = IconPackState(),
     val hookStatus: HookStatus? = null,
@@ -97,7 +101,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             LsposedScopeSync.state.collect { scope ->
                 val active = if (scope.connected || vectorHadTime) scope.connected else null
-                ui.update { it.copy(moduleActive = active, scopeStatus = scope.message, grantedScope = scope.granted, missingScope = scope.missing) }
+                ui.update { it.copy(moduleActive = active, scopeStatus = scope.message, grantedScope = scope.granted, missingScope = scope.missing, scopeByCli = scope.byCli) }
             }
         }
         viewModelScope.launch {
@@ -189,8 +193,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val idle = option in FeatureCatalog.lookOptions && !IconLook.chosen(ui.value.values)
         queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value) }) {
             if (!idle) needRestart(setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo ?: (option as? ChoiceOption)?.restartToo))
+            if (option is SwitchOption && option.key in ScopeTargets.SERVER_KEYS && value == option.onValue) checkServerModule(option)
         }
     }
+
+    /** system_server loads the module only when it starts: a feature hooked there says so when it cannot work yet. */
+    private fun checkServerModule(option: Option) = background({ serverModule() }) { module ->
+        if (module == null || module == ServerModule.CURRENT) return@background
+        ui.update { it.copy(rebootNotice = RebootNotice(option.title, module, it.moduleActive == true && "android" !in it.grantedScope)) }
+    }
+
+    /** By the mark system_server's module writes at boot; null when root cannot name system_server. */
+    private fun serverModule(): ServerModule? {
+        val pid = root.systemServerPid() ?: return null
+        val mark = Settings.Global.getString(app.contentResolver, ServerSettings.MARK)?.split(' ')
+        return when {
+            mark?.getOrNull(0)?.toIntOrNull() != pid -> ServerModule.ABSENT
+            mark.getOrNull(1) != BuildConfig.VERSION_CODE.toString() -> ServerModule.OLD
+            else -> ServerModule.CURRENT
+        }
+    }
+
+    fun dismissRebootNotice() = ui.update { it.copy(rebootNotice = null) }
 
     private fun needRestart(targets: Set<Restart>) {
         if (targets.isEmpty()) return
@@ -254,7 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshValues()
     }
 
-    fun requestVectorScope() = LsposedScopeSync.requestAgain()
+    fun requestVectorScope() = LsposedScopeSync.grantMissing()
 
     fun dismissMessage() = ui.update { it.copy(message = null, success = null) }
 

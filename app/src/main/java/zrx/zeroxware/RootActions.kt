@@ -102,6 +102,9 @@ class RootActions(private val context: Context) {
     /** The hooked processes' diagnostics, see [HookStatus.COMMAND]; other packages' data needs init's namespace. */
     fun hookLogs(): RootResult = su(HookStatus.COMMAND, initNamespace = true)
 
+    /** Apps cannot see other processes in /proc: root names system_server's pid. */
+    fun systemServerPid(): Int? = su("pidof system_server").takeIf { it.success }?.message?.trim()?.toIntOrNull()
+
     fun globalSettings(): RootResult = su("settings list global")
 
     /** Lines from [SettingsBackup.importCommand]. */

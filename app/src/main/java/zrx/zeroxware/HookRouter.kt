@@ -23,6 +23,7 @@ object HookRouter {
         if (target.packageName in GlassStyleHook.PACKAGES) guarded("GlassStyleHook") { GlassStyleHook.install() }
         when (target.packageName) {
             SYSTEM -> {
+                guarded("ServerSettings") { ServerSettings.install(loader) }
                 guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
                 guarded("GmsGlobal") { GmsGlobal.installSystemServer(loader) }

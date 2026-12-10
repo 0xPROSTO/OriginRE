@@ -4,21 +4,26 @@ import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 import java.util.concurrent.Executors
 
 object ScopeTargets {
+    /** Switches whose hooks live in system_server: they need the framework row and a restart that loaded the module there. */
+    val SERVER_KEYS = setOf(EdgeKeys.SETTING_ENABLED, EdgeKeys.SETTING_POWER_ASSISTANT, CircleSearch.SETTING, GmsGlobal.SETTING, FcmWake.SETTING)
+
     val allowed = setOf("android", "com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin", HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT, AospInstaller.PACKAGE, CircleSearch.GOOGLE)
     fun required(context: Context): List<String> {
         fun on(key: String) = Settings.Global.getInt(context.contentResolver, key, 0) == 1
         val result = linkedSetOf("com.bbk.launcher2", "com.android.systemui", "com.vivo.systemuiplugin")
         // The key relay in system_server serves the dents and the power-hold assistant alike.
-        if (on(EdgeKeys.SETTING_ENABLED) || on(EdgeKeys.SETTING_POWER_ASSISTANT) || on(CircleSearch.SETTING) || on(GmsGlobal.SETTING) || on(FcmWake.SETTING)) result.add("android")
+        if (SERVER_KEYS.any(::on)) result.add("android")
         if (on(CircleSearch.SETTING)) result.add(CircleSearch.GOOGLE)
         if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE) || on(Keys.PLAYER_LYRICS)) result.add(HookRouter.MUSIC_CARD)
         if (Settings.Global.getString(context.contentResolver, Keys.ABOUT_BANNER).let { !it.isNullOrEmpty() && it != "0" } ||
@@ -62,9 +67,20 @@ object ScopeTargets {
     }
 }
 
-data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList(), val missing: List<String> = emptyList())
+/** [byCli]: read through Vector's command line, where the card's button adds [missing] itself. */
+data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList(), val missing: List<String> = emptyList(), val byCli: Boolean = false)
 
-/** Framework-owned consent. No sqlite access or silent scope grants. */
+/**
+ * Framework-owned consent. No sqlite access or silent scope grants.
+ *
+ * Vector hands the module its service by calling the module's provider on behalf of the system
+ * (uid 1000). Its daemon started by the temporary root's late-load runs as uid 2000, and Android
+ * refuses that call ("Calling uid: 2000 doesn't match source uid: 1000"), so the service never
+ * comes. Started as root instead, the same daemon ran out of memory within minutes and took
+ * system_server down with it (10.12.2026). Without the service the app asks Vector's command line
+ * through root, while the app is on screen: it reads whether the module is on and its scope, and
+ * adds what is missing only when the card's button is pressed.
+ */
 object LsposedScopeSync {
     private val mutableState = MutableStateFlow(ScopeState())
     val state = mutableState.asStateFlow()
@@ -91,6 +107,70 @@ object LsposedScopeSync {
         })
     }
     fun requestAgain() { lastRequest = emptyList(); requestMissing() }
+
+    /** Whether the app's screen is up: only then is Vector's command line asked, see [viaCli]. */
+    @Volatile var visible = false
+
+    /** The card's button: through the service a request Vector shows; through the command line the grant itself. */
+    fun grantMissing() {
+        if (service != null) return requestAgain()
+        worker.execute { context?.let { viaCli(it, grant = true) } }
+    }
+
+    private const val CLI = "/data/adb/modules/zygisk_vector/cli"
+    private const val CLI_GAP_MS = 2_000L
+    @Volatile private var lastCli = 0L
+
+    /**
+     * The module's state from Vector's command line, for when its service does not come. Settings
+     * change all the time and each call starts a root shell and a Java process, so reads come at
+     * most every [CLI_GAP_MS] and only while the app is on screen. Unused packages are not removed
+     * here: that is left to the service, as is everything not asked for by a press.
+     */
+    private fun viaCli(app: Context, grant: Boolean) {
+        if (!grant) {
+            val wait = lastCli + CLI_GAP_MS - SystemClock.elapsedRealtime()
+            if (wait > 0) { handler.removeCallbacks(refresh); handler.postDelayed(refresh, wait); return }
+        }
+        lastCli = SystemClock.elapsedRealtime()
+        // No root or no command line: the state stays as it is.
+        val modules = cli("modules", "ls") ?: return
+        val mine = rows(modules).firstOrNull { it.optString("PACKAGE") == app.packageName }
+        if (mine?.optString("STATUS") != "enabled") {
+            mutableState.value = ScopeState(message = "Включите ZeroXWare в Vector", byCli = true)
+            return
+        }
+        var granted = cliScope(app) ?: return
+        if (grant) {
+            val missing = ScopeTargets.required(app).filter { it !in granted && PACKAGE.matches(it) }
+            if (missing.isNotEmpty()) {
+                Log.i("ZeroXWareScope", "cli scope add $missing")
+                cli("scope", "add", app.packageName, *ScopeTargets.requestNames(missing).map { "$it/${user()}" }.toTypedArray())
+                granted = cliScope(app) ?: return
+            }
+        }
+        restartGranted(app, granted)
+        val missing = ScopeTargets.required(app).filter { it !in granted }
+        Log.i("ZeroXWareScope", "cli granted=$granted missing=$missing")
+        mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted, missing, byCli = true)
+    }
+
+    private fun cliScope(app: Context): List<String>? = cli("scope", "ls", app.packageName)?.let { json ->
+        ScopeTargets.granted(rows(json).filter { it.optInt("USER_ID", -1) == user() }.map { it.optString("APP_PACKAGE") })
+    }
+
+    private fun user() = android.os.Process.myUid() / 100_000
+
+    private fun rows(json: JSONObject): List<JSONObject> = json.optJSONArray("data")?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }.orEmpty()
+
+    /** One command of Vector's CLI in JSON; null when it fails. Arguments are package names checked by [PACKAGE]. */
+    private fun cli(vararg args: String): JSONObject? = runCatching {
+        val command = "timeout 20 sh $CLI --json ${args.joinToString(" ")}"
+        val process = ProcessBuilder("su", "-c", command).start()
+        val out = process.inputStream.bufferedReader().readText()
+        process.waitFor()
+        JSONObject(out.substring(out.indexOf('{'))).takeIf { it.optBoolean("success") }
+    }.onFailure { Log.w("ZeroXWareScope", "Vector CLI ${args.firstOrNull()} failed", it) }.getOrNull()
 
     /**
      * A keyboard, the installer or the Google app running when the scope took it in gets the module
@@ -121,7 +201,7 @@ object LsposedScopeSync {
     private val PACKAGE = Regex("[A-Za-z0-9_.]+")
     fun requestMissing() { worker.execute {
         val app = context ?: return@execute
-        val framework = service ?: return@execute
+        val framework = service ?: return@execute run { if (visible) viaCli(app, grant = false) }
         runCatching {
             ScopeTargets.unused(app, framework.scope).filter { PACKAGE.matches(it) }.takeIf { it.isNotEmpty() }?.let { unused ->
                 Log.i("ZeroXWareScope", "removeScope=$unused")

@@ -1,0 +1,54 @@
+package zrx.zeroxware
+
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+
+/** What system_server runs, by its [ServerSettings.MARK]. */
+enum class ServerModule { CURRENT, OLD, ABSENT }
+
+/**
+ * A switch of a feature hooked in system_server was turned on while that process lacks the module
+ * ([module]): the module loads there only when system_server starts. [framework]: Vector's scope
+ * lacks system_server's row too, and the module would not load even then.
+ */
+data class RebootNotice(val feature: Txt, val module: ServerModule, val framework: Boolean)
+
+private const val NOTICE_SECONDS = 3
+
+/** Stays [NOTICE_SECONDS] before it can be closed, so it is read and not tapped away. */
+@Composable
+internal fun RebootNoticeDialog(notice: RebootNotice, onDone: () -> Unit) {
+    var left by remember(notice) { mutableIntStateOf(NOTICE_SECONDS) }
+    LaunchedEffect(notice) { while (left > 0) { delay(1000); left-- } }
+    val feature = "«${notice.feature}»"
+    val what = when (notice.module) {
+        ServerModule.OLD -> t("В системе Android ещё работает прошлая версия модуля. $feature из этой версии заработает только после перезагрузки.",
+            "Android still runs the module's previous version. $feature of this version works only after a restart.")
+        else -> t("$feature работает внутри самой системы Android, а модуль в неё ещё не загружен. До перезагрузки функция не работает.",
+            "$feature works inside Android itself, and the module is not loaded there yet. The feature does nothing until a restart.")
+    }
+    val steps = (if (notice.framework) t("Сначала добавьте «Системный фреймворк» в Vector — кнопкой в красной карточке на главном экране. Затем ",
+        "First add \"System framework\" in Vector with the red card's button on the main screen. Then ") else "") +
+        t("перезагрузите телефон полностью: выключите и включите. Мягкий перезапуск не подходит.",
+            "restart the phone fully: turn it off and on. A soft restart is not enough.").let { if (notice.framework) it else it.replaceFirstChar(Char::uppercase) }
+    AlertDialog(
+        onDismissRequest = { if (left == 0) onDone() },
+        properties = DialogProperties(dismissOnBackPress = left == 0, dismissOnClickOutside = left == 0),
+        icon = { Icon(Icons.Rounded.RestartAlt, null) },
+        title = { Text(t("Нужна полная перезагрузка", "A full restart is needed")) },
+        text = { Text("$what\n\n$steps\n\n" + t("С временным root после перезагрузки получите его снова.", "With a temporary root, get it again after the restart.")) },
+        confirmButton = { TextButton(onDone, enabled = left == 0) { Text(if (left > 0) t("Понятно · $left", "Got it · $left") else t("Понятно", "Got it")) } }
+    )
+}

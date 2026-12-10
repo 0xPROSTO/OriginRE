@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
@@ -25,6 +26,13 @@ internal object ServerSettings {
         val listeners = CopyOnWriteArrayList<(Boolean) -> Unit>()
     }
 
+    /**
+     * Written by system_server once its settings are read: its pid and this module's version code.
+     * The app compares it with the running system_server ([ServerModule]): features hooked there
+     * work only after a restart that loaded the module. No `zeroxware_` prefix, so backups leave it out.
+     */
+    const val MARK = "zrx_server_module"
+
     /** `SystemService.PHASE_ACTIVITY_MANAGER_READY`. */
     private const val PHASE_ACTIVITY_MANAGER_READY = 550
     private const val SERVICE_MANAGER = "com.android.server.SystemServiceManager"
@@ -44,6 +52,9 @@ internal object ServerSettings {
         hook(loader)
         ready?.let { context -> Handler(Looper.getMainLooper()).post { load(context, key, entry, true) } }
     }
+
+    /** Reads the settings at boot and writes [MARK], also when no feature watches a key. */
+    fun install(loader: ClassLoader) = hook(loader)
 
     /** The cached value; the default until boot reaches the settings. */
     fun on(key: String): Boolean = values[key] ?: keys[key]?.default ?: false
@@ -73,6 +84,7 @@ internal object ServerSettings {
                     ready = context
                     keys.forEach { (key, entry) -> load(context, key, entry, true) }
                     HookDiagnostics.event("ServerSettings", "APPLIED", "settings read at boot phase $phase: ${values.keys.sorted()}")
+                    mark(context)
                 }.onFailure { HookDiagnostics.event("ServerSettings", "CALLBACK_ERROR", "boot phase $phase", it) }
             }
         })
@@ -80,6 +92,12 @@ internal object ServerSettings {
     }
 
     private val observed = ConcurrentHashMap.newKeySet<String>()
+
+    /** Off the main thread: boot goes on meanwhile. */
+    private fun mark(context: Context) = Thread({
+        runCatching { Settings.Global.putString(context.contentResolver, MARK, "${Process.myPid()} ${BuildConfig.VERSION_CODE}") }
+            .onFailure { HookDiagnostics.event("ServerSettings", "NOT_APPLIED", "mark", it) }
+    }, "ZeroXWare-mark").start()
 
     private fun load(context: Context, key: String, entry: Key, notify: Boolean) {
         if (observed.add(key)) runCatching {

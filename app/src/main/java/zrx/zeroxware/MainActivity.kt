@@ -38,7 +38,13 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         runCatching { settings.refreshValues() }
         // A keyboard ticked in Vector meanwhile is restarted now ([LsposedScopeSync.requestMissing]).
+        LsposedScopeSync.visible = true
         LsposedScopeSync.requestMissing()
+    }
+
+    override fun onPause() {
+        LsposedScopeSync.visible = false
+        super.onPause()
     }
 
     @Composable

@@ -205,6 +205,7 @@ fun ZrxApp(state: UiState, model: MainViewModel) {
             }
             RestartBar(asking, state, model) { restartBar = with(density) { it.toDp() } }
         }
+        state.rebootNotice?.let { RebootNoticeDialog(it, model::dismissRebootNotice) }
     }
 }
 
@@ -360,6 +361,8 @@ private fun StatusCard(state: UiState, model: MainViewModel, onClick: () -> Unit
     val scopeOk = state.scopeStatus.contains("предоставлен")
     val context = LocalContext.current
     val checking = state.root == null || state.root == true && state.moduleActive == null
+    // Vector names system_server's row so; Android's own label for it is no help here.
+    val framework = t("Системный фреймворк", "System framework")
     val problem: Triple<String, String, (() -> Unit)?>? = when {
         checking -> null
         state.root == false -> Triple(t("Нет root", "No root"), t("Без него настройки не записываются", "Settings cannot be written without it"), model::checkRoot)
@@ -367,8 +370,9 @@ private fun StatusCard(state: UiState, model: MainViewModel, onClick: () -> Unit
         // On vivo Vector's daemon can fail to post its request (vivo's Notification.Builder reads a
         // setting through a null context there): the card names what to tick in Vector by hand.
         !scopeOk && state.missingScope.isNotEmpty() -> Triple(t("Нужен доступ в Vector", "Vector access needed"),
-            t("Разрешите в уведомлении Vector или отметьте в Vector → Модули → ZeroXWare: ", "Allow it in Vector's notification or tick in Vector → Modules → ZeroXWare: ") +
-                state.missingScope.joinToString { appLabel(context, it) }, model::requestVectorScope)
+            (if (state.scopeByCli) t("Нажмите, чтобы добавить в Vector: ", "Tap to add in Vector: ")
+            else t("Разрешите в уведомлении Vector или отметьте в Vector → Модули → ZeroXWare: ", "Allow it in Vector's notification or tick in Vector → Modules → ZeroXWare: ")) +
+                state.missingScope.joinToString { if (it == "android") framework else appLabel(context, it) }, model::requestVectorScope)
         !scopeOk -> Triple(t("Нужен доступ в Vector", "Vector access needed"), t("Разрешите его в уведомлении Vector", "Allow it in Vector's notification"), model::requestVectorScope)
         else -> null
     }
