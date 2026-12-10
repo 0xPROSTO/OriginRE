@@ -144,6 +144,9 @@ object LsposedScopeSync {
         if (grant) {
             val missing = ScopeTargets.required(app).filter { it !in granted && PACKAGE.matches(it) }
             if (missing.isNotEmpty()) {
+                // The scope before the add is the one to compare with: only what the add brings
+                // is restarted, also when nothing was seen before ([restartGranted]).
+                restartGranted(app, granted)
                 Log.i("ZeroXWareScope", "cli scope add $missing")
                 cli("scope", "add", app.packageName, *ScopeTargets.requestNames(missing).map { "$it/${user()}" }.toTypedArray())
                 granted = cliScope(app) ?: return
@@ -176,12 +179,18 @@ object LsposedScopeSync {
      * A keyboard, the installer or the Google app running when the scope took it in gets the module
      * from its next start: every running process of it is killed now. Vector's own approval callback
      * never comes when its request could not be shown (vivo), so newly granted packages are found by
-     * comparing the scope with the one seen last ([KNOWN]).
+     * comparing the scope with the one seen last ([KNOWN]). The first scope seen (a new install,
+     * cleared data, an update from a build without [KNOWN]) has nothing to compare with: it is only
+     * remembered, or every keyboard and the Google app would be killed for nothing. An empty read
+     * (the service just bound, the CLI without rows) is not remembered either: at the next read
+     * the whole scope would look new.
      */
     private fun restartGranted(app: Context, granted: List<String>) {
+        if (granted.isEmpty()) return
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val known = prefs.getStringSet(KNOWN, null).orEmpty()
+        val known = prefs.getStringSet(KNOWN, null)
         prefs.edit().putStringSet(KNOWN, granted.toSet()).apply()
+        if (known == null) return
         val stale = ScopeTargets.restartAfterGrant(app, granted - known).filter { PACKAGE.matches(it) }
         if (stale.isEmpty()) return
         Log.i("ZeroXWareScope", "restart after grant: $stale")
