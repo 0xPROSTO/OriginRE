@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -28,15 +29,22 @@ import kotlin.math.sin
 /**
  * The flashlight's expanded island card, drawn after the iPhone's: the torch at the bottom throws
  * a soft beam upwards, a solid arc marks how far the light reaches (its level), a dotted arc the
- * full reach, and a small sun sits past the arc's end. Dragging up and down sets the level,
- * sideways the width of the beam; the X300's torch has no beam control, so the width is only
- * drawn. Tapping the torch switches it.
+ * full reach, and a small sun sits past the arc's end. Dragging up and down sets the level (in
+ * steps, or from 17.1.13.26 without them, as vivo's own panel does), sideways the width of the
+ * beam; the X300's torch has no beam control, so the width is only drawn. Tapping the torch
+ * switches it.
  */
 class TorchCard(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val torch = Torch(context)
     private val maximum = torch.levels
-    private var level = Settings.Global.getInt(context.contentResolver, SETTING_LEVEL, maximum).coerceIn(1, maximum)
+    private val stepless = torch.stepless
+    private var level = Settings.Global.getInt(context.contentResolver, torch.levelSetting, maximum).coerceIn(1, maximum)
+    /** On a [stepless] torch: the brightness last sent to it and when, so a fast drag sends at most one a frame. */
+    private var sent = 0
+    private var sentAt = 0L
+    /** A brightness held back by the one-a-frame limit goes out once the frame is over. */
+    private val catchUp = Runnable { if (enabled && gesture != null && sent != level) send(level) }
     private var enabled = Settings.Global.getInt(context.contentResolver, SETTING_ON, 0) == 1
     /** How far the light reaches, 0..1; follows the finger while dragging and settles on [level]. */
     private var reach = share(level)
@@ -102,6 +110,7 @@ class TorchCard(context: Context) : View(context) {
         watching = false
         appear?.cancel()
         settle?.cancel()
+        removeCallbacks(catchUp)
         super.onDetachedFromWindow()
     }
 
@@ -321,7 +330,13 @@ class TorchCard(context: Context) : View(context) {
                 when {
                     g?.moved == true -> {
                         Settings.Global.putInt(context.contentResolver, SETTING_BEAM, beam.roundToInt())
+                        if (stepless && enabled) {
+                            // A drag only sends the brightness; it is kept once the finger lifts.
+                            if (sent != level) send(level)
+                            keep(true, level)
+                        }
                         settle = tween(reach, share(level), SETTLE_MS, DecelerateInterpolator()) { reach = it }
+                        IslandCards.torchLevelSet()
                     }
                     tap && onTorch(event.x, event.y) -> {
                         switchTo(!enabled, level)
@@ -335,17 +350,36 @@ class TorchCard(context: Context) : View(context) {
         return true
     }
 
-    /** Up and down set how far the light reaches (and so its level), sideways the beam's width. */
+    /**
+     * Up and down set how far the light reaches (and so its level), sideways the beam's width.
+     * Steps tick each; a stepless torch follows the finger and ticks only as it comes on and at
+     * either end.
+     */
     private fun drag(g: Gesture, x: Float, y: Float) {
         beam = (g.beam + (x - g.x) / width * BEAM_PER_WIDTH).coerceIn(MIN_BEAM, MAX_BEAM)
         reach = (g.reach + (g.y - y) / (height * REACH_PER_HEIGHT)).coerceIn(0f, 1f)
         val wanted = levelAt(reach)
         if (wanted != level || !enabled) {
-            switchTo(true, wanted)
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val wasOn = enabled
+            if (!stepless || !wasOn) switchTo(true, wanted)
+            else {
+                level = wanted
+                removeCallbacks(catchUp)
+                val wait = sentAt + SEND_MS - SystemClock.uptimeMillis()
+                if (wait <= 0) send(wanted) else postDelayed(catchUp, wait)
+                describe()
+            }
+            if (!stepless || !wasOn || wanted == 1 || wanted == maximum) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         }
         glowDirty = true
         invalidate()
+    }
+
+    /** Sends [wanted] to a lit stepless torch without keeping it. */
+    private fun send(wanted: Int) {
+        sent = wanted
+        sentAt = SystemClock.uptimeMillis()
+        runCatching { torch.set(true, wanted) }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "torch brightness", it) }
     }
 
     override fun performClick(): Boolean {
@@ -363,7 +397,11 @@ class TorchCard(context: Context) : View(context) {
     private fun levelAt(share: Float) = (1 + share * (maximum - 1)).roundToInt().coerceIn(1, maximum)
 
     private fun describe() {
-        contentDescription = if (enabled) "Фонарик, яркость $level из $maximum" else "Фонарик выключен"
+        contentDescription = when {
+            !enabled -> "Фонарик выключен"
+            stepless -> "Фонарик, яркость $level %"
+            else -> "Фонарик, яркость $level из $maximum"
+        }
     }
 
     private fun switchTo(on: Boolean, wanted: Int) {
@@ -371,22 +409,31 @@ class TorchCard(context: Context) : View(context) {
         level = wanted
         runCatching {
             torch.set(on, wanted)
-            Settings.Global.putInt(context.contentResolver, SETTING_ON, if (on) 1 else 0)
-            Settings.Global.putInt(context.contentResolver, SETTING_LEVEL, wanted)
-            val burning = if (on && maximum > 1) torch.level(-1) else -1
-            when {
-                burning < 0 -> HookDiagnostics.applied(TAG, "torch on=$on")
-                burning == wanted -> HookDiagnostics.applied(TAG, "level $wanted of $maximum")
-                else -> HookDiagnostics.event(TAG, "NOT_APPLIED", "level requested=$wanted actual=$burning maximum=$maximum")
-            }
+            sent = if (on) wanted else 0
+            sentAt = SystemClock.uptimeMillis()
+            keep(on, wanted)
         }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "switch torch", it) }
         refresh()
+    }
+
+    /** Keeps the torch's state for the island cards and checks the level it burns at. */
+    private fun keep(on: Boolean, wanted: Int) {
+        runCatching {
+            Settings.Global.putInt(context.contentResolver, SETTING_ON, if (on) 1 else 0)
+            Settings.Global.putInt(context.contentResolver, torch.levelSetting, wanted)
+            val burning = if (on && maximum > 1) torch.level(-1) else -1
+            val scale = if (stepless) "stepless" else "of $maximum"
+            when {
+                burning < 0 -> HookDiagnostics.applied(TAG, "torch on=$on")
+                burning == wanted -> HookDiagnostics.applied(TAG, if (stepless) "level $scale" else "level $wanted $scale")
+                else -> HookDiagnostics.event(TAG, "NOT_APPLIED", "level requested=$wanted actual=$burning $scale")
+            }
+        }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "keep torch", it) }
     }
 
     companion object {
         private const val TAG = "TorchCard"
         const val SETTING_ON = "zeroxware_torch_on"
-        const val SETTING_LEVEL = "zeroxware_torch_level"
         /** Half the beam's angle in degrees; drawn only. */
         const val SETTING_BEAM = "zeroxware_torch_beam"
 
@@ -421,6 +468,8 @@ class TorchCard(context: Context) : View(context) {
         private const val OFF_ARCS = 0.3f
         private const val APPEAR_MS = 420L
         private const val SETTLE_MS = 160L
+        /** The shortest gap between two brightnesses sent to a stepless torch while dragging, about a frame. */
+        private const val SEND_MS = 16L
 
         private const val ARC = 0xFFE2E0F7.toInt()
         private const val DOTS = 0xB3FFFFFF.toInt()

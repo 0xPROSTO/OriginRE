@@ -79,6 +79,14 @@ internal object IslandCards {
     private const val FRAME_TOLERANCE = 40
     private const val LEVEL_SETTLE_MS = 150L
 
+    /** Reposts the shown torch card once its level has settled; set while the torch is watched. */
+    @Volatile private var repostTorch: (() -> Unit)? = null
+
+    /** [TorchCard] kept a new level: the collapsed capsule's segment follows it. */
+    internal fun torchLevelSet() {
+        repostTorch?.invoke()
+    }
+
     /** The one torch callback of this process and the plugin loader it posts through. */
     private var torchWatch: Pair<ClassLoader, CameraManager.TorchCallback>? = null
     private val torchReceiver = AtomicBoolean(false)
@@ -141,6 +149,18 @@ internal object IslandCards {
             app.registerReceiver(off, IntentFilter(ACTION_TORCH_OFF).apply { addAction(ACTION_TORCH_SHOW) }, Context.RECEIVER_NOT_EXPORTED)
         }
         val handler = main()
+        val repost = Runnable {
+            guard("torch level") {
+                val card = torchCard(app, torch)
+                if (Island.torch() && NativeIsland.isShown(card.key)) NativeIsland.post(loader, card)
+            }
+        }
+        // The card keeps its level in a setting; a burst of changes reposts once, after the last.
+        val settle = {
+            handler.removeCallbacks(repost)
+            handler.postDelayed(repost, LEVEL_SETTLE_MS)
+            Unit
+        }
         val callback = object : CameraManager.TorchCallback() {
             override fun onTorchModeChanged(cameraId: String, on: Boolean) {
                 if (cameraId != camera) return
@@ -152,25 +172,24 @@ internal object IslandCards {
                 }
             }
 
-            /** A new level from the expanded card: the collapsed capsule's segment follows it. */
+            /**
+             * A new level from the expanded card or vivo's panel: the collapsed capsule's segment
+             * follows it. A stepless torch reports only the HAL's coarse level here.
+             */
             override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
-                if (cameraId != camera) return
-                // The card stores its level in a setting from its own process; let that land first.
-                handler.postDelayed({
-                    guard("torch level") {
-                        val card = torchCard(app, torch)
-                        if (Island.torch() && NativeIsland.isShown(card.key)) NativeIsland.post(loader, card)
-                    }
-                }, LEVEL_SETTLE_MS)
+                if (cameraId == camera) settle()
             }
         }
         torchWatch = loader to callback
+        repostTorch = settle
         guard("torch callback") { torch.listen(callback, handler) }
     }
 
     private fun torchCard(app: Application, torch: Torch): StatusBarNotification {
         val levels = torch.levels
-        val level = Settings.Global.getInt(app.contentResolver, TorchCard.SETTING_LEVEL, levels).coerceIn(1, levels)
+        val kept = Settings.Global.getInt(app.contentResolver, torch.levelSetting, levels)
+        // A stepless torch says its brightness itself, also when vivo's panel set it.
+        val level = (if (torch.stepless) torch.level(kept) else kept).coerceIn(1, levels)
         val off = broadcast(app, ACTION_TORCH_OFF)
         return card(app, TORCH, TORCH_ID, R.drawable.ic_flashlight_island, levels, level, byProgress = true, build = {
             setContentIntent(broadcast(app, ACTION_TORCH_SHOW))
