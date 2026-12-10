@@ -18,9 +18,14 @@ import java.lang.reflect.InvocationTargetException
  * vivo's slide physics, sweep light and animations stay its own.
  *
  * The restart is `IActivityManager.restart()`: system_server sends ACTION_SHUTDOWN (userspace
- * only), stops and kills itself, and zygote starts it again; the kernel and root stay. SystemUI
- * holds SET_ACTIVITY_WATCHER, which that call checks, so no root is needed. The call does not
- * return: system_server dies inside it, so it runs on a thread of its own.
+ * only), stops activities, writes its state and kills itself, and zygote starts it again; the
+ * kernel and root stay. It checks SET_ACTIVITY_WATCHER, which SystemUI holds, but its shutdown
+ * step then checks SHUTDOWN, which SystemUI lacks (X300, 11.12.2026). The module in system_server
+ * ([installSystemServer]) lets the call through as system for a caller that holds both
+ * SET_ACTIVITY_WATCHER and REBOOT. Without the module there (it loads only with a system_server
+ * start after the module's install) the call is refused, and SystemUI falls back to
+ * `IPowerManager.crash()`, which needs REBOOT only: system_server dies at once, without the
+ * orderly shutdown. Either call does not return, so it runs on a thread of its own.
  *
  * With "verify to power off" on and the phone locked, the restart waits for the unlock as vivo's
  * own sliders do: `startVerify` with an operation of this module's, which `notifyUnlocked` hands
@@ -41,6 +46,34 @@ object SoftRebootSlide {
     private val hooked = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
     /** Dialogs whose update slider is the soft restart. */
     private val ours = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
+
+    private const val AMS = "com.android.server.am.ActivityManagerService"
+    private val serverInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val identity = ThreadLocal<Long>()
+
+    /** system_server: `restart()` runs as system for a caller allowed to restart and to reboot. */
+    fun installSystemServer(loader: ClassLoader) {
+        if (!serverInstalled.compareAndSet(false, true)) return
+        val ams = HookDiagnostics.findClass(AMS, false, loader)
+        val context = generateSequence<Class<*>>(ams) { it.superclass }
+            .firstNotNullOf { runCatching { it.getDeclaredField("mContext") }.getOrNull() }.apply { isAccessible = true }
+        HookBridge.hookMethod(ams.getDeclaredMethod("restart"), object : de.robv.android.xposed.XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val server = context.get(param.thisObject) as? android.content.Context ?: return
+                val granted = android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (server.checkCallingPermission("android.permission.SET_ACTIVITY_WATCHER") != granted ||
+                    server.checkCallingPermission(android.Manifest.permission.REBOOT) != granted) return
+                HookDiagnostics.event(FEATURE, "APPLIED", "restart for uid ${android.os.Binder.getCallingUid()}", once = false)
+                identity.set(android.os.Binder.clearCallingIdentity())
+            }
+
+            override fun afterHookedMethod(param: MethodHookParam) {
+                identity.get()?.let(android.os.Binder::restoreCallingIdentity)
+                identity.remove()
+            }
+        })
+        HookDiagnostics.event(FEATURE, "INSTALLED", "ActivityManagerService.restart")
+    }
 
     fun install() {
         ClassWatcher.watch(COMPONENT, null) { type -> type.classLoader?.let { hook(it, true) } }
@@ -138,17 +171,29 @@ object SoftRebootSlide {
     private fun restart() {
         HookDiagnostics.event(FEATURE, "RESTART", "IActivityManager.restart", once = false)
         Thread({
-            try {
+            val refused = call {
                 val service = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null)
                 service.javaClass.getMethod("restart").invoke(service)
-            } catch (e: InvocationTargetException) {
-                // DeadObjectException is the restart itself; anything else is a refusal.
-                val cause = e.targetException
-                if (cause !is android.os.DeadObjectException) HookDiagnostics.event(FEATURE, "RESTART_ERROR", cause.toString(), cause, once = false)
-            } catch (e: Throwable) {
-                HookDiagnostics.event(FEATURE, "RESTART_ERROR", e.toString(), e, once = false)
-            }
+            } ?: return@Thread
+            HookDiagnostics.event(FEATURE, "RESTART_FALLBACK", "IPowerManager.crash after $refused", once = false)
+            call {
+                val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "power")
+                val power = Class.forName("android.os.IPowerManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+                power.javaClass.getMethod("crash", String::class.java).invoke(power, "ZeroXWare soft restart")
+            }?.let { HookDiagnostics.event(FEATURE, "RESTART_ERROR", it.toString(), it, once = false) }
         }, "zeroxware-soft-restart").start()
+    }
+
+    /**
+     * Runs a call that kills system_server: null when it did (or returned), else what refused it.
+     * DeadObjectException is system_server dying inside the call.
+     */
+    private fun call(block: () -> Unit): Throwable? = try {
+        block()
+        null
+    } catch (e: Throwable) {
+        val cause = (e as? InvocationTargetException)?.targetException ?: e
+        cause.takeUnless { it is android.os.DeadObjectException }
     }
 
     private fun field(owner: Any, name: String): java.lang.reflect.Field {

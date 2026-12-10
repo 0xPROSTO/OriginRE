@@ -28,6 +28,7 @@ object HookRouter {
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
                 guarded("GmsGlobal") { GmsGlobal.installSystemServer(loader) }
                 guarded("FcmWake") { FcmWake.installSystemServer(loader) }
+                guarded("SoftRebootSlide") { SoftRebootSlide.installSystemServer(loader) }
             }
             // Only the Google app's own processes: another scoped process that loads Google's code
             // (a package context with code) would get the Pixel fields and the features too.
