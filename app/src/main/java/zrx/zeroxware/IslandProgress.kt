@@ -49,7 +49,8 @@ internal object IslandProgress {
         return end > 0 && extras.getInt(Notification.EXTRA_PROGRESS, 0) >= end
     }
 
-    private fun showsProgress(notification: Notification): Boolean {
+    /** Has a progress bar, running or not (a download, a timer); [YandexMapsIsland] leaves these here. */
+    fun showsProgress(notification: Notification): Boolean {
         if (isProgressStyle(notification)) return true
         val extras = notification.extras
         if (!extras.containsKey(Notification.EXTRA_PROGRESS)) return false

@@ -136,11 +136,17 @@ internal object YandexMapsIsland {
     private fun showLanes() = SettingCache.int(SETTING_LANES, 1) == 1
     private fun showTrafficLight() = SettingCache.int(SETTING_TRAFFIC_LIGHT, 1) == 1
 
-    /** Whether [sbn] is a Yandex Maps / Navigator guidance notification. */
+    /**
+     * Whether [sbn] is a Yandex Maps / Navigator guidance notification: of the navigation category,
+     * or on the guidance channels, which also carry the bare "navigator running" notice standing in
+     * for it while the app is on screen. Anything with a progress bar on those channels (an offline
+     * maps download) is not guidance: it stays [IslandProgress]'s.
+     */
     fun isNavigation(sbn: StatusBarNotification): Boolean {
         if (sbn.packageName !in PACKAGES) return false
         val notification = sbn.notification ?: return false
-        return notification.category == Notification.CATEGORY_NAVIGATION || notification.channelId in CHANNELS
+        if (notification.category == Notification.CATEGORY_NAVIGATION) return true
+        return notification.channelId in CHANNELS && !IslandProgress.showsProgress(notification)
     }
 
     /** True when this module should handle [sbn], so [IslandProgress] skips it. */
