@@ -1783,7 +1783,7 @@ internal object CoverSheet {
      * Notification cards on the sheet look as on the lock screen. The sheet's wallpaper lies in a
      * window behind the shade's, as the lock screen's does, so the cards keep vivo's content type 2
      * (what lies behind the window) and only their look changes: vivo sets a card up for its shade
-     * with `com.vivo.fastrenderengine.utils.e.applyBlur(card)` (the smooth glass style 414) and for
+     * with vivo's static `applyBlur(card)` (the smooth glass style 414) and for
      * its lock screen with `applyBlur(card, fullAodAmount)` (its lock screen glass, 4 blur passes,
      * the lock screen's dynamic colours), with the amount at 1 while the phone is awake. On the sheet
      * the shade set-up gives the lock screen one instead, the cards set up before are switched
@@ -1791,7 +1791,16 @@ internal object CoverSheet {
      * (background type 1) have a set-up of their own and keep it.
      */
     private object Cards {
-        private const val LOOKS = "com.vivo.fastrenderengine.utils.e"
+        /**
+         * Where vivo's static `applyBlur` set-ups lie: one class up to 17.1.13.6; from 17.1.13.26
+         * R8 merged them into unrelated classes (the shade one into `AppScaleBlacklist`, the lock
+         * screen one into `PluginCapsule`), so each is looked up in all of them by signature.
+         */
+        private val LOOKS = listOf(
+            "com.vivo.fastrenderengine.utils.e",
+            "com.vivo.keyguard.unlockanim.AppScaleBlacklist",
+            "com.vivo.systemui.plugin.PluginCapsule",
+        )
         private const val CARD = "com.android.systemui.statusbar.notification.row.NotificationBackgroundView"
         /** The card's full AOD amount while the phone is awake. */
         private const val AWAKE = 1f
@@ -1806,9 +1815,13 @@ internal object CoverSheet {
         fun install(loader: ClassLoader) {
             runCatching {
                 val card = Class.forName(CARD, false, loader)
-                val looks = Class.forName(LOOKS, false, loader)
-                val shade = looks.getDeclaredMethod("applyBlur", card).apply { isAccessible = true }
-                lockLook = looks.getDeclaredMethod("applyBlur", card, Float::class.javaPrimitiveType).apply { isAccessible = true }
+                val looks = LOOKS.mapNotNull { runCatching { Class.forName(it, false, loader) }.getOrNull() }
+                fun look(vararg types: Class<*>?) = looks.firstNotNullOfOrNull { type ->
+                    runCatching { type.getDeclaredMethod("applyBlur", *types) }.getOrNull()
+                        ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+                }?.apply { isAccessible = true } ?: throw NoSuchMethodException("applyBlur(${types.joinToString { it?.simpleName.toString() }})")
+                val shade = look(card)
+                lockLook = look(card, Float::class.javaPrimitiveType)
                 backgroundType = runCatching { card.getMethod("getBackgroundType") }.getOrNull()
                 shadeLook = shade
                 HookBridge.hookMethod(shade, object : DiagnosticHook() {
@@ -1823,7 +1836,7 @@ internal object CoverSheet {
                 val content = runCatching {
                     Class.forName("com.vivo.blur.VivoNotificationBlurController", false, loader).getMethod("getContentType").invoke(null)
                 }.getOrNull()
-                HookDiagnostics.event("CoverSheet", "REGISTERED", "card looks (lock screen content type $content)")
+                HookDiagnostics.event("CoverSheet", "REGISTERED", "card looks in ${shade.declaringClass.name}/${lockLook?.declaringClass?.name} (lock screen content type $content)")
             }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "card looks", it) }
         }
 

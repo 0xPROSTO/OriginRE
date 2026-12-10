@@ -37,6 +37,8 @@ object LockscreenNotificationsHook {
     private const val VIVO_ALGORITHM = "com.vivo.systemui.statusbar.notification.stack.VivoStackScrollAlgorithm"
     private const val EXPANDABLE_VIEW = "com.android.systemui.statusbar.notification.row.ExpandableView"
     private const val VIEW_STATE = "com.android.systemui.statusbar.notification.stack.ExpandableViewState"
+    /** The two layout strategies behind `ILayoutStrategy`, which hold the line under the clock. */
+    private const val STRATEGIES = "com.vivo.systemui.statusbar.notification.stack.strategy"
     private val keys = listOf(Keys.LOCK_NOTIFICATIONS_ALWAYS, Keys.LOCK_NOTIFICATIONS_OVERLAP)
     private val values = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     @Volatile private var provider: WeakReference<Any>? = null
@@ -88,6 +90,12 @@ object LockscreenNotificationsHook {
      * and made rows come and go while scrolling, so the line itself is moved to the screen top:
      * vivo then clips and hides nothing. While a row is above the real line the container is lifted
      * over the overlay; it goes back as soon as the list is below the line again.
+     *
+     * Up to firmware 17.1.13.6 the algorithm asked a holder for the line with the AmbientState
+     * (`getClippingDrawStart(AmbientState)`). From 17.1.13.26 it asks the holder for the current
+     * strategy and that for the line, with no arguments (`current().getClippingDrawStart()`, only
+     * from `resetViewStates`): the strategies' own getters are hooked, and the lock screen is the
+     * one `resetViewStates` is laying out at the time.
      */
     fun installOverlap(loader: ClassLoader) {
         val ambient = HookDiagnostics.findClass(AMBIENT, false, loader)
@@ -100,17 +108,28 @@ object LockscreenNotificationsHook {
         val algorithm = HookDiagnostics.findClass(VIVO_ALGORITHM, false, loader)
         val host = algorithm.getDeclaredField("mHostView").apply { isAccessible = true }
         val strategy = algorithm.getDeclaredField("mLayoutStrategy").type
-        val clipLine = strategy.getMethod("getClippingDrawStart", ambient)
-        HookBridge.hookMethod(clipLine, object : DiagnosticHook() {
-            override fun afterSafe(param: MethodHookParam) {
-                if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP) || onKeyguard.invoke(param.args[0]) != true) return
-                line = (param.result as? Float) ?: return
-                param.result = 0f
-            }
-        })
+        val withState = runCatching { strategy.getMethod("getClippingDrawStart", ambient) }.getOrNull()
+        val clipLines = if (withState != null) listOf(withState) else listOf("FollowLayoutStrategy", "NonFollowLayoutStrategy").map {
+            HookDiagnostics.findClass("$STRATEGIES.$it", false, loader).getDeclaredMethod("getClippingDrawStart")
+        }
+        clipLines.forEach { clipLine ->
+            HookBridge.hookMethod(clipLine, object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    val keyguard = if (param.args.isNotEmpty()) onKeyguard.invoke(param.args[0]) == true else laying.get() == true
+                    if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP) || !keyguard) return
+                    line = (param.result as? Float) ?: return
+                    param.result = 0f
+                }
+            })
+        }
         val layout = algorithm.getDeclaredMethod("resetViewStates", ambient, Int::class.javaPrimitiveType)
         HookBridge.hookMethod(layout, object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                laying.set(onKeyguard.invoke(param.args[0]) == true)
+            }
+
             override fun afterSafe(param: MethodHookParam) {
+                laying.set(false)
                 val stack = host.get(param.thisObject) as? android.view.ViewGroup ?: return
                 if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP) || onKeyguard.invoke(param.args[0]) != true) {
                     lift(stack, false)
@@ -127,11 +146,14 @@ object LockscreenNotificationsHook {
                 lift(stack, above && stack.alpha > 0f)
             }
         })
-        HookDiagnostics.applied("LockscreenNotificationsHook", "lock screen clip line moved to the top in ${clipLine.declaringClass.simpleName}")
+        HookDiagnostics.applied("LockscreenNotificationsHook", "lock screen clip line moved to the top in ${clipLines.joinToString { it.declaringClass.simpleName }}")
     }
 
     /** vivo's own line under the clock, from its last lock screen layout. */
     @Volatile private var line = 0f
+
+    /** Whether the layout pass running on this thread is the lock screen's. */
+    private val laying = ThreadLocal<Boolean>()
 
     /** Containers this hook lifted: only those are put back, any Z vivo sets stays its own. */
     private val lifted = java.util.Collections.newSetFromMap(java.util.WeakHashMap<android.view.View, Boolean>())
