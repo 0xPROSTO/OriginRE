@@ -425,6 +425,10 @@ internal object GlassStyleHook {
             (0 until group.childCount).map { group.getChildAt(it) }.filter { contentTypes[it] in 1..3 }
         } ?: emptyList()
 
+    /**
+     * The press animation of each glass, kept after it ends: the release starts from its value.
+     * The animator reaches its view only weakly, or the entry would keep its own key alive.
+     */
     private val holds = Collections.synchronizedMap(WeakHashMap<View, android.animation.ValueAnimator>())
 
     private fun press(view: View, down: Boolean) {
@@ -433,10 +437,11 @@ internal object GlassStyleHook {
         val to = if (down) 1f else 0f
         if (from == to) return
         val style = style(view.context)
+        val target = java.lang.ref.WeakReference(view)
         val hold = android.animation.ValueAnimator.ofFloat(from, to).apply {
             duration = if (down) PRESS_IN_MS else PRESS_OUT_MS
             interpolator = android.view.animation.DecelerateInterpolator(1.6f)
-            addUpdateListener { GlassShader.press(view, it.animatedValue as Float, style) }
+            addUpdateListener { animator -> target.get()?.let { GlassShader.press(it, animator.animatedValue as Float, style) } }
         }
         holds[view] = hold
         hold.start()
