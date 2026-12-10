@@ -62,7 +62,10 @@ object Island {
         attach(loader)
         runCatching { IslandOffset.install(loader) }.onFailure { HookDiagnostics.event(TAG, "HOOK_ERROR", "offset", it) }
         // The plugin comes with its own class loader, created after SystemUI starts.
-        if (watching.compareAndSet(false, true)) for (name in listOf(LISTENER, POLICY, CAPSULE, YandexMapsIsland.CONTROLLER)) {
+        if (watching.compareAndSet(false, true)) for (name in listOf(
+            LISTENER, POLICY, CAPSULE,
+            YandexMapsIsland.CONTROLLER, YandexMapsIsland.LEFT_TEMPLATE, YandexMapsIsland.NAVI_TEMPLATE
+        )) {
             ClassWatcher.watch(name, null) { type -> type.classLoader?.let(::attach) }
         }
     }

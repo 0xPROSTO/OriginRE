@@ -513,8 +513,8 @@ object FeatureCatalog {
     private val yandexMapsPage = Page(
         "island_yandex_maps", Txt("Яндекс Карты", "Yandex Maps"), Txt("Навигатор и ведение в островке", "Navigation and guidance in the island"),
         master = SwitchOption(YandexMapsIsland.SETTING_ENABLED, Txt("Яндекс Карты", "Yandex Maps"), null),
-        intro = Txt("Показывает подсказки Яндекс Карт и Навигатора в Origin Island, пока приложение свёрнуто: манёвр, расстояние, время в пути, прибытие, полосы и светофоры. В Яндекс Картах должно быть включено фоновое ведение.",
-            "Shows Yandex Maps and Navigator guidance in Origin Island while the app is in the background: maneuver, distance, remaining time, arrival, lanes and traffic lights. Background guidance must be enabled in Yandex Maps."),
+        intro = Txt("Показывает подсказки Яндекс Карт и Навигатора в Origin Island, пока приложение свёрнуто: манёвр, расстояние, время в пути, полосы и светофоры. В Яндекс Картах должно быть включено фоновое ведение.",
+            "Shows Yandex Maps and Navigator guidance in Origin Island while the app is in the background: maneuver, distance, remaining time, lanes and traffic lights. Background guidance must be enabled in Yandex Maps."),
         groups = listOf(Group(null, listOf(
             ChoiceOption(YandexMapsIsland.SETTING_RIGHT, Txt("В свёрнутом островке", "In collapsed island"), null, YandexMapsIsland.RIGHT_MANEUVER.toString(), listOf(
                 Choice(YandexMapsIsland.RIGHT_MANEUVER.toString(), Txt("До манёвра", "To maneuver")),

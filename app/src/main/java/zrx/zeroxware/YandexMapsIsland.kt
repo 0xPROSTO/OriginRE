@@ -12,17 +12,24 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import java.lang.reflect.Field
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -52,10 +59,18 @@ internal object YandexMapsIsland {
     const val RIGHT_ETA = 2
 
     internal const val CONTROLLER = "com.vivo.systemuiplugin.superx.statusbar.SuperXCapsuleDataController"
+    internal const val LEFT_TEMPLATE = "com.vivo.island.template.AtomMainIslandLeftTemplate"
+    internal const val SIDE_TEMPLATE = "com.vivo.island.template.AtomSideIslandTemplate"
+    internal const val NAVI_TEMPLATE = "com.vivo.notification.template.v2.template.DrivingNaviSuperXTemplate"
 
     private const val TAG = "YandexMapsIsland"
     private const val SUPERX = "notification.superx."
     private const val ISLAND = "island.superx."
+    private const val EXTRA_REM_TIME = "zeroxware.nav.remTime"
+    private const val EXTRA_REM_DIST = "zeroxware.nav.remDist"
+    private const val TAG_TELEMETRY = "zrx_yandex_nav_telemetry"
+    private const val TAG_TELEMETRY_PRIMARY = "zrx_yandex_nav_primary"
+    private const val TAG_TELEMETRY_SECONDARY = "zrx_yandex_nav_secondary"
     private const val TEMPLATE_DRIVING_NAVI = 9
     private const val DISPLAY_ISLAND = 256
     private const val LEFT_TEMPLATE_ICON = 101
@@ -63,8 +78,8 @@ internal object YandexMapsIsland {
     private const val ASSIST_BUTTON = 2
     private const val ASSIST_ICON = 3
 
-    private const val ICON_BIG_PX = 128
-    private const val ICON_SMALL_PX = 84
+    private const val ICON_BIG_PX = 144
+    private const val ICON_SMALL_PX = 96
     private const val LANE_PX = 64
     private const val ASSIST_ICON_PX = 64
     private const val DEDUPE_WINDOW_MS = 15_000L
@@ -77,6 +92,7 @@ internal object YandexMapsIsland {
     private val LANE_IDS = (1..8).map { "lane$it" }
 
     private val hooked = Collections.synchronizedMap(WeakHashMap<Class<*>, Unit>())
+    private val stockStyles = Collections.synchronizedMap(WeakHashMap<View, StockNaviStyle>())
     private val activeKeys = ConcurrentHashMap.newKeySet<String>()
     private val lastPosted = ConcurrentHashMap<String, Posted>()
 
@@ -92,11 +108,26 @@ internal object YandexMapsIsland {
         val mainHighlight: String,
         val mainNormal: String,
         val subText: String,
+        val remainingDistance: String?,
         val remainingTime: String?,
         val arrivalTime: String?,
         val lanes: List<Bitmap>,
         val trafficLight: TrafficLight?,
         val iconHash: Int
+    )
+
+    private class StockNaviStyle(
+        val padLeft: Int,
+        val padTop: Int,
+        val padRight: Int,
+        val padBottom: Int,
+        val iconWidth: Int,
+        val iconHeight: Int,
+        val textMarginStart: Int,
+        val mainTextSizePx: Float,
+        val subTextSizePx: Float,
+        val subTextColor: Int,
+        val subMarginTop: Int
     )
 
     fun enabled() = SettingCache.on(SETTING_ENABLED)
@@ -121,7 +152,13 @@ internal object YandexMapsIsland {
     }
 
     fun install(loader: ClassLoader) {
-        if (Application.getProcessName() != HookRouter.SYSTEMUI) return
+        if (Application.getProcessName() == HookRouter.SYSTEMUI) {
+            installController(loader)
+        }
+        installIslandViews(loader)
+    }
+
+    private fun installController(loader: ClassLoader) {
         val controller = runCatching { HookDiagnostics.findClass(CONTROLLER, false, loader) }.getOrNull() ?: return
         if (hooked.putIfAbsent(controller, Unit) != null) return
         val method = controller.diagnosticMethod("addAtomIslandElementToShow", StatusBarNotification::class.java)
@@ -155,7 +192,7 @@ internal object YandexMapsIsland {
                 val rightText = capsuleRight(nav, rightMode())
                 val lanes = if (showLanes()) nav.lanes else emptyList()
                 val light = if (showTrafficLight()) nav.trafficLight else null
-                val sig = "${nav.mainHighlight}|${nav.mainNormal}|${nav.subText}|$rightText|${nav.iconHash}|${lanes.size}|${light?.text}:${light?.color}"
+                val sig = "${nav.mainHighlight}|${nav.mainNormal}|${nav.subText}|${nav.remainingTime}|${nav.remainingDistance}|$rightText|${nav.iconHash}|${lanes.size}|${light?.text}:${light?.color}"
                 val now = SystemClock.uptimeMillis()
                 val prev = lastPosted[key]
                 if (prev != null && prev.signature == sig && now - prev.atMs < DEDUPE_WINDOW_MS) {
@@ -165,10 +202,316 @@ internal object YandexMapsIsland {
                 param.args[0] = buildSuperX(app, sbn, nav, rightText, lanes, light)
                 activeKeys.add(key)
                 lastPosted[key] = Posted(sig, now)
-                HookDiagnostics.applied(TAG, "nav card ${sbn.packageName}: $rightText | ${nav.mainHighlight} ${nav.mainNormal} | ${nav.subText}")
+                HookDiagnostics.applied(TAG, "nav card ${sbn.packageName}: $rightText | ${nav.mainHighlight} / ${nav.subText} | ${nav.remainingTime.orEmpty()} ${nav.remainingDistance.orEmpty()}")
             }
         })
         HookDiagnostics.event(TAG, "REGISTERED", "SuperXCapsuleDataController.addAtomIslandElementToShow")
+    }
+
+    private fun installIslandViews(loader: ClassLoader) {
+        installLeftCapsuleHook(loader)
+        installSideCapsuleHook(loader)
+        installExpandedCardHook(loader)
+    }
+
+    /** Removes vivo's rounded-square icon stroke around the maneuver arrow in the collapsed pill. */
+    private fun installLeftCapsuleHook(loader: ClassLoader) {
+        val left = runCatching { Class.forName(LEFT_TEMPLATE, false, loader) }.getOrNull() ?: return
+        if (hooked.putIfAbsent(left, Unit) != null) return
+        val method = runCatching { left.diagnosticMethod("updateSizeAndPadding") }.getOrNull() ?: return
+        val beanField = findField(left, "mAtomIslandMainBean") ?: return
+        val switcherField = findField(left, "mImageSwitcher") ?: return
+        HookBridge.hookMethod(method, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val host = param.thisObject as? View ?: return
+                val bean = beanField.get(host) ?: return
+                if (!isYandexNavBean(bean)) return
+                val switcher = switcherField.get(host) as? View ?: return
+                runCatching {
+                    switcher.javaClass.getMethod("setEnableStroke", Boolean::class.javaPrimitiveType).invoke(switcher, false)
+                    switcher.javaClass.getMethod("setClipToOutline", Boolean::class.javaPrimitiveType).invoke(switcher, false)
+                }
+            }
+        })
+        HookDiagnostics.event(TAG, "REGISTERED", "AtomMainIslandLeftTemplate.updateSizeAndPadding")
+    }
+
+    /** Removes the icon stroke around the maneuver arrow when shown in the secondary side bubble. */
+    private fun installSideCapsuleHook(loader: ClassLoader) {
+        val side = runCatching { Class.forName(SIDE_TEMPLATE, false, loader) }.getOrNull() ?: return
+        if (hooked.putIfAbsent(side, Unit) != null) return
+        val beanCls = runCatching { Class.forName("com.vivo.island.data.AtomIslandsBean", false, loader) }.getOrNull() ?: return
+        val method = runCatching { side.diagnosticMethod("showImageTemplate", beanCls) }.getOrNull() ?: return
+        val iconField = findField(side, "mIconView") ?: return
+        HookBridge.hookMethod(method, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val host = param.thisObject ?: return
+                val bean = param.args[0] ?: return
+                if (!isYandexNavBean(bean)) return
+                val iconView = iconField.get(host) as? View ?: return
+                runCatching {
+                    iconView.javaClass.getMethod("setEnableStroke", Boolean::class.javaPrimitiveType).invoke(iconView, false)
+                    iconView.setClipToOutline(false)
+                }
+            }
+        })
+        HookDiagnostics.event(TAG, "REGISTERED", "AtomSideIslandTemplate.showImageTemplate")
+    }
+
+    /**
+     * Arranges the expanded DrivingNaviSuperXTemplate card for Yandex Maps as a clean three-zone
+     * layout: larger maneuver arrow on the left, maneuver distance + instruction in the middle,
+     * and right-aligned remaining time / distance (without arrival time) on the right.
+     */
+    private fun installExpandedCardHook(loader: ClassLoader) {
+        val template = runCatching { Class.forName(NAVI_TEMPLATE, false, loader) }.getOrNull() ?: return
+        if (hooked.putIfAbsent(template, Unit) != null) return
+        val method = runCatching {
+            template.diagnosticMethod(
+                "applyContent",
+                StatusBarNotification::class.java,
+                Int::class.javaPrimitiveType!!,
+                Boolean::class.javaPrimitiveType!!
+            )
+        }.getOrNull() ?: return
+        val rootField = findField(template, "mRootContentView") ?: return
+        val iconField = findField(template, "mMainIcon") ?: return
+        val mainTextField = findField(template, "mMainText") ?: return
+        val subTextField = findField(template, "mSubText") ?: return
+        val rightField = findField(template, "mMainRightContainer") ?: return
+        HookBridge.hookMethod(method, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val host = param.thisObject ?: return
+                val sbn = param.args[0] as? StatusBarNotification
+                val location = param.args[1] as? Int ?: 0
+                val root = rootField.get(host) as? View ?: return
+                val icon = iconField.get(host) as? ImageView ?: return
+                val mainText = mainTextField.get(host) as? TextView ?: return
+                val subText = subTextField.get(host) as? TextView ?: return
+                val rightContainer = rightField.get(host) as? View ?: return
+                val topRow = icon.parent as? LinearLayout ?: return
+                val textCol = mainText.parent as? LinearLayout
+
+                val isYandex = sbn != null && sbn.packageName in PACKAGES && location == 2
+                if (!isYandex) {
+                    restoreExpandedCard(root, topRow, icon, textCol, mainText, subText)
+                    return
+                }
+                styleExpandedCard(sbn, root, topRow, icon, textCol, mainText, subText, rightContainer)
+            }
+        })
+        HookDiagnostics.event(TAG, "REGISTERED", "DrivingNaviSuperXTemplate.applyContent")
+    }
+
+    private fun styleExpandedCard(
+        sbn: StatusBarNotification,
+        root: View,
+        topRow: LinearLayout,
+        icon: ImageView,
+        textCol: LinearLayout?,
+        mainText: TextView,
+        subText: TextView,
+        rightContainer: View
+    ) {
+        val density = root.resources.displayMetrics.density
+        fun dp(v: Float) = (v * density).roundToInt()
+
+        if (!stockStyles.containsKey(root)) {
+            val textLp = textCol?.layoutParams as? ViewGroup.MarginLayoutParams
+            val subLp = subText.layoutParams as? ViewGroup.MarginLayoutParams
+            stockStyles[root] = StockNaviStyle(
+                padLeft = root.paddingLeft,
+                padTop = root.paddingTop,
+                padRight = root.paddingRight,
+                padBottom = root.paddingBottom,
+                iconWidth = icon.layoutParams?.width ?: dp(50f),
+                iconHeight = icon.layoutParams?.height ?: dp(50f),
+                textMarginStart = textLp?.marginStart ?: dp(10f),
+                mainTextSizePx = mainText.textSize,
+                subTextSizePx = subText.textSize,
+                subTextColor = subText.currentTextColor,
+                subMarginTop = subLp?.topMargin ?: dp(3f)
+            )
+        }
+
+        root.setPadding(dp(22f), dp(20f), dp(34f), dp(20f))
+        topRow.gravity = Gravity.CENTER_VERTICAL
+
+        icon.layoutParams?.let { lp ->
+            val iconSize = dp(52f)
+            if (lp.width != iconSize || lp.height != iconSize) {
+                lp.width = iconSize
+                lp.height = iconSize
+                icon.layoutParams = lp
+            }
+        }
+
+        textCol?.let { col ->
+            col.gravity = Gravity.CENTER_VERTICAL
+            (col.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                val ms = dp(14f)
+                if (lp.marginStart != ms) {
+                    lp.marginStart = ms
+                    col.layoutParams = lp
+                }
+            }
+        }
+
+        val headline = mainText.text?.toString().orEmpty()
+        val mainDp = if (headline.length <= 8) 26f else 21f
+        mainText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, mainDp)
+        mainText.setTextColor(Color.WHITE)
+        mainText.maxLines = 1
+        mainText.ellipsize = TextUtils.TruncateAt.END
+        mainText.includeFontPadding = false
+
+        subText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f)
+        subText.setTextColor(0xB3FFFFFF.toInt())
+        subText.maxLines = 2
+        subText.ellipsize = TextUtils.TruncateAt.END
+        subText.includeFontPadding = false
+        (subText.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            val mt = dp(3f)
+            if (lp.topMargin != mt) {
+                lp.topMargin = mt
+                subText.layoutParams = lp
+            }
+        }
+
+        val extras = sbn.notification?.extras
+        val infos = extras?.getBundle("${SUPERX}island")?.getBundle("${ISLAND}infos")
+            ?: extras?.getBundle("${SUPERX}infos")
+        val remTime = infos?.getString(EXTRA_REM_TIME)?.trim().orEmpty()
+        val remDist = infos?.getString(EXTRA_REM_DIST)?.trim().orEmpty()
+
+        val telemetry = ensureTelemetryView(topRow, rightContainer, mainText.typeface, density)
+        val primary = telemetry.findViewWithTag<TextView>(TAG_TELEMETRY_PRIMARY)
+        val secondary = telemetry.findViewWithTag<TextView>(TAG_TELEMETRY_SECONDARY)
+        when {
+            remTime.isNotEmpty() && remDist.isNotEmpty() -> {
+                primary.text = remTime
+                primary.visibility = View.VISIBLE
+                secondary.text = remDist
+                secondary.visibility = View.VISIBLE
+                telemetry.visibility = View.VISIBLE
+            }
+            remTime.isNotEmpty() || remDist.isNotEmpty() -> {
+                primary.text = remTime.ifEmpty { remDist }
+                primary.visibility = View.VISIBLE
+                secondary.visibility = View.GONE
+                telemetry.visibility = View.VISIBLE
+            }
+            else -> telemetry.visibility = View.GONE
+        }
+    }
+
+    private fun ensureTelemetryView(
+        topRow: LinearLayout,
+        rightContainer: View,
+        baseTypeface: Typeface?,
+        density: Float
+    ): LinearLayout {
+        val existing = topRow.findViewWithTag<LinearLayout>(TAG_TELEMETRY)
+        if (existing != null) return existing
+        fun dp(v: Float) = (v * density).roundToInt()
+        val ctx = topRow.context
+        val col = LinearLayout(ctx).apply {
+            tag = TAG_TELEMETRY
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(12f)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+        }
+        val primary = TextView(ctx).apply {
+            tag = TAG_TELEMETRY_PRIMARY
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 19f)
+            setTextColor(0xF2FFFFFF.toInt())
+            typeface = Typeface.create(baseTypeface ?: Typeface.SANS_SERIF, 600, false)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val secondary = TextView(ctx).apply {
+            tag = TAG_TELEMETRY_SECONDARY
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f)
+            setTextColor(0x99FFFFFF.toInt())
+            typeface = Typeface.create(baseTypeface ?: Typeface.SANS_SERIF, 500, false)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(3f) }
+        }
+        col.addView(primary)
+        col.addView(secondary)
+        val idx = topRow.indexOfChild(rightContainer).takeIf { it >= 0 } ?: topRow.childCount
+        topRow.addView(col, idx)
+        return col
+    }
+
+    private fun restoreExpandedCard(
+        root: View,
+        topRow: LinearLayout,
+        icon: ImageView,
+        textCol: LinearLayout?,
+        mainText: TextView,
+        subText: TextView
+    ) {
+        topRow.findViewWithTag<View>(TAG_TELEMETRY)?.visibility = View.GONE
+        val stock = stockStyles.remove(root) ?: return
+        root.setPadding(stock.padLeft, stock.padTop, stock.padRight, stock.padBottom)
+        topRow.gravity = Gravity.TOP or Gravity.START
+        icon.layoutParams?.let { lp ->
+            lp.width = stock.iconWidth
+            lp.height = stock.iconHeight
+            icon.layoutParams = lp
+        }
+        textCol?.let { col ->
+            (col.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginStart = stock.textMarginStart
+                col.layoutParams = lp
+            }
+        }
+        mainText.setTextSize(TypedValue.COMPLEX_UNIT_PX, stock.mainTextSizePx)
+        mainText.maxLines = 2
+        subText.setTextSize(TypedValue.COMPLEX_UNIT_PX, stock.subTextSizePx)
+        subText.setTextColor(stock.subTextColor)
+        (subText.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.topMargin = stock.subMarginTop
+            subText.layoutParams = lp
+        }
+    }
+
+    private fun isYandexNavBean(bean: Any): Boolean = runCatching {
+        val pkg = bean.javaClass.getMethod("getSourcePackageName").invoke(bean) as? String ?: return false
+        if (pkg !in PACKAGES) return false
+        val scene = bean.javaClass.getMethod("getScene").invoke(bean) as? String
+        scene == "NAVIGATION"
+    }.getOrDefault(false)
+
+    private fun findField(cls: Class<*>, name: String): Field? {
+        var cur: Class<*>? = cls
+        while (cur != null && cur != Any::class.java) {
+            runCatching { cur.getDeclaredField(name) }.getOrNull()?.let {
+                it.isAccessible = true
+                return it
+            }
+            cur = cur.superclass
+        }
+        return null
     }
 
     private fun deleteCard(loader: ClassLoader, key: String) {
@@ -214,13 +557,12 @@ internal object YandexMapsIsland {
         val (highlight, normal) = splitHeadline(rawTitle, rawDesc, topDesc)
         if (highlight.isEmpty() && normal.isEmpty() && primary == null) return null
 
-        val etaLine = listOfNotNull(remDist, remTime, eta).joinToString(" · ")
         val subText = when {
-            etaLine.isNotEmpty() -> etaLine
+            normal.isNotEmpty() -> normal
             !gpsWarning.isNullOrEmpty() -> gpsWarning
-            !topDesc.isNullOrEmpty() && topDesc != normal && topDesc != highlight -> topDesc
+            !topDesc.isNullOrEmpty() && topDesc != highlight -> topDesc
             else -> extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-                .takeIf { it != highlight && it != normal }.orEmpty()
+                .takeIf { it != highlight }.orEmpty()
         }
 
         val lanes = extractLanes(bigViews)
@@ -233,6 +575,7 @@ internal object YandexMapsIsland {
             mainHighlight = highlight,
             mainNormal = normal,
             subText = subText,
+            remainingDistance = remDist,
             remainingTime = remTime,
             arrivalTime = eta,
             lanes = lanes,
@@ -257,6 +600,7 @@ internal object YandexMapsIsland {
             mainHighlight = "Навигация",
             mainNormal = "",
             subText = title,
+            remainingDistance = null,
             remainingTime = null,
             arrivalTime = null,
             lanes = emptyList(),
@@ -378,15 +722,20 @@ internal object YandexMapsIsland {
     private fun renderManeuverIcon(icon: ExtractedIcon?, size: Int, inset: Float): Icon {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
-        val pad = size * inset
         if (icon != null) {
             val raw = rasterizeDrawable(icon.drawable, size, tintWhite = false, inset = 0f)
             val forceWhite = icon.tinted || isDarkAchromatic(raw)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 if (forceWhite) colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
             }
-            val p = pad.roundToInt()
-            canvas.drawBitmap(raw, null, Rect(p, p, size - p, size - p), paint)
+            val src = opaqueBounds(raw) ?: Rect(0, 0, raw.width, raw.height)
+            val inner = size * (1f - 2f * inset)
+            val scale = min(inner / src.width(), inner / src.height())
+            val dw = src.width() * scale
+            val dh = src.height() * scale
+            val left = (size - dw) * 0.5f
+            val top = (size - dh) * 0.5f
+            canvas.drawBitmap(raw, src, RectF(left, top, left + dw, top + dh), paint)
             raw.recycle()
         } else {
             drawFallbackArrow(canvas, size)
@@ -394,15 +743,39 @@ internal object YandexMapsIsland {
         return Icon.createWithBitmap(out)
     }
 
+    /** Tight bounding box of visible pixels so drawable internal padding does not shrink arrows. */
+    private fun opaqueBounds(bmp: Bitmap): Rect? {
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                if ((pixels[row + x] ushr 24) > 20) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        return if (maxX >= minX && maxY >= minY) Rect(minX, minY, maxX + 1, maxY + 1) else null
+    }
+
     private fun drawFallbackArrow(canvas: Canvas, size: Int) {
         val s = size.toFloat()
         val cx = s * 0.5f
         val cy = s * 0.5f
         val path = Path().apply {
-            moveTo(cx, cy - s * 0.30f)
-            lineTo(cx + s * 0.24f, cy + s * 0.26f)
-            lineTo(cx, cy + s * 0.13f)
-            lineTo(cx - s * 0.24f, cy + s * 0.26f)
+            moveTo(cx, cy - s * 0.38f)
+            lineTo(cx + s * 0.30f, cy + s * 0.34f)
+            lineTo(cx, cy + s * 0.17f)
+            lineTo(cx - s * 0.30f, cy + s * 0.34f)
             close()
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -517,14 +890,15 @@ internal object YandexMapsIsland {
     ): StatusBarNotification {
         val original = source.notification
         val clickIntent = original.contentIntent ?: fallbackLaunchIntent(app, source.packageName)
-        val bigIcon = renderManeuverIcon(nav.primaryIcon, ICON_BIG_PX, inset = 0.08f)
+        val bigIcon = renderManeuverIcon(nav.primaryIcon, ICON_BIG_PX, inset = 0.10f)
         val smallIcon = renderManeuverIcon(nav.primaryIcon, ICON_SMALL_PX, inset = 0.12f)
 
         val infos = Bundle().apply {
             putParcelable("${SUPERX}infos.dirIcon", bigIcon)
             putString("${SUPERX}infos.mainHighlightText", nav.mainHighlight)
-            if (nav.mainNormal.isNotEmpty()) putString("${SUPERX}infos.mainNormalText", nav.mainNormal)
             if (nav.subText.isNotEmpty()) putCharSequence("${SUPERX}infos.dirSubText", nav.subText)
+            if (!nav.remainingTime.isNullOrEmpty()) putString(EXTRA_REM_TIME, nav.remainingTime)
+            if (!nav.remainingDistance.isNullOrEmpty()) putString(EXTRA_REM_DIST, nav.remainingDistance)
             if (lanes.isNotEmpty()) {
                 val laneIcons = ArrayList<Icon>(lanes.size)
                 for (bmp in lanes) laneIcons.add(Icon.createWithBitmap(bmp))
