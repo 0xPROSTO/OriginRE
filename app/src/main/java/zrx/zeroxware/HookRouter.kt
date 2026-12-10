@@ -57,6 +57,7 @@ object HookRouter {
                 guarded("SystemNotices") { SystemNotices.installClipboardListener(loader) }
                 guarded("VpnBadge") { VpnBadge.install(loader) }
                 guarded("SpecialServices") { SpecialServices.install(loader) }
+                guarded("SoftRebootSlide") { SoftRebootSlide.install() }
             }
             PLUGIN -> {
                 guarded("Island") { Island.install(loader) }

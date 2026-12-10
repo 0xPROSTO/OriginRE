@@ -653,7 +653,10 @@ object FeatureCatalog {
                 SwitchOption(Keys.POWER_VOLUME_UP, Txt("Питание + громкость вверх", "Power + volume up"), Txt("Открывает меню питания, как на Pixel", "Opens the power menu, as on a Pixel"),
                     onValue = Keys.POWER_VOLUME_UP_MENU,
                     help = Txt("Нажмите питание и громкость вверх вместе — откроется меню питания. Это настройка самого Android, у vivo она выключена: модуль для неё не нужен, действует сразу и без перезагрузки.",
-                        "Press power and volume up together to open the power menu. It is Android's own setting, off on vivo: it needs no module and works at once, without a reboot."))
+                        "Press power and volume up together to open the power menu. It is Android's own setting, off on vivo: it needs no module and works at once, without a reboot.")),
+                SwitchOption(SoftRebootSlide.SETTING, Txt("Мягкая перезагрузка", "Soft restart"), Txt("Ползунок в меню питания", "A slider in the power menu"), default = true,
+                    help = Txt("В меню питания vivo над «Выключением» появляется «Проведите для мягкой перезагрузки». Перезапускается только Android (system_server и zygote), ядро и root остаются, это быстрее полной перезагрузки. Ползунок занимает место «Обновить и выключить», которое vivo показывает при скачанном обновлении. Если включено подтверждение выключения паролем, на заблокированном телефоне сначала нужно разблокировать его. Действует со следующего открытия меню.",
+                        "vivo's power menu gets \"Swipe to soft restart\" above Power off. Only Android restarts (system_server and zygote): the kernel and root stay, and it is quicker than a full restart. The slider takes the place of \"Update and power off\", which vivo shows when an update is downloaded. With the password required to power off, a locked phone asks to unlock first. Works from the next time the menu opens."))
             )),
             Group(Txt("Панели AOSP", "AOSP panels"), listOf(
                 SwitchOption(Keys.AOSP_VOLUME, Txt("Панель громкости", "Volume panel"), Txt("Штатная панель Android", "Android's own panel"), restart = Restart.SYSTEMUI),
