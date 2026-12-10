@@ -595,7 +595,7 @@ object FeatureCatalog {
     )
 
     private val googleRegionPage = Page(
-        "google_region", Txt("Google без ограничений Китая", "Google without China's limits"), Txt("Quick Share, Fast Pair, Find Hub и другое", "Quick Share, Fast Pair, Find Hub and more"),
+        "google_region", Txt("Google без ограничений", "Google without limits"), Txt("Quick Share, Fast Pair, Find Hub и другое", "Quick Share, Fast Pair, Find Hub and more"),
         master = SwitchOption(GmsGlobal.SETTING, Txt("Снять ограничения Китая", "Lift China's limits"), Txt("Сервисы Google как на глобальной прошивке", "Google services as on global firmware")),
         intro = Txt("Китайская прошивка объявляет функцию cn.google.services. Увидев её, сервисы Google Play считают телефон китайским и выключают у себя всё, чего Google не даёт в Китае. " +
             "С переключателем системный сервер прячет эту функцию от сервисов Google (и только от них) и сам перезапускает их при каждом переключении.\n\n" +
