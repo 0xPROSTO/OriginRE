@@ -296,6 +296,12 @@ internal object AppLaunchMotion {
      */
     private const val CARD_CATCH = 0.9f
     private const val CARD_CATCH_MS = 110f
+    /**
+     * The longest the held genie waits for that card, ms: a card going into the recents may never
+     * get its width (a genie grown nearly to the screen before the window showed, a card of some
+     * 0.7 of it), and the genie would stand still over a hidden card until it is given back.
+     */
+    private const val CARD_WAIT_MS = 200L
     /** A circle's inset along the diagonal of its corner, per unit of radius (1 - 1/sqrt 2). */
     private const val DIAGONAL_INSET = 0.2929f
     private const val CLEAR_WINDOWS_KEPT = 8
@@ -578,8 +584,8 @@ internal object AppLaunchMotion {
          * from there, not stretched onto it (a jump of 60–90 px at its bottom as the swipe starts).
          */
         @Volatile var cardStart: RectF? = null
-        /** The card grew from a point and the genie waited for it ([CARD_CATCH]); when it caught up, ns. */
-        @Volatile var cardWaited = false
+        /** The card grew from a point and the genie waited for it ([CARD_CATCH]) since, ns; when it caught up, ns. */
+        @Volatile var cardWaitedAt = 0L
         @Volatile var cardCaught = 0L
         /** The held frame, moved onto the card. */
         val moved = GenieLayer.Frame()
@@ -951,20 +957,19 @@ internal object AppLaunchMotion {
                                 // genie's rect ([handBack]). Moved by the card's change from there, the
                                 // genie blew up some 40 times over the screen; from where the card first
                                 // had its height (half its width then), still twice and off to a side.
-                                // It stays where it is until the card has about its width, then glides
-                                // onto where vivo's card from its rect would have taken it: its width
-                                // and top, the card's proportions ([cardMove]).
+                                // It stays where it is until the card has about its width (or for
+                                // [CARD_WAIT_MS] at most), then glides onto where vivo's card from its
+                                // rect would have taken it: its width and top, the card's proportions
+                                // ([cardMove]).
                                 val held = run.cardFrom
                                 if (held != null && it.width() < held.width() * CARD_CATCH) {
-                                    run.cardWaited = true
-                                    post { schedule() }
-                                    return
+                                    if (run.cardWaitedAt == 0L) run.cardWaitedAt = lastCardAt
+                                    if ((lastCardAt - run.cardWaitedAt) / 1_000_000L < CARD_WAIT_MS) {
+                                        post { schedule() }
+                                        return
+                                    }
                                 }
-                                run.cardStart = if (held != null && run.cardWaited) {
-                                    run.cardCaught = lastCardAt
-                                    RectF(held.left, held.top, held.right, held.top + held.width() * it.height() / max(1f, it.width()))
-                                } else RectF(it)
-                                run.trace?.append(" | card caught up at ${(lastCardAt - run.started) / 1_000_000L}ms")
+                                cardStarts(run, it, lastCardAt)
                             }
                             run.cardTo?.let { last ->
                                 run.cardStep = maxOf(abs(it.left - last.left), abs(it.top - last.top), abs(it.right - last.right), abs(it.bottom - last.bottom))
@@ -1123,7 +1128,7 @@ internal object AppLaunchMotion {
         // The card starts from the genie's rect ([handBack]): the genie moves as it does from there.
         run.cardFrom = run.shownRect?.let(::RectF)?.takeIf { !it.isEmpty }
         run.cardStart = null
-        run.cardWaited = false
+        run.cardWaitedAt = 0L
         run.cardCaught = 0L
         handler.postDelayed({ runCatching { holdOver(run, late = false) } }, HOLD_WAIT_MS)
         post { schedule() }
@@ -1164,6 +1169,14 @@ internal object AppLaunchMotion {
         }
         run.givenBack = true
         if (brokenRun === run) brokenRun = null
+        // Still waiting for a card that grew from a point (the finger stopped before it caught up):
+        // the genie fits onto where the card last was, not onto the rect it was held at.
+        if (run.cardStart == null && run.cardWaitedAt != 0L) {
+            (lastCard?.args?.getOrNull(CARD_RECT) as? RectF)?.takeIf { !it.isEmpty }?.let {
+                cardStarts(run, it, System.nanoTime())
+                run.cardTo = RectF(it)
+            }
+        }
         if (!now && lastCard != null && run.cardFrom != null && alive(run)) {
             // The finger stays (into the recents): the card comes in under or over the genie, which
             // goes along with it and fades out ([BACK_MS]), instead of their shapes swapping in one frame.
@@ -2028,6 +2041,20 @@ internal object AppLaunchMotion {
             }
             else -> 0f
         }
+    }
+
+    /**
+     * The held genie goes along with the card from [rect] on. After waiting for a card that grew
+     * from a point, from the genie's own width and top in the card's proportions, gliding there
+     * over [CARD_CATCH_MS] from [at].
+     */
+    private fun cardStarts(run: Run, rect: RectF, at: Long) {
+        val held = run.cardFrom
+        run.cardStart = if (held != null && run.cardWaitedAt != 0L) {
+            run.cardCaught = at
+            RectF(held.left, held.top, held.right, held.top + held.width() * rect.height() / max(1f, rect.width()))
+        } else RectF(rect)
+        run.trace?.append(" | card caught up at ${(at - run.started) / 1_000_000L}ms")
     }
 
     /**
