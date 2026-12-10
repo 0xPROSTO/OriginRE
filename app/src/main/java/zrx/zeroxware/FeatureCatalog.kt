@@ -510,6 +510,24 @@ object FeatureCatalog {
         )))
     )
 
+    private val yandexMapsPage = Page(
+        "island_yandex_maps", Txt("Яндекс Карты", "Yandex Maps"), Txt("Навигатор и ведение в островке", "Navigation and guidance in the island"),
+        master = SwitchOption(YandexMapsIsland.SETTING_ENABLED, Txt("Яндекс Карты", "Yandex Maps"), null),
+        intro = Txt("Показывает подсказки Яндекс Карт и Навигатора в Origin Island, пока приложение свёрнуто: манёвр, расстояние, время в пути, прибытие, полосы и светофоры. В Яндекс Картах должно быть включено фоновое ведение.",
+            "Shows Yandex Maps and Navigator guidance in Origin Island while the app is in the background: maneuver, distance, remaining time, arrival, lanes and traffic lights. Background guidance must be enabled in Yandex Maps."),
+        groups = listOf(Group(null, listOf(
+            ChoiceOption(YandexMapsIsland.SETTING_RIGHT, Txt("В свёрнутом островке", "In collapsed island"), null, YandexMapsIsland.RIGHT_MANEUVER.toString(), listOf(
+                Choice(YandexMapsIsland.RIGHT_MANEUVER.toString(), Txt("До манёвра", "To maneuver")),
+                Choice(YandexMapsIsland.RIGHT_TIME.toString(), Txt("В пути", "Time left")),
+                Choice(YandexMapsIsland.RIGHT_ETA.toString(), Txt("Прибытие", "Arrival"))
+            ), visible = { it.on(YandexMapsIsland.SETTING_ENABLED) }),
+            SwitchOption(YandexMapsIsland.SETTING_LANES, Txt("Полосы движения", "Lane guidance"), Txt("Ряд полос в раскрытой карточке", "Lane row in the expanded card"),
+                default = true, visible = { it.on(YandexMapsIsland.SETTING_ENABLED) }),
+            SwitchOption(YandexMapsIsland.SETTING_TRAFFIC_LIGHT, Txt("Светофор", "Traffic light"), Txt("Таймер светофора в раскрытой карточке", "Traffic light timer in the expanded card"),
+                default = true, visible = { it.on(YandexMapsIsland.SETTING_ENABLED) })
+        )))
+    )
+
     private val island = Section(IslandIcon, Page(
         "island", Txt("Origin Island", "Origin Island"), Txt("Карточки, события, положение", "Cards, events, position"),
         groups = listOf(
@@ -517,6 +535,7 @@ object FeatureCatalog {
                 SwitchOption(Island.SETTING_LIVE_UPDATES, Txt("Live Updates", "Live Updates"), Txt("Живые уведомления Android 16", "Android 16 live notifications"), restart = Restart.SYSTEMUI),
                 PageOption(progressPage),
                 PageOption(bluetoothPage),
+                PageOption(yandexMapsPage),
                 SwitchOption(Island.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"), Txt("Яркость в раскрытом островке", "Brightness in the expanded island"), restart = Restart.SYSTEMUI)
             )),
             Group(Txt("События", "Events"), listOf(

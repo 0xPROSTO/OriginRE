@@ -56,7 +56,7 @@ object Island {
         attach(loader)
         runCatching { IslandOffset.install(loader) }.onFailure { HookDiagnostics.event(TAG, "HOOK_ERROR", "offset", it) }
         // The plugin comes with its own class loader, created after SystemUI starts.
-        if (watching.compareAndSet(false, true)) for (name in listOf(LISTENER, POLICY, CAPSULE)) {
+        if (watching.compareAndSet(false, true)) for (name in listOf(LISTENER, POLICY, CAPSULE, YandexMapsIsland.CONTROLLER)) {
             ClassWatcher.watch(name, null) { type -> type.classLoader?.let(::attach) }
         }
     }
@@ -67,6 +67,7 @@ object Island {
         step("policy") { followPolicy(loader) }
         step("capsule") { hookCapsule(loader) }
         step("left text") { leftText(loader) }
+        step("yandex maps") { YandexMapsIsland.install(loader) }
         IslandCards.start(loader)
     }
 
@@ -122,14 +123,17 @@ object Island {
         hook(type.diagnosticMethod("onSuperXNotificationArrived", StatusBarNotification::class.java), before = { param ->
             val sbn = param.args[0] as? StatusBarNotification ?: return@hook
             val notification = sbn.notification
-            if (IslandProgress.isConverted(notification) || liveUpdates() && IslandProgress.isLiveUpdate(notification)) return@hook
+            if (YandexMapsIsland.handles(sbn) || IslandProgress.isConverted(notification) || liveUpdates() && IslandProgress.isLiveUpdate(notification)) return@hook
             if (progressFrom(sbn) && IslandProgress.isRunning(notification)) param.args[0] = IslandProgress.convert(sbn, NativeIsland.isShown(sbn.key))
         }, after = { param ->
             val sbn = param.args[0] as? StatusBarNotification
             if (sbn != null && !param.hasThrowable()) NativeIsland.settle(policy, sbn, rendered(sbn))
         })
         hook(type.diagnosticMethod("onSuperXNotificationRemoved", StatusBarNotification::class.java, INT), after = { param ->
-            (param.args[0] as? StatusBarNotification)?.let { NativeIsland.forget(it.key) }
+            (param.args[0] as? StatusBarNotification)?.let {
+                NativeIsland.forget(it.key)
+                YandexMapsIsland.forget(it.key)
+            }
         })
     }
 
@@ -217,6 +221,7 @@ object Island {
 
     /** May [sbn] become an island at all? */
     private fun admitted(sbn: StatusBarNotification): Boolean {
+        if (YandexMapsIsland.handles(sbn)) return false
         val notification = sbn.notification
         return IslandCards.isOurs(sbn.tag) ||
             liveUpdates() && IslandProgress.isLiveUpdate(notification) ||
@@ -225,6 +230,7 @@ object Island {
 
     /** Is [sbn] one of the cards the renderer must draw although its whitelist says no? */
     private fun rendered(sbn: StatusBarNotification): Boolean {
+        if (YandexMapsIsland.handles(sbn)) return false
         val notification = sbn.notification
         if (!IslandProgress.isDrawn(notification)) return false
         return IslandCards.isOurs(sbn.tag) ||
@@ -255,5 +261,5 @@ object Island {
     internal fun torch() = on(SETTING_FLASHLIGHT)
     internal fun bluetooth() = on(BluetoothIsland.SETTING_ENABLED)
 
-    private fun anyOn() = liveUpdates() || anyProgress() || torch() || bluetooth() || IslandCards.noticesOn()
+    private fun anyOn() = liveUpdates() || anyProgress() || torch() || bluetooth() || YandexMapsIsland.enabled() || IslandCards.noticesOn()
 }
