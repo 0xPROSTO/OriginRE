@@ -22,7 +22,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Lyrics for Spotify, Tidal and AIMP in vivo's Origin player (com.vivo.musicwidgetmix 17.0.9.x and 17.0.10.x).
+ * Lyrics for Spotify, Tidal and AIMP in vivo's Origin player (com.vivo.musicwidgetmix 17.0.9.x, 17.0.10.x and 17.0.12.x).
  *
  * Spotify is on vivo's `framework_support_list`, so it gets CorporationMsController
  * (`controller.n0`); other apps without a vivo SDK get MediaSessionController (`controller.z2`).
@@ -42,11 +42,13 @@ object PlayerLyrics {
     /**
      * Controllers that only read a media session (CorporationMsController for
      * `framework_support_list`, Spotify among them, and MediaSessionController for the rest), per
-     * musicwidgetmix generation: 17.0.9.1-17.0.9.6 (`n0`, `z2` under `c3`) and 17.0.10.2 (`o0`, `b3`
-     * under `e3`). The names of one generation are other classes in the next, so a set is taken
-     * only when both its classes hold a MediaController and share their base.
+     * musicwidgetmix generation: 17.0.9.1-17.0.9.6 (`n0`, `z2` under `c3`), 17.0.10.2 (`o0`, `b3`
+     * under `e3`) and 17.0.12.2 (`p0`, `c3` under `f3`; firmware 17.1.13.26). The names of one
+     * generation are other classes in the next, so a set is taken only when both its classes hold
+     * a MediaController and share their base.
      */
     private val SESSION_CONTROLLERS = listOf(
+        listOf("com.vivo.musicwidgetmix.controller.p0", "com.vivo.musicwidgetmix.controller.c3"),
         listOf("com.vivo.musicwidgetmix.controller.o0", "com.vivo.musicwidgetmix.controller.b3"),
         listOf("com.vivo.musicwidgetmix.controller.n0", "com.vivo.musicwidgetmix.controller.z2")
     )
