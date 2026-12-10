@@ -139,13 +139,18 @@ internal object YandexMapsIsland {
                 }
                 if (!isNavigation(sbn)) return
                 val app = Island.application() ?: return
-                val nav = extract(app, sbn)
-                if (nav == null) {
-                    if (activeKeys.remove(key)) {
-                        lastPosted.remove(key)
-                        deleteCard(loader, key)
+                val nav = extract(app, sbn) ?: run {
+                    // While Yandex Maps is on screen with an active route, it replaces its
+                    // guidance notification (same key) with a bare foreground service notice
+                    // without RemoteViews. Keep an existing card alive — or register a standby
+                    // one on route start — so vivo's IslandGestureManager keeps the package in
+                    // Launcher's VivoIslandController and the closing window flies into the
+                    // island (vivo's shouldHideIsland hides the pill while the app is on top).
+                    if (key in activeKeys) {
+                        param.result = null
+                        return
                     }
-                    return
+                    standbyData(sbn) ?: return
                 }
                 val rightText = capsuleRight(nav, rightMode())
                 val lanes = if (showLanes()) nav.lanes else emptyList()
@@ -181,8 +186,6 @@ internal object YandexMapsIsland {
         val notification = sbn.notification
         val bigViews = inflateViews(app, notification.bigContentView)
         val smallViews = inflateViews(app, notification.contentView)
-        // Bare foreground_notification ("Navigator is running") has no RemoteViews at all:
-        // ignore it so it never replaces or duplicates the live guidance notification.
         if (bigViews.isEmpty() && smallViews.isEmpty()) return null
 
         val primary = findIcon(smallViews, bigViews, "primaryIconTinted", true)
@@ -235,6 +238,30 @@ internal object YandexMapsIsland {
             lanes = lanes,
             trafficLight = trafficLight,
             iconHash = iconHash
+        )
+    }
+
+    /**
+     * Standby card for Yandex Maps's bare foreground guidance notification while the app is open:
+     * visually hidden by vivo while the app is in foreground, replaced by the live maneuver card
+     * the moment the user minimizes the app, and required so the close animation flies into the
+     * island.
+     */
+    private fun standbyData(sbn: StatusBarNotification): NavData? {
+        val notification = sbn.notification
+        if ((notification.flags and Notification.FLAG_ONGOING_EVENT) == 0) return null
+        val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        return NavData(
+            primaryIcon = null,
+            secondaryIcon = null,
+            mainHighlight = "Навигация",
+            mainNormal = "",
+            subText = title,
+            remainingTime = null,
+            arrivalTime = null,
+            lanes = emptyList(),
+            trafficLight = null,
+            iconHash = -1
         )
     }
 
