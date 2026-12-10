@@ -3,6 +3,7 @@ package zrx.zeroxware
 import android.app.Application
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import android.view.View
 import android.view.ViewGroup
@@ -36,6 +37,11 @@ object Island {
     private const val TEMPLATES = "com.vivo.notification.template.v2.SuperXTemplateUtils"
     private const val CUSTOM_TEMPLATE = "com.vivo.notification.template.v2.template.CustomSuperXTemplate"
     private const val PROGRESS_HANDLER = "com.vivo.systemuiplugin.superx.notification.stylehandler.ProgressStyleHandler"
+    /** vivo's own flashlight island, from 17.1.13.26 (stepless torch phones). */
+    private const val VIVO_TORCH = "com.vivo.systemuiplugin.notification.superx.content.FlashlightSuperXMsgManager"
+    private const val SUPERX_OPERATION = "notification.superx.operation"
+    /** SuperX operation that takes a card away. */
+    private const val SUPERX_CANCEL = 2
     /** The expanded card's container in the capsule. */
     private const val EXPANDED = "cap_expanded"
     /** vivo's capsule state for the expanded card. */
@@ -68,6 +74,7 @@ object Island {
         step("capsule") { hookCapsule(loader) }
         step("left text") { leftText(loader) }
         step("yandex maps") { YandexMapsIsland.install(loader) }
+        step("vivo torch") { quietVivoTorch(loader) }
         IslandCards.start(loader)
     }
 
@@ -110,6 +117,22 @@ object Island {
                 else HookDiagnostics.event(TAG, "NOT_APPLIED", "no expanded layout")
             }
         })
+    }
+
+    /**
+     * From 17.1.13.26 vivo posts an island of its own while the torch is on (`FLASH_LIGHT`,
+     * notification 10001): with our flashlight card on it would stand next to [TorchCard]. Every
+     * open and update of it goes through `notifySuperXNotification`; with ours on they are
+     * dropped. Its cancel still passes, so a card vivo opened before ours was switched on goes.
+     */
+    private fun quietVivoTorch(loader: ClassLoader) {
+        val manager = runCatching { Class.forName(VIVO_TORCH, false, loader) }.getOrNull() ?: return
+        if (!first(manager)) return
+        hook(manager.diagnosticMethod("notifySuperXNotification", Bundle::class.java, String::class.java), before = { param ->
+            val extras = param.args[0] as? Bundle ?: return@hook
+            if (torch() && extras.getInt(SUPERX_OPERATION, -1) != SUPERX_CANCEL) param.result = null
+        })
+        HookDiagnostics.event(TAG, "REGISTERED", "vivo torch island gives way to ours")
     }
 
     /**
