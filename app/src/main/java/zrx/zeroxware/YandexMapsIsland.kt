@@ -126,9 +126,30 @@ internal object YandexMapsIsland {
         val textMarginStart: Int,
         val mainTextSizePx: Float,
         val subTextSizePx: Float,
-        val subTextColor: Int,
-        val subMarginTop: Int
+        val subMarginTop: Int,
+        val topRowGravity: Int,
+        val textColGravity: Int?,
+        val mainText: TextLook,
+        val subText: TextLook
     )
+
+    /** What [styleExpandedCard] changes in a TextView of vivo's card besides its size and margin. */
+    private class TextLook(
+        val colors: android.content.res.ColorStateList,
+        val maxLines: Int,
+        val ellipsize: TextUtils.TruncateAt?,
+        val fontPadding: Boolean
+    ) {
+        constructor(view: TextView) : this(view.textColors, view.maxLines, view.ellipsize, view.includeFontPadding)
+
+        fun applyTo(view: TextView) {
+            view.setTextColor(colors)
+            // -1: limited by height, not lines; setting it would limit the view to no lines.
+            if (maxLines > 0) view.maxLines = maxLines
+            view.ellipsize = ellipsize
+            view.includeFontPadding = fontPadding
+        }
+    }
 
     fun enabled() = SettingCache.on(SETTING_ENABLED)
 
@@ -337,8 +358,11 @@ internal object YandexMapsIsland {
                 textMarginStart = textLp?.marginStart ?: dp(10f),
                 mainTextSizePx = mainText.textSize,
                 subTextSizePx = subText.textSize,
-                subTextColor = subText.currentTextColor,
-                subMarginTop = subLp?.topMargin ?: dp(3f)
+                subMarginTop = subLp?.topMargin ?: dp(3f),
+                topRowGravity = topRow.gravity,
+                textColGravity = textCol?.gravity,
+                mainText = TextLook(mainText),
+                subText = TextLook(subText)
             )
         }
 
@@ -481,22 +505,23 @@ internal object YandexMapsIsland {
         topRow.findViewWithTag<View>(TAG_TELEMETRY)?.visibility = View.GONE
         val stock = stockStyles.remove(root) ?: return
         root.setPadding(stock.padLeft, stock.padTop, stock.padRight, stock.padBottom)
-        topRow.gravity = Gravity.TOP or Gravity.START
+        topRow.gravity = stock.topRowGravity
         icon.layoutParams?.let { lp ->
             lp.width = stock.iconWidth
             lp.height = stock.iconHeight
             icon.layoutParams = lp
         }
         textCol?.let { col ->
+            stock.textColGravity?.let { col.gravity = it }
             (col.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
                 lp.marginStart = stock.textMarginStart
                 col.layoutParams = lp
             }
         }
         mainText.setTextSize(TypedValue.COMPLEX_UNIT_PX, stock.mainTextSizePx)
-        mainText.maxLines = 2
+        stock.mainText.applyTo(mainText)
         subText.setTextSize(TypedValue.COMPLEX_UNIT_PX, stock.subTextSizePx)
-        subText.setTextColor(stock.subTextColor)
+        stock.subText.applyTo(subText)
         (subText.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
             lp.topMargin = stock.subMarginTop
             subText.layoutParams = lp
