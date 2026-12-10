@@ -235,8 +235,10 @@ object ImeSwitchKey {
      * again. Read at most once in [REREAD_MS]; while nothing is drawn there yet, again every
      * [RETRY_MS], [TRIES] times. [light] is null until read, and when the keyboard is so translucent
      * there that what is under the window (unknown) would decide: then vivo's choice stays.
+     * It reaches its bar only weakly: it is the bar's own entry in [samples].
      */
-    private class BarSample(private val frame: View) {
+    private class BarSample(frame: View) {
+        private val frame = java.lang.ref.WeakReference(frame)
         var light: Boolean? = null
             private set
         /** vivo's own tint for this bar, from its last `calculateTargetDarkIntensity`. */
@@ -271,6 +273,8 @@ object ImeSwitchKey {
 
         private fun read(service: InputMethodService, changed: (Boolean?) -> Unit) {
             val window = service.window?.window
+            // The bar is gone with its keyboard window: nothing left to read for.
+            val frame = frame.get() ?: return done()
             if (window == null || !frame.isAttachedToWindow || frame.width == 0 || frame.height == 0) return retry(service, changed)
             val started = generation
             val at = IntArray(2).also(frame::getLocationInWindow)
@@ -314,7 +318,7 @@ object ImeSwitchKey {
             readAt = SystemClock.uptimeMillis()
         }
 
-        private val handler get() = frame.handler ?: Handler(Looper.getMainLooper())
+        private val handler get() = frame.get()?.handler ?: Handler(Looper.getMainLooper())
 
         /**
          * The keyboard may draw its background under the bar a little translucent (GboardWu's dark
