@@ -323,9 +323,8 @@ internal object GlassStyleHook {
                                 presetStyles.remove(view)
                                 if (dense(args, 2, if (args.size >= 13) 3 else 2)) stateFills[view] = true else stateFills.remove(view)
                             }
+                            (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
                             val shell = shell(view, args, style)
-                            // The control center's and the sheet player's glass: the sheet cards' blur.
-                            (args[0] as? Float)?.let { args[0] = if (shell && view in systemShell) clean(SHELL_BLUR, SHELL_BLUR * style.blur) else clean(it, it * style.blur) }
                             (args[1] as? Float)?.let { args[1] = (if (shell) style.apple.saturation(!systemUi()) else it) * style.saturation }
                             // The shell glass takes its colour from Like Apple's own settings alone.
                             if (style.remasks && !shell) recolor(args, style, 2, if (args.size >= 13) 3 else 2, false, !systemUi())
@@ -386,6 +385,8 @@ internal object GlassStyleHook {
                         if (!ownLights.containsKey(view)) GlassMotion.turn(view, vivoRotation(view))
                         // The plugin's views carry its own context: check the process instead.
                         if (!systemUi()) return
+                        // Our own style 0 under the card recipe ([cardGlass]): the preset stays the view's.
+                        if (shaping) return
                         presets[view] = true
                         val preset = param.args[0] as Int
                         if (preset > 0) presetStyles[view] = preset else presetStyles.remove(view)
@@ -899,16 +900,16 @@ internal object GlassStyleHook {
 
     /**
      * The control center (tiles, sliders, its player, the header's buttons) and the player at the
-     * top of the cover sheet are the cover sheet cards' glass under Like Apple, as on iOS: the shell
-     * masks, the cards' blur ([SHELL_BLUR]) and [GlassShader]'s own lens with its fringes
-     * ([toneless]). vivo gives them presets of its materialsdk (413 / 414: F2F2F2 at 0.16 in max and
-     * 262626 at 0.16 in colour dodge, blur 0.04, lens 160 / 56, `BlurMaterial`), which the framework
-     * resolves inside and which stayed milky and frosted (the user, build 526). The shell masks over
-     * the preset alone (`setMaterialMaskFusion`, with vivo's folder lens) left them frosted, not the
-     * cards' glass (the user, build 527): a preset gets a `setMaterialCustomized` of the cards' look
-     * on top, as vivo itself lays one over the control center's background preset. Kept as vivo
-     * has them: the control center's blurred background, plain blurs (no masks), state fills (an
-     * active tile, a slider's level) and glass SurfaceFlinger draws.
+     * top of the cover sheet are the cover sheet cards' glass under Like Apple, as on iOS: the
+     * cards' own recipe ([cardGlass]) with the shell masks, drawn by [GlassShader]'s own body with
+     * its fringes ([toneless]). vivo gives them presets of its materialsdk (413 / 414: F2F2F2 at
+     * 0.16 in max and 262626 at 0.16 in colour dodge, blur 0.04, lens 160 / 56, `BlurMaterial`),
+     * which the framework resolves inside and which stayed milky and frosted (the user, build 526).
+     * Neither the shell masks over the preset (`setMaterialMaskFusion`, drawn as vivo's folders,
+     * build 527) nor a customized look at the lock screen's blur 0.4 over it (build 528, eight
+     * times the cards' blur) was the cards' glass (the user): a trace of both showed the cards with
+     * style 0, not a preset. Kept as vivo has them: the control center's blurred background, plain
+     * blurs (no masks), state fills (an active tile, a slider's level) and glass SurfaceFlinger draws.
      */
     private val systemShell = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
 
@@ -999,16 +1000,46 @@ internal object GlassStyleHook {
         view.invalidate()
     }
 
-    /** A SystemUI preset's look: the tone on top ([overlay]), or for [systemShell] the sheet cards' glass over the preset. */
+    /** A SystemUI preset's look: the tone on top ([overlay]), or for [systemShell] the sheet cards' glass instead of the preset. */
     private fun presetLook(view: View, style: Style) {
-        overlay(view, style)
-        if (view !in systemShell || !presetStyles.containsKey(view) || stateFills[view] == true) return
-        val method = customized ?: return
-        // The hook writes the shell's blur, saturation and masks over these.
+        if (view !in systemShell || !presetStyles.containsKey(view) || stateFills[view] == true) return overlay(view, style)
+        cardGlass(view, style)
+    }
+
+    /**
+     * The glass vivo gives a notification card (style 421's geometry, traced on the X300): its
+     * own material (style 0), blurred in 4 passes at 0.05, with the lens and edge light of style
+     * 421 and vivo's second-generation glass. Through the hook, as a card's: its blur, lens and
+     * edge light take the sliders, its masks are the shell's.
+     */
+    private fun cardGlass(view: View, style: Style) {
+        val type = contentTypes[view] ?: return
         shaping = true
-        try { method.invoke(view, SHELL_BLUR, 0f, style.apple.color(false), style.apple.opacity(false).coerceAtLeast(0.01f), 0, 0, 0f, 0, 0, 0f, 0, 1f, 0) } catch (e: Throwable) {
-            HookDiagnostics.event(TAG, "NOT_APPLIED", "shell glass on ${view.javaClass.simpleName}", e)
+        try {
+            presetSetter?.invoke(view, 0, type)
+            viewMethod("chooseMaterialBlurIteration", Int::class.javaPrimitiveType!!)?.invoke(view, CARD_BLUR_PASSES)
+            viewMethod("setMaterialColorGain", Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)?.invoke(view, 0f, 0f, CARD_COLOR_GAIN)
+            customized?.invoke(view, CARD_BLUR, 0f, style.apple.color(false), style.apple.opacity(false).coerceAtLeast(0.01f), 0, 0, 0f, 0, 0, 0f, 0, 1f, 0)
+            viewMethod("setGlassEffectCustomized", Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)?.invoke(view, CARD_LENS, CARD_LENS_RANGE)
+            viewMethod("setGlassEffectInnerStrokeLight", Int::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
+                Float::class.javaPrimitiveType!!, Int::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
+                ?.invoke(view, Color.WHITE, CARD_LIGHT, 0f, -1f, -1f, CARD_LIGHT_WIDTH, CARD_LIGHT_SATURATION)
+            viewMethod("enableMaterialG2Style", Boolean::class.javaPrimitiveType!!)?.invoke(view, true)
+        } catch (e: Throwable) {
+            HookDiagnostics.event(TAG, "NOT_APPLIED", "card glass on ${view.javaClass.simpleName}", e)
         } finally { shaping = false }
+        tune(view)
+    }
+
+    private val viewMethods = ConcurrentHashMap<String, Method>()
+
+    /** A public View method of vivo's framework, or null where it is missing. */
+    private fun viewMethod(name: String, vararg types: Class<*>): Method? {
+        val key = name + types.joinToString(",", "(", ")") { it.name }
+        viewMethods[key]?.let { return it }
+        return runCatching { View::class.java.getMethod(name, *types) }
+            .onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", key, it) }
+            .getOrNull()?.also { viewMethods[key] = it }
     }
 
     /** The player off the sheet: its preset again, as vivo set it (the tone goes on top through the hook). */
@@ -1136,8 +1167,15 @@ internal object GlassStyleHook {
     private const val MEDIA_CONTAINER = "com.android.systemui.statusbar.notification.stack.MediaContainerView"
     /** The control center's blurred background (a preset with its masks off): not shell glass. */
     private val SHELL_KEPT = setOf("com.vivo.systemuiplugin.systemui.vivoqscenter.view.VivoQSGradientBlurView")
-    /** The blur of the cover sheet cards' glass: vivo's lock screen card look while awake (`animateBlurFromLightToDark`). */
-    private const val SHELL_BLUR = 0.4f
+    /** A notification card's glass ([cardGlass]): vivo's style 421 and the calls traced on a card. */
+    private const val CARD_BLUR = 0.05f
+    private const val CARD_BLUR_PASSES = 4
+    private const val CARD_COLOR_GAIN = 0.1f
+    private const val CARD_LENS = 100f
+    private const val CARD_LENS_RANGE = 60f
+    private const val CARD_LIGHT = 0.56f
+    private const val CARD_LIGHT_WIDTH = 4
+    private const val CARD_LIGHT_SATURATION = 0.35f
     /** The host of vivo's card widgets; the others sit in an AppWidgetHostView. */
     private const val CARD_HOST = "com.bbk.launcher2.widget.quickcard.LauncherCardHostRootView"
     private const val FLINGER_LENS = 0.48f
