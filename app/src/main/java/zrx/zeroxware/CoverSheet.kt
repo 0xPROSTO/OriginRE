@@ -542,6 +542,7 @@ internal object CoverSheet {
         }
         Cards.onSheet(true)
         ClearAll.onSheet(true)
+        GlassStyleHook.sheet(true)
         val density = panelView.resources.displayMetrics.density
         stack?.get()?.let { SheetList.show(it, (FIRST_ROW_DP * density).toInt() + clockGrowth(density)) }
         BarClock.show(panelView)
@@ -1332,6 +1333,7 @@ internal object CoverSheet {
         if (panel?.get()?.postDelayed(back, TITLES_BACK_MS) != true) back.run()
         Cards.onSheet(false)
         ClearAll.onSheet(false)
+        GlassStyleHook.sheet(false)
         // Gone with the control center on screen: its blur as vivo set it, no longer scaled.
         if (bgShare > 0f) {
             bgShare = 0f

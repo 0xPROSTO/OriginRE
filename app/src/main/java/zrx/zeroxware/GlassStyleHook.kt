@@ -317,6 +317,11 @@ internal object GlassStyleHook {
                             else if (args[0] is Bundle) args[0] = Bundle(args[0] as Bundle).apply { putBoolean("enable", false) }
                         }
                         "setMaterialCustomized" -> if (args.size >= 10 && args[2] is Int) {
+                            if (systemUi()) {
+                                // Masks of its own now: no longer the preset's, maybe a state fill.
+                                presetStyles.remove(view)
+                                if (dense(args, 2, if (args.size >= 13) 3 else 2)) stateFills[view] = true else stateFills.remove(view)
+                            }
                             (args[0] as? Float)?.let { args[0] = clean(it, it * style.blur) }
                             val shell = shell(view, args, style)
                             (args[1] as? Float)?.let { args[1] = (if (shell) style.apple.saturation(!systemUi()) else it) * style.saturation }
@@ -325,8 +330,12 @@ internal object GlassStyleHook {
                         }
                         // The shade's blurred background (VivoDynamicBlurBg): grey blend masks only.
                         "setMaterialMaskFusion" -> if (args.size >= 9 && args[1] is Int) {
-                            (args[0] as? Float)?.let { args[0] = it * style.saturation }
-                            if (style.recolors) recolor(args, style, 1, if (args.size >= 12) 3 else 2, true, !systemUi())
+                            if (restoring) Unit
+                            else if (view in systemShell) shellFusion(args, style)
+                            else {
+                                (args[0] as? Float)?.let { args[0] = it * style.saturation }
+                                if (style.recolors) recolor(args, style, 1, if (args.size >= 12) 3 else 2, true, !systemUi())
+                            }
                         }
                         // Only the shade's background animates its blur this way in SystemUI.
                         "setMaterialBlurRadius" -> (args[0] as? Float)?.let {
@@ -365,6 +374,7 @@ internal object GlassStyleHook {
                         // Plates made to measure (0) and plain blurs (-1) have no lens yet.
                         if (method.name != "setMaterial" || (param.args[0] as? Int ?: 0) > 0) tune(view)
                         widgetLater(view)
+                        if (systemUi()) shellLater(view)
                     }
                     // Presets (the control center's tiles, the lock screen buttons) resolve their
                     // masks inside the framework: the tint goes on top as an extra light mask.
@@ -376,7 +386,10 @@ internal object GlassStyleHook {
                         // The plugin's views carry its own context: check the process instead.
                         if (!systemUi()) return
                         presets[view] = true
-                        overlay(view, style(view.context))
+                        val preset = param.args[0] as Int
+                        if (preset > 0) presetStyles[view] = preset else presetStyles.remove(view)
+                        stateFills.remove(view)
+                        presetLook(view, style(view.context))
                     }
                 }
             })
@@ -590,8 +603,10 @@ internal object GlassStyleHook {
         cached = null
         val replay = synchronized(calls) { calls.keys.toList() }
         val tinted = synchronized(presets) { presets.keys.toList() }
-        tinted.forEach { view -> view.post { overlay(view, style(view.context)); view.invalidate() } }
-        replay.forEach { view -> view.post { replay(view) } }
+        tinted.forEach { view -> view.post { presetLook(view, style(view.context)); view.invalidate() } }
+        // The control center's preset glass keeps the masks just given: a kept customized call
+        // may be an earlier state fill that a preset set since has replaced.
+        replay.forEach { view -> view.post { if (view !in systemShell || !presetStyles.containsKey(view)) replay(view) } }
         if (GlassShader.active) synchronized(contentTypes) { contentTypes.keys.toList() }.forEach { view ->
             view.post { tune(view); view.invalidate() }
         }
@@ -726,7 +741,8 @@ internal object GlassStyleHook {
      */
     private fun shell(view: View, args: Array<Any?>, style: Style): Boolean {
         if (!GlassShader.active) return false
-        val shell = if (systemUi()) view in panes
+        // The control center's glass keeps vivo's state fills and plain blurs.
+        val shell = if (systemUi()) view in panes && (view !in systemShell || !dense(args, 2, if (args.size >= 13) 3 else 2) && !plain(args))
         else android.app.Application.getProcessName() == LAUNCHER && (folderGlass(view) || themeMasks(args))
         if (!shell) return false
         val home = !systemUi()
@@ -877,8 +893,173 @@ internal object GlassStyleHook {
         if (on) panes += view else panes -= view
     }
 
-    /** Home screen glass that [GlassShader] draws as vivo draws its folders: no tone or fringes of its own. */
-    fun vivoLook(view: View) = launcherGlass() && (folderGlass(view) || view in shellViews)
+    /**
+     * Glass that [GlassShader] draws as vivo draws its folders (no tone or fringes of its own): the
+     * home screen's, and in SystemUI the control center's and the sheet's player ([systemShell]).
+     */
+    fun vivoLook(view: View) = launcherGlass() && (folderGlass(view) || view in shellViews) ||
+        GlassShader.active && view in systemShell
+
+    /**
+     * The control center (tiles, sliders, its player, the header's buttons) and the player at the
+     * top of the cover sheet are shell glass under Like Apple, as on iOS: the home screen's masks
+     * and vivo's folder lens. vivo gives them presets of its materialsdk (413 / 414: F2F2F2 at 0.16
+     * in max and 262626 at 0.16 in colour dodge, blur 0.04, lens 160 / 56, `BlurMaterial`), which
+     * the framework resolves inside: they stayed milky and the soft lens of [GlassShader] did not
+     * show over their blurred backdrop (the user, build 526). The shell masks go over a preset
+     * through `setMaterialMaskFusion`, which leaves its blur, lens and edge light as they are.
+     * Kept as vivo has them: the control center's blurred background, plain blurs (no masks),
+     * state fills (an active tile, a slider's level) and glass SurfaceFlinger draws.
+     */
+    private val systemShell = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+
+    /** SystemUI glass whose last material call was a preset, by its style. */
+    private val presetStyles = Collections.synchronizedMap(WeakHashMap<View, Int>())
+
+    /** SystemUI glass whose last material call laid a state fill (dense masks). */
+    private val stateFills = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+
+    /** The player's glass at the top of the shade's list: shell glass while the cover sheet is on. */
+    private val mediaGlass = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))
+
+    /** Glass views of SystemUI that wait to be attached, for [shellLater]. */
+    private val unplaced = Collections.synchronizedMap(WeakHashMap<View, Boolean>())
+
+    @Volatile private var sheetOn = false
+
+    /** Our own call that puts a preset's own masks back: the hook leaves it alone. */
+    private var restoring = false
+
+    /** The cover sheet is on ([on]) or gone: the player on it wears the shell glass, as the cards. */
+    fun sheet(on: Boolean) {
+        if (sheetOn == on) return
+        sheetOn = on
+        if (!GlassShader.active) return
+        synchronized(mediaGlass) { mediaGlass.toList() }.forEach { view -> view.post { if (on) enroll(view) else unenroll(view) } }
+    }
+
+    /**
+     * Whether [view]'s glass is the control center's or the sheet's player, once it is attached:
+     * the plugin sets glass up before its views are put in place.
+     */
+    private fun shellLater(view: View) {
+        if (!GlassShader.active || view in systemShell || view.javaClass.name in SHELL_KEPT || contentTypes[view] !in 1..3) return
+        if (view.isAttachedToWindow) return place(view)
+        if (unplaced.put(view, true) != null) return
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                unplaced.remove(v)
+                place(v)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
+    }
+
+    private fun place(view: View) {
+        var parent = view.parent
+        while (parent != null) {
+            when (parent.javaClass.name) {
+                QS_CENTER -> return enroll(view)
+                MEDIA_CONTAINER -> {
+                    mediaGlass += view
+                    if (sheetOn) enroll(view)
+                    return
+                }
+            }
+            parent = parent.parent
+        }
+    }
+
+    private val enrolled = Collections.synchronizedSet(HashSet<String>())
+
+    private fun enroll(view: View) {
+        if (!systemShell.add(view)) return
+        panes += view
+        if (enrolled.add(view.javaClass.simpleName)) HookDiagnostics.event(TAG, "APPLIED", "shell glass on ${view.javaClass.simpleName} (${if (view in mediaGlass) "sheet player" else "control center"})")
+        // Not inside the hook that found it: its own call made again would skip the hook.
+        view.post { refresh(view) }
+    }
+
+    private fun unenroll(view: View) {
+        if (!systemShell.remove(view)) return
+        panes -= view
+        view.post { refresh(view) }
+    }
+
+    /** [view]'s masks and lens again, as its last material call wants them now. */
+    private fun refresh(view: View) {
+        when {
+            stateFills[view] == true -> Unit
+            presetStyles.containsKey(view) -> if (view in systemShell) presetLook(view, style(view.context)) else restorePreset(view)
+            else -> synchronized(calls) { calls[view]?.entries?.firstOrNull { it.key.name == "setMaterialCustomized" }?.let { it.key to it.value } }
+                ?.let { (method, args) -> runCatching { method.invoke(view, *copied(args)) }.onFailure { HookDiagnostics.event(TAG, "RESTYLE_FAILED", method.toString(), it) } }
+        }
+        tune(view)
+        view.invalidate()
+    }
+
+    /** A SystemUI preset's look: the tone on top ([overlay]), or for [systemShell] the shell masks instead of the preset's. */
+    private fun presetLook(view: View, style: Style) {
+        overlay(view, style)
+        if (view !in systemShell || !presetStyles.containsKey(view) || stateFills[view] == true) return
+        // The hook writes the shell's masks over these.
+        runCatching { fusion?.invoke(view, 0f, 0, 0f, 0, 0, 0f, 0, 0, 0f, 0, 1f, 0) }
+            .onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "shell masks on ${view.javaClass.simpleName}", it) }
+    }
+
+    /** The player off the sheet: its preset's own masks back, its tone on top again. */
+    private fun restorePreset(view: View) {
+        val method = fusion ?: return
+        val masks = presetStyles[view]?.let(::presetMasks) ?: return
+        restoring = true
+        try { method.invoke(view, *masks) } catch (e: Throwable) {
+            HookDiagnostics.event(TAG, "NOT_APPLIED", "preset masks on ${view.javaClass.simpleName}", e)
+        } finally { restoring = false }
+        overlay(view, style(view.context))
+    }
+
+    /** setMaterialMaskFusion(saturation, color1, opacity1, fusion1, ..., finalOpacity, finalFusion) given the shell's one mask. */
+    private fun shellFusion(args: Array<Any?>, style: Style) {
+        args[0] = style.apple.saturation(false) * style.saturation
+        args[1] = style.apple.color(false)
+        args[2] = style.apple.opacity(false)
+        args[3] = 0
+        for (at in 4 until args.size - 2 step 3) {
+            args[at] = 0
+            args[at + 1] = 0f
+            args[at + 2] = 0
+        }
+        args[args.size - 2] = 1f
+        args[args.size - 1] = 0
+    }
+
+    /** The masks of vivo's preset [style] as setMaterialMaskFusion takes them, or null. */
+    private fun presetMasks(style: Int): Array<Any?>? = runCatching {
+        val params = Class.forName("android.view.blur.BlurMaterial").getMethod("getGlassEffectParamsByStyle", Int::class.javaPrimitiveType)
+            .invoke(null, style) as? Bundle ?: return null
+        arrayOf<Any?>(params.getFloat("saturation"),
+            params.getInt("mask_color_1"), params.getFloat("mask_opacity_1"), params.getInt("mask_fusion_1"),
+            params.getInt("mask_color_2"), params.getFloat("mask_opacity_2"), params.getInt("mask_fusion_2"),
+            params.getInt("mask_color_3"), params.getFloat("mask_opacity_3"), params.getInt("mask_fusion_3"),
+            params.getFloat("final_opacity"), params.getInt("final_fusion"))
+    }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "BlurMaterial preset $style", it) }.getOrNull()
+
+    private val fusion: Method? by lazy {
+        val i = Int::class.javaPrimitiveType
+        val f = Float::class.javaPrimitiveType
+        runCatching { View::class.java.getMethod("setMaterialMaskFusion", f, i, f, i, i, f, i, i, f, i, f, i) }
+            .onFailure { HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "setMaterialMaskFusion", it) }
+            .getOrNull()
+    }
+
+    /** One of [masks] masks from [first] (color, opacity, fusion) is a state fill: dense. */
+    private fun dense(args: Array<Any?>, first: Int, masks: Int) =
+        (0 until masks).any { (args.getOrNull(first + it * 3 + 1) as? Float ?: 0f) >= STATE_FILL_OPACITY }
+
+    /** A setMaterialCustomized call with no mask at all: a plain blur. */
+    private fun plain(args: Array<Any?>) = (0 until if (args.size >= 13) 3 else 2).all { (args.getOrNull(3 + it * 3) as? Float ?: 0f) <= 0f }
 
     /** The cover sheet's pane (and cards): the tone is the shell masks', [GlassShader] adds none (it keeps the fringes). */
     fun toneless(view: View) = GlassShader.active && view in panes
@@ -917,7 +1098,8 @@ internal object GlassStyleHook {
         val tint = 0
         val tintOpacity = 0f
         val tone = if (style.tone > 0f) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-        val toneOpacity = (0.45f * abs(style.tone)).coerceAtMost(1f)
+        // The shell glass takes its tone from Like Apple's settings alone.
+        val toneOpacity = if (view in systemShell) 0f else (0.45f * abs(style.tone)).coerceAtMost(1f)
         runCatching { method.invoke(view, tint, tintOpacity, 0, tone, toneOpacity, 0, 0, 0f, 0) }
             .onFailure { HookDiagnostics.event(TAG, "OVERLAY_FAILED", view.javaClass.name, it) }
     }
@@ -952,6 +1134,11 @@ internal object GlassStyleHook {
         "com.bbk.launcher2.ui.hotseat.NinePatchInsideBlurView",
         "com.bbk.launcher2.folder.OriginFolderClickIcon",
     )
+    /** The control center's window view, and the shade list's player ([systemShell]). */
+    private const val QS_CENTER = "com.vivo.systemuiplugin.systemui.vivoqscenter.QSCenterWindowView"
+    private const val MEDIA_CONTAINER = "com.android.systemui.statusbar.notification.stack.MediaContainerView"
+    /** The control center's blurred background (a preset with its masks off): not shell glass. */
+    private val SHELL_KEPT = setOf("com.vivo.systemuiplugin.systemui.vivoqscenter.view.VivoQSGradientBlurView")
     /** The host of vivo's card widgets; the others sit in an AppWidgetHostView. */
     private const val CARD_HOST = "com.bbk.launcher2.widget.quickcard.LauncherCardHostRootView"
     private const val FLINGER_LENS = 0.48f
