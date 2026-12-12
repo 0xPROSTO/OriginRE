@@ -20,16 +20,19 @@ enum class ServerModule { CURRENT, OLD, ABSENT }
 
 /**
  * A switch of a feature hooked in system_server was turned on while that process lacks the module
- * ([module]): the module loads there only when system_server starts. [framework]: Vector's scope
- * lacks system_server's row too, and the module would not load even then.
+ * ([module]): the module loads there only when system_server starts.
  */
-data class RebootNotice(val feature: Txt, val module: ServerModule, val framework: Boolean)
+data class RebootNotice(val feature: Txt, val module: ServerModule)
 
 private const val NOTICE_SECONDS = 3
 
-/** Stays [NOTICE_SECONDS] before it can be closed, so it is read and not tapped away. */
+/**
+ * Stays [NOTICE_SECONDS] before it can be closed, so it is read and not tapped away. [framework]:
+ * Vector's scope lacks system_server's row too, and the module would not load even then; the app
+ * adds the row itself within a second or two, so this is read live and the step leaves the text then.
+ */
 @Composable
-internal fun RebootNoticeDialog(notice: RebootNotice, onDone: () -> Unit) {
+internal fun RebootNoticeDialog(notice: RebootNotice, framework: Boolean, onDone: () -> Unit) {
     var left by remember(notice) { mutableIntStateOf(NOTICE_SECONDS) }
     LaunchedEffect(notice) { while (left > 0) { delay(1000); left-- } }
     val feature = "«${notice.feature}»"
@@ -39,10 +42,10 @@ internal fun RebootNoticeDialog(notice: RebootNotice, onDone: () -> Unit) {
         else -> t("$feature работает внутри самой системы Android, а модуль в неё ещё не загружен. До перезагрузки функция не работает.",
             "$feature works inside Android itself, and the module is not loaded there yet. The feature does nothing until a restart.")
     }
-    val steps = (if (notice.framework) t("Сначала добавьте «Системный фреймворк» в Vector — кнопкой в красной карточке на главном экране. Затем ",
+    val steps = (if (framework) t("Сначала добавьте «Системный фреймворк» в Vector — кнопкой в красной карточке на главном экране. Затем ",
         "First add \"System framework\" in Vector with the red card's button on the main screen. Then ") else "") +
         t("перезагрузите телефон полностью: выключите и включите. Мягкий перезапуск не подходит.",
-            "restart the phone fully: turn it off and on. A soft restart is not enough.").let { if (notice.framework) it else it.replaceFirstChar(Char::uppercase) }
+            "restart the phone fully: turn it off and on. A soft restart is not enough.").let { if (framework) it else it.replaceFirstChar(Char::uppercase) }
     AlertDialog(
         onDismissRequest = { if (left == 0) onDone() },
         properties = DialogProperties(dismissOnBackPress = left == 0, dismissOnClickOutside = left == 0),

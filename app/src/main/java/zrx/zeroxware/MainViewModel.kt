@@ -60,7 +60,7 @@ data class UiState(
     val grantedScope: List<String> = emptyList(),
     /** Packages the scope still lacks, named in the access card: Vector's own request may never show. */
     val missingScope: List<String> = emptyList(),
-    /** The scope came from Vector's command line: the card's button adds [missingScope] itself. */
+    /** Vector's command line answers: the card's button adds [missingScope] through it. */
     val scopeByCli: Boolean = false,
     /** A system_server feature was turned on that needs a full restart first. */
     val rebootNotice: RebootNotice? = null,
@@ -200,7 +200,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** system_server loads the module only when it starts: a feature hooked there says so when it cannot work yet. */
     private fun checkServerModule(option: Option) = background({ serverModule() }) { module ->
         if (module == null || module == ServerModule.CURRENT) return@background
-        ui.update { it.copy(rebootNotice = RebootNotice(option.title, module, it.moduleActive == true && "android" !in it.grantedScope)) }
+        ui.update { it.copy(rebootNotice = RebootNotice(option.title, module)) }
     }
 
     /** By the mark system_server's module writes at boot; null when root cannot name system_server. */

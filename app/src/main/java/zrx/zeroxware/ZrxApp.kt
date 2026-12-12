@@ -205,7 +205,7 @@ fun ZrxApp(state: UiState, model: MainViewModel) {
             }
             RestartBar(asking, state, model) { restartBar = with(density) { it.toDp() } }
         }
-        state.rebootNotice?.let { RebootNoticeDialog(it, model::dismissRebootNotice) }
+        state.rebootNotice?.let { RebootNoticeDialog(it, state.moduleActive == true && "android" !in state.grantedScope, model::dismissRebootNotice) }
     }
 }
 
@@ -370,7 +370,8 @@ private fun StatusCard(state: UiState, model: MainViewModel, onClick: () -> Unit
         // On vivo Vector's daemon can fail to post its request (vivo's Notification.Builder reads a
         // setting through a null context there): the card names what to tick in Vector by hand.
         !scopeOk && state.missingScope.isNotEmpty() -> Triple(t("Нужен доступ в Vector", "Vector access needed"),
-            (if (state.scopeByCli) t("Нажмите, чтобы добавить в Vector: ", "Tap to add in Vector: ")
+            // The button adds through Vector's command line as root, with the service as without it.
+            (if (state.scopeByCli || state.root == true) t("Нажмите, чтобы добавить в Vector: ", "Tap to add in Vector: ")
             else t("Разрешите в уведомлении Vector или отметьте в Vector → Модули → ZeroXWare: ", "Allow it in Vector's notification or tick in Vector → Modules → ZeroXWare: ")) +
                 state.missingScope.joinToString { if (it == "android") framework else appLabel(context, it) }, model::requestVectorScope)
         !scopeOk -> Triple(t("Нужен доступ в Vector", "Vector access needed"), t("Разрешите его в уведомлении Vector", "Allow it in Vector's notification"), model::requestVectorScope)

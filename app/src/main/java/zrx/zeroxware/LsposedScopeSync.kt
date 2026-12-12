@@ -67,19 +67,24 @@ object ScopeTargets {
     }
 }
 
-/** [byCli]: read through Vector's command line, where the card's button adds [missing] itself. */
+/** [byCli]: Vector's command line answers, so the card's button can add [missing] through it. */
 data class ScopeState(val connected: Boolean = false, val message: String = "Включите ZeroXWare в Vector", val granted: List<String> = emptyList(), val missing: List<String> = emptyList(), val byCli: Boolean = false)
 
 /**
- * Framework-owned consent. No sqlite access or silent scope grants.
+ * What the module's switched-on features need in its scope ([ScopeTargets.required]) and what of it
+ * is missing. No sqlite access and no grant nobody asked for: Vector marks every target "requested
+ * by this module" from `META-INF/xposed/scope.list`, and the user ticks it there or presses the
+ * card's button.
+ *
+ * Vector's own request ([XposedService.requestScope]) never shows on vivo: its daemon dies building
+ * the notification (vivo's `Notification.Builder` reads `Settings.Secure` through a null context)
+ * and no callback comes. So the card's button adds what is missing through Vector's command line
+ * as root ([addViaCli]), with the service as without it; Vector's request is the fallback.
  *
  * Vector hands the module its service by calling the module's provider on behalf of the system
- * (uid 1000). Its daemon started by the temporary root's late-load runs as uid 2000, and Android
- * refuses that call ("Calling uid: 2000 doesn't match source uid: 1000"), so the service never
- * comes. Started as root instead, the same daemon ran out of memory within minutes and took
- * system_server down with it (10.12.2026). Without the service the app asks Vector's command line
- * through root, while the app is on screen: it reads whether the module is on and its scope, and
- * adds what is missing only when the card's button is pressed.
+ * (uid 1000). Its daemon started by the temporary root's late-load as uid 2000 cannot ("Calling
+ * uid: 2000 doesn't match source uid: 1000"), so then the service never comes and the app reads
+ * the module and its scope through the command line too, while the app is on screen.
  */
 object LsposedScopeSync {
     private val mutableState = MutableStateFlow(ScopeState())
@@ -111,21 +116,23 @@ object LsposedScopeSync {
     /** Whether the app's screen is up: only then is Vector's command line asked, see [viaCli]. */
     @Volatile var visible = false
 
-    /** The card's button: through the service a request Vector shows; through the command line the grant itself. */
+    /** The card's button: what is missing is added through Vector's command line ([addViaCli]). */
     fun grantMissing() {
-        if (service != null) return requestAgain()
+        if (service != null) return requestMissing(grant = true)
         worker.execute { context?.let { viaCli(it, grant = true) } }
     }
 
     private const val CLI = "/data/adb/modules/zygisk_vector/cli"
     private const val CLI_GAP_MS = 2_000L
     @Volatile private var lastCli = 0L
+    /** Whether Vector's command line answered the last time it was asked. */
+    @Volatile private var cliWorks = false
 
     /**
      * The module's state from Vector's command line, for when its service does not come. Settings
      * change all the time and each call starts a root shell and a Java process, so reads come at
-     * most every [CLI_GAP_MS] and only while the app is on screen. Unused packages are not removed
-     * here: that is left to the service, as is everything not asked for by a press.
+     * most every [CLI_GAP_MS] and only while the app is on screen. [grant] (the card's button): now,
+     * and what is missing is added. Unused packages are not removed here, that is left to the service.
      */
     private fun viaCli(app: Context, grant: Boolean) {
         if (!grant) {
@@ -141,21 +148,28 @@ object LsposedScopeSync {
             return
         }
         var granted = cliScope(app) ?: return
-        if (grant) {
-            val missing = ScopeTargets.required(app).filter { it !in granted && PACKAGE.matches(it) }
-            if (missing.isNotEmpty()) {
-                // The scope before the add is the one to compare with: only what the add brings
-                // is restarted, also when nothing was seen before ([restartGranted]).
-                restartGranted(app, granted)
-                Log.i("ZeroXWareScope", "cli scope add $missing")
-                cli("scope", "add", app.packageName, *ScopeTargets.requestNames(missing).map { "$it/${user()}" }.toTypedArray())
-                granted = cliScope(app) ?: return
-            }
-        }
+        // The scope before the add is the one to compare with: only what the add brings is
+        // restarted, also when nothing was seen before ([restartGranted]).
         restartGranted(app, granted)
-        val missing = ScopeTargets.required(app).filter { it !in granted }
+        var missing = ScopeTargets.required(app).filter { it !in granted }
+        if (grant && missing.isNotEmpty() && addViaCli(app, missing)) {
+            granted = cliScope(app) ?: return
+            restartGranted(app, granted)
+            missing = ScopeTargets.required(app).filter { it !in granted }
+        }
         Log.i("ZeroXWareScope", "cli granted=$granted missing=$missing")
         mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted, missing, byCli = true)
+    }
+
+    /**
+     * Adds [missing] to the module's scope through Vector's command line as root, which needs no
+     * consent shown by Vector. False when there is no root or no command line, or Vector refused.
+     */
+    private fun addViaCli(app: Context, missing: List<String>): Boolean {
+        val names = missing.filter { PACKAGE.matches(it) }
+        if (names.isEmpty()) return false
+        Log.i("ZeroXWareScope", "cli scope add $names")
+        return cli("scope", "add", app.packageName, *ScopeTargets.requestNames(names).map { "$it/${user()}" }.toTypedArray()) != null
     }
 
     private fun cliScope(app: Context): List<String>? = cli("scope", "ls", app.packageName)?.let { json ->
@@ -172,8 +186,10 @@ object LsposedScopeSync {
         val process = ProcessBuilder("su", "-c", command).start()
         val out = process.inputStream.bufferedReader().readText()
         process.waitFor()
-        JSONObject(out.substring(out.indexOf('{'))).takeIf { it.optBoolean("success") }
-    }.onFailure { Log.w("ZeroXWareScope", "Vector CLI ${args.firstOrNull()} failed", it) }.getOrNull()
+        val json = JSONObject(out.substring(out.indexOf('{')))
+        cliWorks = true
+        json.takeIf { it.optBoolean("success") }.also { if (it == null) Log.w("ZeroXWareScope", "Vector CLI ${args.firstOrNull()} refused: $out") }
+    }.onFailure { cliWorks = false; Log.w("ZeroXWareScope", "Vector CLI ${args.firstOrNull()} failed", it) }.getOrNull()
 
     /**
      * A keyboard, the installer or the Google app running when the scope took it in gets the module
@@ -208,7 +224,8 @@ object LsposedScopeSync {
     private const val KNOWN = "granted"
 
     private val PACKAGE = Regex("[A-Za-z0-9_.]+")
-    fun requestMissing() { worker.execute {
+    /** [grant]: the card's button, which adds what is missing ([grantMissing]). */
+    fun requestMissing(grant: Boolean = false) { worker.execute {
         val app = context ?: return@execute
         val framework = service ?: return@execute run { if (visible) viaCli(app, grant = false) }
         runCatching {
@@ -216,12 +233,20 @@ object LsposedScopeSync {
                 Log.i("ZeroXWareScope", "removeScope=$unused")
                 runCatching { framework.removeScope(unused) }.onFailure { Log.w("ZeroXWareScope", "removeScope failed", it) }
             }
-            val granted = ScopeTargets.granted(framework.scope)
+            var granted = ScopeTargets.granted(framework.scope)
             restartGranted(app, granted)
-            val missing = ScopeTargets.required(app).filter { it !in granted }
+            var missing = ScopeTargets.required(app).filter { it !in granted }
+            val added = grant && missing.isNotEmpty() && addViaCli(app, missing)
+            if (added) {
+                granted = ScopeTargets.granted(framework.scope)
+                restartGranted(app, granted)
+                missing = ScopeTargets.required(app).filter { it !in granted }
+            }
             Log.i("ZeroXWareScope", "granted=$granted missing=$missing")
-            mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted, missing)
-            if (missing.isEmpty() || missing == lastRequest) return@runCatching
+            mutableState.value = ScopeState(true, if (missing.isEmpty()) "Vector: доступ предоставлен" else "Vector: требуется ${missing.joinToString()}", granted, missing, byCli = cliWorks)
+            // Vector's own request: once for each set of missing packages, and for a press the
+            // command line could not serve. Never shown on vivo.
+            if (missing.isEmpty() || added || !grant && missing == lastRequest) return@runCatching
             lastRequest = missing
             val currentRequest = ++requestId
             Log.i("ZeroXWareScope", "requestScope=$missing")
