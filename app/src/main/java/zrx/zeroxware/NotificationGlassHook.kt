@@ -16,9 +16,12 @@ import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 /**
  * Glass in notifications. App icons come from vivo's
  * `NotificationImageUtil.getDefaultVivoThemeIcon(Context, String)` (status bar and rows) and are
- * redrawn the way the home screen draws glass icons: themed glass when themed icons are on (with
- * the Flux or iOS glyphs when the home screen has them), otherwise the app's own glyph on a glass
- * plate.
+ * redrawn as glass icons: a white glyph on glass (the Flux or iOS glyphs when the home screen has
+ * them picked, else the themed one), or the app's own coloured icon on a glass plate while "keep
+ * icons" is on. Like the icon page's glass ([IconLook.glassGlyph]), the glyph does not wait for
+ * themed icons on the home screen: following them, the shade turned half colourful with default
+ * icons there (an app's own foreground, white for some, coloured for others, vivo's faded picture
+ * for apps without one).
  *
  * The rest of a row is switched part by part: system apps' own icons, avatars (conversation and
  * sender pictures, and the large icon vivo shows in the app icon's place) and media previews (big
@@ -261,16 +264,14 @@ object NotificationGlassHook {
         return true
     }
 
-    /** 0 off, 1 glass over the app's icon, 2 themed glass. */
+    /** 0 off, 1 glass over the app's icon ("keep icons"), 2 a white glyph on glass. */
     private fun mode(context: Context): Int {
         if (mode != -1) return mode
         val resolver = context.contentResolver
         mode = when {
             Settings.Global.getInt(resolver, Keys.GLASS_NOTIFICATIONS, 0) != 1 -> 0
-            Settings.Global.getInt(resolver, Keys.THEMED_ICONS, 0) == 1 &&
-                Settings.Global.getInt(resolver, ThemedIcons.SETTING_THEMED_GLASS, 0) == 1 &&
-                Settings.Global.getInt(resolver, Keys.GLASS_KEEP_ICONS, 0) != 1 -> 2
-            else -> 1
+            Settings.Global.getInt(resolver, Keys.GLASS_KEEP_ICONS, 0) == 1 -> 1
+            else -> 2
         }
         return mode
     }
@@ -372,8 +373,10 @@ object NotificationGlassHook {
             if (style != null && component != null) {
                 ThemedIcons.renderGlassFlux(context, original, component, SystemGlyphs.keyOf(component.packageName, component.className), scale, style)?.let { return it }
             }
+            // On glass even when the home screen has no themed glass icons.
             ThemedIcons.renderAospThemedLive(
-                context, appIcon ?: BitmapDrawable(context.resources, original), pkg, original.width, true, scale, original, component, original.height
+                context, appIcon ?: BitmapDrawable(context.resources, original), pkg, original.width, true, scale, original, component, original.height,
+                forceGlass = true
             )?.let { return it }
         }
         return ThemedIcons.renderGlassKeep(context, original, component, appIcon)
