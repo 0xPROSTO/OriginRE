@@ -200,7 +200,9 @@ object NotificationGlassHook {
      * row's icon without the vivo theme icon. A themed glyph of the posting app (iManager) would
      * not show what the notification is about, so the picture itself goes on a glass plate: as it
      * is, or with the system icons switch as its own glyph in white (a USB picture is a blue
-     * square with a white sign, which would stay a blue square on the glass).
+     * square with a white sign, which would stay a blue square on the glass). The glyph goes on
+     * glass even with themed glass icons off on the home screen: without it the themed renderer
+     * drew a solid Monet icon (dark plate, tinted glyph), an opaque tile among the glass ones.
      * The status bar gets the same picture in `setRedrawStyleIcon`, which hands it to the
      * StatusBarIconView directly: while it runs, the icon it sets goes on glass too.
      */
@@ -251,7 +253,7 @@ object NotificationGlassHook {
             drawable.setBounds(0, 0, original.width, original.height)
             drawable.draw(Canvas(original))
             val glyph = if (parts(context).system) {
-                ThemedIcons.renderAospThemedLive(context, drawable, SUMMARY_GLYPH, original.width, true, 1f, null, null, original.height)
+                ThemedIcons.renderAospThemedLive(context, drawable, SUMMARY_GLYPH, original.width, true, 1f, null, null, original.height, forceGlass = true)
             } else null
             (glyph ?: ThemedIcons.renderGlassKeep(context, original))?.also { cache.put(key, it); ours += it }
         } ?: return false

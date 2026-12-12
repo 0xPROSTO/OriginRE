@@ -70,7 +70,8 @@ object ThemedIcons {
      * launcher shows; the app's own resource ([component]) is preferred since it still has its
      * adaptive layers. With [shape] (vivo's bitmap) the plate takes vivo's silhouette, so the icon
      * lines up with the grid, folder previews and launch animations. Null when the icon cannot be
-     * themed and [forceMonet] is off.
+     * themed and [forceMonet] is off. [forceGlass] lays it on glass whatever the themed glass
+     * setting says (notifications have a glass switch of their own).
      */
     fun renderAospThemedLive(
         context: Context,
@@ -81,7 +82,8 @@ object ThemedIcons {
         scale: Float,
         shape: Bitmap? = null,
         component: ComponentName? = null,
-        targetHeight: Int = targetSize
+        targetHeight: Int = targetSize,
+        forceGlass: Boolean = false
     ): Bitmap? = runCatching {
         // Icons over 1x2, 2x1 or 2x2 cells get a plate of that shape; the glyph keeps a square
         // of the shorter side.
@@ -96,7 +98,7 @@ object ThemedIcons {
         // A transparent backdrop lets GlyphMask read the legacy icon's own outline.
         val adaptive = asAdaptive(source, Color.TRANSPARENT).apply { setBounds(0, 0, size, size) }
         val monochrome = glyphOf(adaptive, size, standIn, forceMonet) ?: return null
-        val glass = isGlass(context)
+        val glass = forceGlass || isGlass(context)
         val foreground = if (glass) GLASS_GLYPH else ThemedIconColors.glyph(context)
         monochrome.colorFilter = solidFilter(foreground)
         val plate = shape?.takeIf { !it.isRecycled }?.let { plateMask(it, width, height) }
