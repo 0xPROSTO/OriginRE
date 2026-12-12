@@ -1357,7 +1357,9 @@ internal object AppLaunchMotion {
                 content?.closeIfOwned()
                 return skip("no alpha channel")
             }
-        val layer = from?.layer ?: attachLayer(root, bounds) ?: run {
+        // On a wide-gamut display the layer draws in Display P3, as the launcher's window does.
+        val wide = runCatching { activity.display?.isWideColorGamut == true }.getOrDefault(false)
+        val layer = from?.layer ?: attachLayer(root, bounds, wide) ?: run {
             content?.closeIfOwned()
             return null
         }
@@ -1464,7 +1466,8 @@ internal object AppLaunchMotion {
         if (gesture) run.easing = false
         run.motion = "$motion start $start target $target"
         run.iconSource = (if (picture != null) "morph " else "data ") + "${vivoPicture?.width}x${vivoPicture?.height}" +
-            (if (iconBitmap != null && iconBitmap !== vivoPicture) " -> ${iconBitmap.width}x${iconBitmap.height}" else "")
+            (if (iconBitmap != null && iconBitmap !== vivoPicture) " -> ${iconBitmap.width}x${iconBitmap.height}" else "") +
+            " ${iconBitmap?.colorSpace?.name}"
         run.targets += targets
         // The morph picture is this transition's: the next one waits for vivo's own.
         if (picture != null && morphPicture === picture) morphPicture = null
@@ -1630,13 +1633,13 @@ internal object AppLaunchMotion {
      * Picks the new genie's layer and creates or re-hangs it on the genie thread, waiting a little
      * for it: not the layer of a close that keeps flying under the new genie ([begin]).
      */
-    private fun attachLayer(root: AttachedSurfaceControl, bounds: Rect): GenieLayer? {
+    private fun attachLayer(root: AttachedSurfaceControl, bounds: Rect, wide: Boolean): GenieLayer? {
         var chosen: GenieLayer? = null
         val done = CountDownLatch(1)
         handler.post {
             val keep = active?.takeIf { flies(it) }?.layer ?: leaving?.layer
             val layer = layers.firstOrNull { it !== keep && it.owner == null } ?: layers.first { it !== keep }
-            val ok = runCatching { layer.attach(root, bounds.width(), bounds.height()) }.getOrElse {
+            val ok = runCatching { layer.attach(root, bounds.width(), bounds.height(), wide) }.getOrElse {
                 HookDiagnostics.event(TAG, "CALLBACK_ERROR", "layer: $it", it)
                 false
             }
@@ -2401,7 +2404,7 @@ internal object AppLaunchMotion {
         HookDiagnostics.event(TAG, "TRACE", "#${run.handle} ${if (run.open) "open" else "close"} $why: " +
             "${run.frames} frames in ${(System.nanoTime() - run.started) / 1_000_000L} ms, hand-over at ${run.handOverMs} ms, " +
             "landed at ${run.landedAtMs} ms, sf end ${if (run.sfEnded) (run.sfEndedAt - run.started) / 1_000_000L else -1} ms, " +
-            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content != null}, icon ${run.iconSource}, ${if (run.classic) "v1" else "v2"}, ${run.motion}" +
+            "held ${run.heldMs} ms, reversals ${run.reversals}, captures ${run.captures} (last ${run.captureMs} ms), content ${run.content?.let { it.space?.name ?: "untagged" }}, icon ${run.iconSource}, ${if (run.classic) "v1" else "v2"}, ${run.motion}" +
             (run.trace?.let { "\n$it" } ?: ""), once = false)
     }
 

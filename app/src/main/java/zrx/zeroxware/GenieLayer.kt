@@ -132,6 +132,8 @@ internal class GenieLayer {
         val surface = Surface(input)
         val matrix = FloatArray(16)
         var filled = false
+        /** The colour space of the buffer shown: the texture holds its values as they are. */
+        var space: ColorSpace = SRGB
 
         fun release() {
             runCatching { surface.release() }
@@ -152,6 +154,17 @@ internal class GenieLayer {
     private var current = 0
     private var hasPrevious = false
     private var hasIcon = false
+    private var iconSpace: ColorSpace = SRGB
+    /**
+     * The layer's colour space: Display P3 on a wide-gamut display, as the launcher's own window
+     * draws (its buffers are Display P3 on the X300, the display runs in DISPLAY_P3). vivo's icon
+     * pictures are Display P3 bitmaps; drawn as they are on an sRGB layer they came in paler than
+     * the icon they land on (the phone's green is outside sRGB, so turning them into sRGB is not
+     * enough). Each texture is turned from its own colour space into this one in the shader.
+     */
+    private var out: ColorSpace = SRGB
+    private var wideSupported: Boolean? = null
+    private val bgOut = FloatArray(4)
     private val tx = SurfaceControl.Transaction()
     private var width = 0
     private var height = 0
@@ -203,10 +216,14 @@ internal class GenieLayer {
         }
     }
 
-    /** Hangs the layer under [root] (the launcher's window), hidden, sized [w] x [h]. */
-    fun attach(root: AttachedSurfaceControl, w: Int, h: Int): Boolean {
+    /**
+     * Hangs the layer under [root] (the launcher's window), hidden, sized [w] x [h]; in Display P3
+     * when [wide] (the display's gamut) and EGL can tag the buffers so.
+     */
+    fun attach(root: AttachedSurfaceControl, w: Int, h: Int, wide: Boolean = false): Boolean {
         if (!warm()) return false
-        if (!valid || w != width || h != height) {
+        val p3 = wide && wideSupported()
+        if (!valid || w != width || h != height || p3 != (out == DISPLAY_P3)) {
             releaseLayer()
             val sc = SurfaceControl.Builder()
                 .setName("ZrxGenie")
@@ -216,7 +233,16 @@ internal class GenieLayer {
                 .setHidden(true)
                 .build()
             val surface = Surface(sc)
-            val egl = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+            // Passthrough: the shader's values go to the buffer as they are (no sRGB encoding by
+            // the GPU, blending as before), the buffer is only tagged Display P3.
+            var egl = if (p3) EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_DISPLAY_P3_PASSTHROUGH_EXT, EGL14.EGL_NONE), 0)
+            else EGL14.EGL_NO_SURFACE
+            out = if (egl != EGL14.EGL_NO_SURFACE) DISPLAY_P3 else SRGB
+            if (p3 && egl == EGL14.EGL_NO_SURFACE) {
+                HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "Display P3 genie layer: EGL error ${EGL14.eglGetError()}")
+                wideSupported = false
+            }
+            if (egl == EGL14.EGL_NO_SURFACE) egl = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
             if (egl == EGL14.EGL_NO_SURFACE) {
                 surface.release()
                 runCatching { tx.reparent(sc, null).apply(); sc.release() }
@@ -237,6 +263,11 @@ internal class GenieLayer {
         reparent.setLayer(sc, Int.MAX_VALUE).apply()
         return true
     }
+
+    /** Whether EGL can tag a window surface's buffers Display P3 with the values left as they are. */
+    private fun wideSupported(): Boolean = wideSupported ?: runCatching {
+        EGL14.eglQueryString(display, EGL14.EGL_EXTENSIONS).orEmpty().split(' ').contains("EGL_EXT_gl_colorspace_display_p3_passthrough")
+    }.getOrDefault(false).also { wideSupported = it }
 
     /** Puts the layer under a genie attached after it (a close still flying under the next open). */
     fun lower() {
@@ -271,6 +302,7 @@ internal class GenieLayer {
             picture.input.updateTexImage()
             picture.input.getTransformMatrix(picture.matrix)
             picture.filled = true
+            picture.space = space ?: SRGB
             hasPrevious = fadeIn && pictures[current]?.filled == true
             current = next
             true
@@ -286,8 +318,10 @@ internal class GenieLayer {
         runCatching {
             current()
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, iconTexture)
+            // The bitmap's values as they are, in its own colour space (vivo's: Display P3).
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+            iconSpace = bitmap.colorSpace ?: SRGB
             hasIcon = true
         }.onFailure { HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "icon texture: $it") }
     }
@@ -335,7 +369,18 @@ internal class GenieLayer {
         GLES20.glUniform1f(at("hasContent"), if (hasContent) 1f else 0f)
         GLES20.glUniform2f(at("shift"), f.shiftX, f.shiftY)
         GLES20.glUniform1f(at("splash"), f.splash)
-        GLES20.glUniform4f(at("bg"), f.bg[0], f.bg[1], f.bg[2], f.bg[3])
+        convert("contentOn", "contentCv", shown.space)
+        convert("previousOn", "previousCv", under.space)
+        convert("iconOn", "iconCv", iconSpace)
+        // The splash's background is an sRGB colour (premultiplied).
+        f.bg.copyInto(bgOut)
+        val bgAlpha = bgOut[3]
+        if (out != SRGB && bgAlpha > 0f) {
+            for (i in 0..2) bgOut[i] /= bgAlpha
+            bgConnector().transform(bgOut)
+            for (i in 0..2) bgOut[i] *= bgAlpha
+        }
+        GLES20.glUniform4f(at("bg"), bgOut[0], bgOut[1], bgOut[2], bgOut[3])
         GLES20.glUniform4f(at("splashBox"), f.splashBox.left, f.splashBox.top, f.splashBox.right, f.splashBox.bottom)
         GLES20.glUniform1f(at("splashIcon"), if (hasIcon) 1f else 0f)
         // Only the genie's bounding box is drawn: the rows' edges sampled on the CPU, plus a margin.
@@ -421,6 +466,24 @@ internal class GenieLayer {
 
     private fun at(name: String) = uniforms.getOrPut(name) { GLES20.glGetUniformLocation(program, name) }
 
+    private val conversions = HashMap<Pair<ColorSpace, ColorSpace>, FloatArray>()
+    private var connector: ColorSpace.Connector? = null
+
+    private fun bgConnector(): ColorSpace.Connector =
+        connector?.takeIf { it.destination == out } ?: ColorSpace.connect(SRGB, out).also { connector = it }
+
+    /**
+     * Tells the shader how to bring a texture in [from] into the layer's colour space: a linear RGB
+     * matrix between the two sRGB curves, or the values as they are (the same space, or one this
+     * does not handle, such as a linear or extended capture: shown as before).
+     */
+    private fun convert(on: String, matrix: String, from: ColorSpace) {
+        val m = if (from == out) null
+        else conversions.getOrPut(from to out) { linearMatrix(from, out) ?: NO_MATRIX }.takeIf { it !== NO_MATRIX }
+        GLES20.glUniform1f(at(on), if (m != null) 1f else 0f)
+        GLES20.glUniformMatrix3fv(at(matrix), 1, false, m ?: IDENTITY, 0)
+    }
+
     private fun texture(target: Int, name: Int) {
         GLES20.glBindTexture(target, name)
         GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, if (target == GLES20.GL_TEXTURE_2D) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR)
@@ -476,6 +539,33 @@ internal class GenieLayer {
     }
 
     private companion object {
+        val SRGB: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+        val DISPLAY_P3: ColorSpace = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+        /** EGL_KHR_gl_colorspace's attribute and EGL_EXT_gl_colorspace_display_p3_passthrough's value. */
+        const val EGL_GL_COLORSPACE_KHR = 0x309D
+        const val EGL_GL_COLORSPACE_DISPLAY_P3_PASSTHROUGH_EXT = 0x3490
+        val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        val NO_MATRIX = FloatArray(0)
+
+        /**
+         * Linear [from] RGB to linear [to] RGB (column-major), for two spaces on the sRGB curve with
+         * one white point (sRGB and Display P3: D65), else null. Through XYZ: to⁻¹ · from.
+         */
+        fun linearMatrix(from: ColorSpace, to: ColorSpace): FloatArray? {
+            val src = from as? ColorSpace.Rgb ?: return null
+            val dst = to as? ColorSpace.Rgb ?: return null
+            val curve = (SRGB as ColorSpace.Rgb).transferParameters
+            if (src.transferParameters != curve || dst.transferParameters != curve) return null
+            if (!src.whitePoint.contentEquals(dst.whitePoint)) return null
+            val a = dst.inverseTransform
+            val b = src.transform
+            return FloatArray(9) { i ->
+                val col = i / 3
+                val row = i % 3
+                (0..2).fold(0f) { sum, k -> sum + a[k * 3 + row] * b[col * 3 + k] }
+            }
+        }
+
         /** Surface.attachAndQueueBufferWithColorSpace: a hardware buffer straight into a queue, no copy. */
         val attachAndQueue: Method? by lazy {
             runCatching { Surface::class.java.getMethod("attachAndQueueBufferWithColorSpace", HardwareBuffer::class.java, ColorSpace::class.java) }
@@ -522,6 +612,23 @@ uniform float splash;
 uniform vec4 bg;
 uniform vec4 splashBox;
 uniform float splashIcon;
+uniform mat3 contentCv;
+uniform float contentOn;
+uniform mat3 previousCv;
+uniform float previousOn;
+uniform mat3 iconCv;
+uniform float iconOn;
+
+// A premultiplied colour from a texture's space into the layer's: both on the sRGB curve, so
+// decode, the linear matrix, encode again.
+vec4 toOut(vec4 c, mat3 m, float on) {
+    if (on < 0.5 || c.a <= 0.0) return c;
+    vec3 e = clamp(c.rgb / c.a, 0.0, 1.0);
+    vec3 l = mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(0.04045, e));
+    l = clamp(m * l, 0.0, 1.0);
+    e = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l));
+    return vec4(e * c.a, c.a);
+}
 
 float row(float n, float qq) {
     return mix(qq, pow(qq, mix(lead, lag, n)), bend);
@@ -564,14 +671,14 @@ void main() {
     vec4 col = vec4(0.0);
     if (hasContent > 0.5) {
         vec4 tc = vec4(u, 1.0 - v, 0.0, 1.0);
-        col = texture2D(content, (contentM * tc).xy);
-        if (fade < 1.0) col = mix(texture2D(previous, (previousM * tc).xy), col, fade);
+        col = toOut(texture2D(content, (contentM * tc).xy), contentCv, contentOn);
+        if (fade < 1.0) col = mix(toOut(texture2D(previous, (previousM * tc).xy), previousCv, previousOn), col, fade);
     }
     if (splash > 0.0) {
         // The app's background with its icon at the icon's own size in the middle.
         vec2 su = (p - splashBox.xy) / max(splashBox.zw - splashBox.xy, vec2(1.0));
         vec2 si = step(vec2(0.0), su) * step(su, vec2(1.0));
-        vec4 ic = texture2D(icon, clamp(su, 0.0, 1.0)) * (si.x * si.y * splashIcon);
+        vec4 ic = toOut(texture2D(icon, clamp(su, 0.0, 1.0)), iconCv, iconOn) * (si.x * si.y * splashIcon);
         col = mix(col, ic + bg * (1.0 - ic.a), splash);
     }
     if (iconMix > 0.0) {
@@ -579,8 +686,8 @@ void main() {
         // fitted, it covers the outline as the content does.
         vec2 iu = (p - iconBox.xy) / max(iconBox.zw - iconBox.xy, vec2(1.0));
         vec2 inside = step(vec2(0.0), iu) * step(iu, vec2(1.0));
-        vec4 boxed = texture2D(icon, clamp(iu, 0.0, 1.0)) * (inside.x * inside.y);
-        vec4 fitted = texture2D(icon, vec2(u, v));
+        vec4 boxed = toOut(texture2D(icon, clamp(iu, 0.0, 1.0)), iconCv, iconOn) * (inside.x * inside.y);
+        vec4 fitted = toOut(texture2D(icon, vec2(u, v)), iconCv, iconOn);
         col = mix(col, mix(boxed, fitted, iconFit), iconMix);
     }
     gl_FragColor = col * a;
