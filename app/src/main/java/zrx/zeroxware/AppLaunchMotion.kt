@@ -227,6 +227,9 @@ internal object AppLaunchMotion {
     private const val SF_LEAD_MS = 8f
     /** vivo's morph picture is the icon's if it came this recently. */
     private const val PICTURE_FRESH_MS = 3000L
+    /** How far vivo's picture may be off the icon's proportions before it counts as filled ([iconPart]). */
+    private const val PICTURE_FILL_SLACK = 3f
+    private const val PICTURE_FILL_SHARE = 0.03f
     /** Under this growth a closing window has landed on the icon. */
     private const val LANDED = 0.02f
     /** A landed close keeps the icon this long after SurfaceFlinger ends, until the launcher draws its own. */
@@ -1344,7 +1347,8 @@ internal object AppLaunchMotion {
 
         val iconData = iconData(transition)
         val picture = morphPicture?.takeIf { (System.nanoTime() - morphPictureAt) / 1_000_000L < PICTURE_FRESH_MS && !it.isRecycled }
-        val iconBitmap = picture ?: iconPicture(iconData, activity)
+        val vivoPicture = picture ?: iconPicture(iconData, activity)
+        val iconBitmap = vivoPicture?.let { iconPart(it, icon) }
         if (content == null && iconBitmap == null) return skip("no picture")
         // The window's alpha channel (`WindowVTransition.r`, start b, end c): SurfaceFlinger keeps
         // the real window transparent the whole way, on each of its frames.
@@ -1459,7 +1463,8 @@ internal object AppLaunchMotion {
         // A thrown window is moving already: its clock runs from the first frame, with no ease-in.
         if (gesture) run.easing = false
         run.motion = "$motion start $start target $target"
-        run.iconSource = if (picture != null) "morph ${picture.width}x${picture.height}" else "data ${iconBitmap?.width}x${iconBitmap?.height}"
+        run.iconSource = (if (picture != null) "morph " else "data ") + "${vivoPicture?.width}x${vivoPicture?.height}" +
+            (if (iconBitmap != null && iconBitmap !== vivoPicture) " -> ${iconBitmap.width}x${iconBitmap.height}" else "")
         run.targets += targets
         // The morph picture is this transition's: the next one waits for vivo's own.
         if (picture != null && morphPicture === picture) morphPicture = null
@@ -1566,6 +1571,33 @@ internal object AppLaunchMotion {
         val view = findView(activity.window.decorView) { it.uniqueDrawingId in ids } ?: return null
         pictureOf(view)
     }.getOrNull()
+
+    /**
+     * The icon's own part of vivo's picture. Unless glass binds the icon ([GlassIconMaterial] turns
+     * the fill off), the launcher fills the picture out to the screen's proportions for SurfaceFlinger
+     * (`IconControllerUtils` getFilledBitmap, `c1.d.a`), which crops it as the window's proportions go:
+     * the icon at the top and its plate's last row stretched below it, 203×441 for a 203 px icon
+     * (an icon taller than the screen's proportions is widened about its middle instead). The genie
+     * draws its picture in the icon's proportions, so a filled one came in squashed to half its height,
+     * the plate's stretched row filling the lower half, on every close and at the start of each open.
+     */
+    private fun iconPart(bitmap: Bitmap, icon: RectF): Bitmap {
+        if (bitmap.isRecycled || icon.width() <= 0f || icon.height() <= 0f) return bitmap
+        val w = bitmap.width
+        val h = bitmap.height
+        val aspect = icon.height() / icon.width()
+        val ownH = (w * aspect).toInt().coerceIn(1, h)
+        val ownW = (h / aspect).toInt().coerceIn(1, w)
+        fun off(full: Int, own: Int) = full - own > max(PICTURE_FILL_SLACK, full * PICTURE_FILL_SHARE)
+        return runCatching {
+            when {
+                off(h, ownH) -> Bitmap.createBitmap(bitmap, 0, 0, w, ownH)
+                off(w, ownW) -> Bitmap.createBitmap(bitmap, (w - ownW) / 2, 0, ownW, h)
+                else -> bitmap
+            }
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "icon picture ${w}x$h in ${icon.toShortString()}: $it") }
+            .getOrDefault(bitmap)
+    }
 
     private fun findView(view: View, match: (View) -> Boolean): View? {
         if (match(view)) return view
