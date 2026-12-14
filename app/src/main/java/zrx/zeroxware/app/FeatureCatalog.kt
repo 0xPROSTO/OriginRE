@@ -33,6 +33,7 @@ import zrx.zeroxware.launcher.IconJiggle
 import zrx.zeroxware.launcher.ShakeToFall
 import zrx.zeroxware.launcher.ShortcutResize
 import zrx.zeroxware.notificationcenter.ClearAllButton
+import zrx.zeroxware.notificationcenter.SheetLock
 import zrx.zeroxware.notificationcenter.CoverSheet
 import zrx.zeroxware.notificationcenter.SheetList
 import zrx.zeroxware.system.EdgeKeys
@@ -186,6 +187,8 @@ object FeatureCatalog {
     private fun genieTilts(values: Values) = genie(values) && values.int(AppLaunchMotion.SETTING_TILT, AppLaunchMotion.TILT_DEFAULT) > 0
     private fun iconTilt(values: Values) = values.on(IconParallax.SETTING)
     private fun sheet(values: Values) = values.on(CoverSheet.SETTING)
+    /** The sheet looks like the lock screen: its own clock, wallpaper choice and list place give way to the lock screen's. */
+    private fun sheetOwn(values: Values) = sheet(values) && !values.on(SheetLock.SETTING)
     private fun popOut(values: Values) = values.on(EdgeKeys.SETTING_ENABLED)
     private fun highlights(values: Values) = values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true)
     /** The glass is iOS's ([GlassShader]), not vivo's. */
@@ -411,16 +414,22 @@ object FeatureCatalog {
             "A swipe from the top brings the sheet down with a big clock and the notifications, a swipe up sends it back. Only on an unlocked phone; the control center stays vivo's."),
         groups = listOf(
             Group(Txt("Лист", "Sheet"), listOf(
-                SwitchOption(CoverSheet.GLASS_ONLY, Txt("Лист без обоев", "Sheet without wallpaper"), Txt("Вместо них стекло", "Glass in its place"), visible = ::sheet),
+                SwitchOption(SheetLock.SETTING, Txt("Как экран блокировки", "Like the lock screen"), Txt("Часы, виджеты, фонарик и камера", "Clock, widgets, torch and camera"),
+                    visible = ::sheet,
+                    help = Txt("Лист выглядит как экран блокировки vivo: те же часы, виджеты, кнопки фонарика и камеры (нажать и подержать), строка зарядки и открытый замок на острове. " +
+                        "Уведомления сворачиваются в плашку потягиванием списка вниз, нажатие на плашку разворачивает их.",
+                        "The sheet looks like vivo's lock screen: the same clock, widgets, torch and camera buttons (press and hold), charging line and the open lock on the island. " +
+                        "Pulling the list down folds the notifications into a pill, a tap on the pill opens them.")),
+                SwitchOption(CoverSheet.GLASS_ONLY, Txt("Лист без обоев", "Sheet without wallpaper"), Txt("Вместо них стекло", "Glass in its place"), visible = ::sheetOwn),
                 SwitchOption(CoverSheet.UNLOCK, Txt("Закрытие как разблокировка", "Closes like an unlock"), Txt("Значки влетают на места", "The icons fly in"),
-                    default = true, visible = { sheet(it) && !it.on(CoverSheet.GLASS_ONLY) },
+                    default = true, visible = { sheet(it) && (it.on(SheetLock.SETTING) || !it.on(CoverSheet.GLASS_ONLY)) },
                     help = Txt("На рабочем столе значки влетают в стиле анимации разблокировки из настроек vivo, приложение приближается на место.",
                         "On the home screen the icons fly in the style of vivo's unlock animation setting, an app zooms into place.")),
-                SwitchOption(SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"), Txt("Список прижат к низу листа", "The list stands at the bottom"), visible = ::sheet)
+                SwitchOption(SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"), Txt("Список прижат к низу листа", "The list stands at the bottom"), visible = ::sheetOwn)
             )),
             Group(Txt("Часы", "Clock"), listOf(
-                SwitchOption(CoverSheet.ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Вместо крупных цифр", "Instead of the big digits"), visible = ::sheet),
-                SliderOption(CoverSheet.CLOCK_SCALE, Txt("Размер часов", "Clock size"), CoverSheet.CLOCK_SCALE_DEFAULT, CoverSheet.CLOCK_SCALES, "%", typed = CoverSheet.CLOCK_SCALES_TYPED, visible = ::sheet,
+                SwitchOption(CoverSheet.ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Вместо крупных цифр", "Instead of the big digits"), visible = ::sheetOwn),
+                SliderOption(CoverSheet.CLOCK_SCALE, Txt("Размер часов", "Clock size"), CoverSheet.CLOCK_SCALE_DEFAULT, CoverSheet.CLOCK_SCALES, "%", typed = CoverSheet.CLOCK_SCALES_TYPED, visible = ::sheetOwn,
                     help = Txt("Крупнее 100 % — список уведомлений опускается под часы. Нажатие на время открывает часы, на дату — календарь.",
                         "Above 100 % the notification list moves down below the clock. Tapping the time opens the clock, the date the calendar."))
             ))

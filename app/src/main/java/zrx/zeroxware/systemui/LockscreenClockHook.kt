@@ -190,6 +190,48 @@ object LockscreenClockHook {
     }
 
     /**
+     * Where the anime clock stands on a lock screen at rest, for the cover sheet's lock screen look
+     * ([zrx.zeroxware.notificationcenter.SheetLock]). Over an unlocked phone the keyguard is hidden
+     * and [follow] finds the widget row unseen, so its own placement goes without the row: here
+     * the row counts by its layout, and vivo's own shift of the clock and the row (up, for a long
+     * list) is left out. [top] and [bottom] are the native clock's area cut off above the row,
+     * [floor] that cut (NaN without a row), px in [root]'s coordinates by layout; [offset] is the
+     * user's offset of the clock, px. Null while the anime clock is off or not in [root].
+     */
+    class Spot(val top: Float, val bottom: Float, val floor: Float, val offset: Float)
+
+    fun restingSpot(root: View): Spot? {
+        val attached = synchronized(containers) { containers.mapNotNull { it.get() } }
+            .firstOrNull { it.enabled && it.container.isAttachedToWindow && layoutTop(it.container, root) != null } ?: return null
+        val container = attached.container
+        val base = layoutTop(container, root) ?: return null
+        val source = attached.source?.get()?.takeIf { it.parent === container } ?: pickSource(attached) ?: return null
+        val area = android.graphics.RectF()
+        if (source.visibility != View.VISIBLE || visibleArea(source, container, 1f, area, android.graphics.RectF()) <= 0f) return null
+        area.offset(0f, -source.translationY)
+        val density = container.resources.displayMetrics.density
+        val widgets = attached.widgets?.get()?.takeIf { it.isAttachedToWindow } ?: findWidgets(attached.clock)?.also { attached.widgets = WeakReference(it) }
+        val floor = widgets?.takeIf { it.visibility == View.VISIBLE && it.height > 0 }
+            ?.let { row -> layoutTop(row, root)?.let { it - base - 12 * density } }
+        if (floor != null && area.bottom > floor) area.bottom = floor
+        if (area.isEmpty) return null
+        return Spot(base + area.top, base + area.bottom, floor?.let { base + it } ?: Float.NaN, attached.offset)
+    }
+
+    /** [view]'s top in [root] by layout alone (translations left out), or null when [root] does not hold it. */
+    private fun layoutTop(view: View, root: View): Float? {
+        var y = 0f
+        var at: View = view
+        while (at !== root) {
+            y += at.top
+            val parent = at.parent as? View ?: return null
+            y -= parent.scrollY
+            at = parent
+        }
+        return y
+    }
+
+    /**
      * Grows [area] (container coordinates) by the leaves of [view] that draw something, and
      * returns the strongest opacity among them, [alpha] being the product of the ancestors'.
      */

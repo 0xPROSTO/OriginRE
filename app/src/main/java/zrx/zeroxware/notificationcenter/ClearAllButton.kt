@@ -47,8 +47,19 @@ internal object ClearAllButton {
 
     private var refresh: () -> Unit = {}
 
+    /** The cover sheet in its lock screen look is on: the lock screen has no cross ([SheetLock]). */
+    @Volatile private var sheet = false
+
+    fun sheet(on: Boolean) {
+        if (sheet == on) return
+        sheet = on
+        runCatching(refresh).onFailure { HookDiagnostics.event(TAG, "REFRESH_ERROR", it.toString(), it) }
+    }
+
     /** Whether the cross is taken away. */
-    fun hidden(): Boolean = on ?: run {
+    fun hidden(): Boolean = sheet || setting()
+
+    private fun setting(): Boolean = on ?: run {
         val resolver = HookDiagnostics.currentApplication()?.contentResolver ?: return false
         fun read() = Settings.Global.getInt(resolver, SETTING, 0) == 1
         synchronized(this) {

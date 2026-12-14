@@ -78,6 +78,8 @@ internal object LockIslandHook {
     private var failedUntil = 0L
     private var view: LockIslandView? = null
     private var windowShown = false
+    /** The cover sheet looks like the lock screen and is down ([sheet]). */
+    private var sheet = false
 
     private val finishUnlock = Runnable { view?.show(LockIslandView.Mode.HIDDEN) }
 
@@ -214,7 +216,21 @@ internal object LockIslandHook {
             }
             val island = ensureWindow() ?: return
             island.show(mode)
+        } else if (sheet) {
+            ensureWindow()?.showOpen()
         } else if (windowShown) view?.show(LockIslandView.Mode.HIDDEN)
+    }
+
+    /**
+     * The cover sheet in its lock screen look is down over the unlocked phone
+     * ([zrx.zeroxware.notificationcenter.SheetLock]): the island shows the open lock, as the lock
+     * screen of an unlocked phone does, until it goes up.
+     */
+    fun sheet(open: Boolean) = onMain {
+        if (sheet != open) {
+            sheet = open
+            if (start()) update()
+        }
     }
 
     /** The keyguard is leaving: the lock opens (even if the island was not up yet), then it goes. */
