@@ -38,6 +38,8 @@ import zrx.zeroxware.core.VivoPlugin
 object LockscreenClockHook {
     private const val OS_VIEW = "com.vivo.systemuiplugin.keyguard.legacy.keyguard.views.keyguardstyleos5.KeyguardOsView"
     private const val PLUGIN_PACKAGE = "com.vivo.systemuiplugin"
+    /** vivo's keyguard host in the shade window, gone over an unlocked phone. */
+    private const val KEYGUARD_HOST = "com.vivo.keyguard.views.KeyguardHostContainer"
     private val EMPTY = Rect()
     private val containers = mutableListOf<WeakReference<Attached>>()
     private var observing = false
@@ -173,7 +175,7 @@ object LockscreenClockHook {
         val alpha = if (source != null && source.visibility == View.VISIBLE) visibleArea(source, container, source.alpha, area, attached.leaf) else 0f
         val density = clock.resources.displayMetrics.density
         val widgets = attached.widgets?.get()?.takeIf { it.isAttachedToWindow } ?: findWidgets(clock)?.also { attached.widgets = WeakReference(it) }
-        val floor = widgets?.takeIf { it.isShown && it.height > 0 }?.let { relativeTop(it, container) - 12 * density }
+        val floor = widgets?.takeIf { shownInKeyguard(it) && it.height > 0 }?.let { relativeTop(it, container) - 12 * density }
         if (floor != null && area.bottom > floor) area.bottom = floor
         val shown = !area.isEmpty && alpha > 0.01f
         // Hidden, not just transparent: an invisible clock stops its sprite animation.
@@ -190,45 +192,18 @@ object LockscreenClockHook {
     }
 
     /**
-     * Where the anime clock stands on a lock screen at rest, for the cover sheet's lock screen look
-     * ([zrx.zeroxware.notificationcenter.SheetLock]). Over an unlocked phone the keyguard is hidden
-     * and [follow] finds the widget row unseen, so its own placement goes without the row: here
-     * the row counts by its layout, and vivo's own shift of the clock and the row (up, for a long
-     * list) is left out. [top] and [bottom] are the native clock's area cut off above the row,
-     * [floor] that cut (NaN without a row), px in [root]'s coordinates by layout; [offset] is the
-     * user's offset of the clock, px. Null while the anime clock is off or not in [root].
+     * Whether [view] shows as far as vivo's keyguard goes: over an unlocked phone its host is gone,
+     * and the cover sheet's lock screen look draws the keyguard's views all the same
+     * ([zrx.zeroxware.notificationcenter.SheetLock]); the clock stands above the widget row there too.
      */
-    class Spot(val top: Float, val bottom: Float, val floor: Float, val offset: Float)
-
-    fun restingSpot(root: View): Spot? {
-        val attached = synchronized(containers) { containers.mapNotNull { it.get() } }
-            .firstOrNull { it.enabled && it.container.isAttachedToWindow && layoutTop(it.container, root) != null } ?: return null
-        val container = attached.container
-        val base = layoutTop(container, root) ?: return null
-        val source = attached.source?.get()?.takeIf { it.parent === container } ?: pickSource(attached) ?: return null
-        val area = android.graphics.RectF()
-        if (source.visibility != View.VISIBLE || visibleArea(source, container, 1f, area, android.graphics.RectF()) <= 0f) return null
-        area.offset(0f, -source.translationY)
-        val density = container.resources.displayMetrics.density
-        val widgets = attached.widgets?.get()?.takeIf { it.isAttachedToWindow } ?: findWidgets(attached.clock)?.also { attached.widgets = WeakReference(it) }
-        val floor = widgets?.takeIf { it.visibility == View.VISIBLE && it.height > 0 }
-            ?.let { row -> layoutTop(row, root)?.let { it - base - 12 * density } }
-        if (floor != null && area.bottom > floor) area.bottom = floor
-        if (area.isEmpty) return null
-        return Spot(base + area.top, base + area.bottom, floor?.let { base + it } ?: Float.NaN, attached.offset)
-    }
-
-    /** [view]'s top in [root] by layout alone (translations left out), or null when [root] does not hold it. */
-    private fun layoutTop(view: View, root: View): Float? {
-        var y = 0f
+    private fun shownInKeyguard(view: View): Boolean {
         var at: View = view
-        while (at !== root) {
-            y += at.top
-            val parent = at.parent as? View ?: return null
-            y -= parent.scrollY
+        while (true) {
+            if (at.visibility != View.VISIBLE) return false
+            val parent = at.parent as? View ?: return at.isAttachedToWindow
+            if (parent.javaClass.name == KEYGUARD_HOST) return at.isAttachedToWindow
             at = parent
         }
-        return y
     }
 
     /**

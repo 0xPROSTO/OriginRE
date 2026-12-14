@@ -416,10 +416,10 @@ object FeatureCatalog {
             Group(Txt("Лист", "Sheet"), listOf(
                 SwitchOption(SheetLock.SETTING, Txt("Как экран блокировки", "Like the lock screen"), Txt("Часы, виджеты, фонарик и камера", "Clock, widgets, torch and camera"),
                     visible = ::sheet,
-                    help = Txt("Лист выглядит как экран блокировки vivo: те же часы, виджеты, кнопки фонарика и камеры (нажать и подержать), строка зарядки и открытый замок на острове. " +
-                        "Уведомления сворачиваются в плашку потягиванием списка вниз, нажатие на плашку разворачивает их.",
-                        "The sheet looks like vivo's lock screen: the same clock, widgets, torch and camera buttons (press and hold), charging line and the open lock on the island. " +
-                        "Pulling the list down folds the notifications into a pill, a tap on the pill opens them.")),
+                    help = Txt("Лист выглядит как экран блокировки vivo: те же часы, виджеты, кнопки фонарика и камеры (нажать и подержать) и строка зарядки. " +
+                        "Уведомления лежат стопкой, как там: потяните стопку вниз — она сложится в плашку с числом, нажатие на плашку возвращает стопку.",
+                        "The sheet looks like vivo's lock screen: the same clock, widgets, torch and camera buttons (press and hold) and charging line. " +
+                        "The notifications lie in a stack as there: pull the stack down to fold it into a pill with their count, a tap on the pill brings the stack back.")),
                 SwitchOption(CoverSheet.GLASS_ONLY, Txt("Лист без обоев", "Sheet without wallpaper"), Txt("Вместо них стекло", "Glass in its place"), visible = ::sheetOwn),
                 SwitchOption(CoverSheet.UNLOCK, Txt("Закрытие как разблокировка", "Closes like an unlock"), Txt("Значки влетают на места", "The icons fly in"),
                     default = true, visible = { sheet(it) && (it.on(SheetLock.SETTING) || !it.on(CoverSheet.GLASS_ONLY)) },

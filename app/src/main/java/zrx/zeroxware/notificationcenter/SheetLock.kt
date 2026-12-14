@@ -1,16 +1,8 @@
 package zrx.zeroxware.notificationcenter
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Typeface
-import android.graphics.drawable.Drawable
 import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.Looper
@@ -19,149 +11,101 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import java.lang.reflect.Method
-import kotlin.math.max
-import kotlin.math.min
-import zrx.zeroxware.app.Keys
-import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
-import zrx.zeroxware.glass.GlassStyleHook
-import zrx.zeroxware.island.LockIslandHook
 import zrx.zeroxware.island.Torch
-import zrx.zeroxware.systemui.LockClockView
-import zrx.zeroxware.systemui.LockscreenClockHook
 
 /**
- * The cover sheet as the lock screen of an unlocked iPhone ([SETTING], [CoverSheet]): the same
- * clock, widget row, torch and camera buttons and charging line as vivo's lock screen, the list
- * below the widgets as there, and the island's open lock ([LockIslandHook.sheet]).
+ * The cover sheet as the lock screen of an unlocked iPhone ([SETTING], [CoverSheet]): vivo's own
+ * lock screen clock, widget row, torch and camera buttons, charging line and notification list.
  *
- * Over an unlocked phone vivo's whole keyguard stays in the shade window, laid out, under its host
+ * The list is vivo's lock screen list: while the sheet shows, the notification list is told it
+ * stands on the lock screen (`NotificationStackScrollLayout.setStatusBarState(KEYGUARD)`, the list
+ * alone, not SystemUI's status bar state), and vivo lays it out as there: the stack with its "N more
+ * from" line, the count pill, the expanded list with its collapse button, its own pulls between
+ * them. It starts in the state vivo's lock screen had last ([install]), at the lock screen's top
+ * padding ([listPadding]).
+ *
+ * Over an unlocked phone vivo's keyguard views stay in the shade window, laid out, under their host
  * (`vivo_keyguard_host_container`), which is gone. Showing the host would run vivo's keyguard (its
  * alpha tells the plugin the keyguard shows, its touches unlock), so the sheet never touches it: it
- * draws copies ([Mirror]) of the host's views at their layout places, through the public
- * `View.draw(Canvas)`: the view's own drawing comes in the copy, its children as their own render
- * nodes, vivo's glass of the widgets and the buttons with them. A view under a gone host is neither
- * laid out nor drawn by its window: before every frame a copy is drawn again when its view is dirty,
- * and a view that asked for a layout is laid out in place ([beforeDraw]). The anime clock is the
- * sheet's own ([LockClockView]) where the lock screen has it at rest ([LockscreenClockHook.restingSpot]).
- *
- * The list stands as on vivo's lock screen: folded into a pill ("N notifications", vivo's state 0)
- * or open below the widgets (its other states). The sheet takes the state vivo's lock screen had last
- * ([install]); a pull down at the list's top folds it, a tap on the pill opens it. Scrolled, the open
- * list takes the header with it towards vivo's expanded list: the widget row goes up with the rows
- * and the clock gets smaller above it, then all of it goes up with the list.
+ * draws copies ([Mirror]) of the host's views through the public `View.draw(Canvas)`, at their
+ * layout places with their own and their parents' moves and alpha below the host. The anime clock
+ * is the lock screen's own, inside vivo's clock ([zrx.zeroxware.systemui.LockscreenClockHook]).
+ * A view under a gone host is neither laid out nor drawn by its window: before every frame a copy
+ * is drawn again when its view changed, and a view that asked for a layout is laid out in place
+ * ([beforeDraw]).
  */
 internal object SheetLock {
     const val SETTING = "zeroxware_cover_sheet_lock_screen"
 
     private const val TAG = "SheetLock"
-    private const val PLUGIN = "com.vivo.systemuiplugin"
     private const val STATE_MANAGE = "com.vivo.systemui.statusbar.notification.VivoKeyguardNotificationStateManage"
-    private const val BLUR_CONTROLLER = "com.vivo.blur.VivoNotificationBlurController"
-    /** VivoKeyguardNotificationStateManage.mCurrentState: the count pill; the unlocked phone's. */
+    private const val COORDINATOR = "com.android.systemui.statusbar.notification.collection.coordinator.VivoKeyguardCoordinator"
+    private const val NOTIFICATION_CONTROLLER = "com.vivo.systemui.statusbar.notification.keyguard.VivoKeyguardNotificationController"
+    private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
+    private const val STACK_CONTROLLER = "com.vivo.systemui.statusbar.notification.stack.VivoNotificationStackScrollLayoutController"
+    private const val CENTRAL_SURFACES = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
+    private const val PILL = "vivo_keyguard_notifi_number_view"
+    private const val ALGORITHM = "com.vivo.systemui.statusbar.notification.stack.VivoStackScrollAlgorithm"
+    private const val WINDOW_STATE = "com.android.systemui.shade.NotificationShadeWindowState"
+    private const val POSITION = "com.vivo.systemui.statusbar.notification.keyguard.VivoKeyguardNotificationPositionMediator"
+    private const val PLUGIN = "com.vivo.systemuiplugin"
+    /** The plugin's room under the lock screen list without the fingerprint icon. */
+    private const val BOTTOM_MARGIN = "vivo_keyguard_notification_bottom_margin_screen_bottom"
+    /** StatusBarState.KEYGUARD. */
+    private const val KEYGUARD = 1
+    /** VivoKeyguardNotificationStateManage.mCurrentState: the count pill, the plain list, the stack. */
     private const val STATE_ICON = 0
-    private const val STATE_UNLOCKED = 4
+    private const val STATE_NORMAL = 1
+    private const val STATE_STACK = 3
+    /** vivo's reason when its lock screen list goes off with the lock screen: no state the lock screen showed. */
+    private const val FEATURE_OFF = "feature disabled"
+    private const val REASON = "zeroxware_cover_sheet"
 
-    // vivo's keyguard views (the plugin's ids, but for the pill and the status bar header: SystemUI's).
+    // vivo's keyguard views (the plugin's ids, but for the status bar header and the host: SystemUI's).
+    private const val HOST = "vivo_keyguard_host_container"
     private const val TIME = "time_container"
     private const val WIDGETS = "vivo_keyguard_widget_blur_container"
-    private const val WIDGET_GROUP = "vivo_keyguard_widget_group"
     private const val TOOLS = "tools_view"
     private const val LEFT_TOOL = "left_blur_view"
     private const val RIGHT_TOOL = "right_blur_view"
     private const val BOTTOM_INFO = "bottom_info_container"
-    private const val PILL = "vivo_keyguard_notifi_number_view"
-    private const val PILL_ICON = "vivo_keyguard_count_view_icon"
-    private const val PILL_TEXT = "count_view_number_text"
     private const val CARRIER = "keyguard_carrier_container"
-    private val NAMES = setOf(TIME, WIDGETS, WIDGET_GROUP, TOOLS, LEFT_TOOL, RIGHT_TOOL, BOTTOM_INFO, PILL, CARRIER)
-
-    /** Scrolled this far, the open list has taken the header to vivo's expanded list (its widget row is that much higher), dp. */
-    private const val SHIFT_DP = 204f
-    /** vivo's expanded list: the anime clock's top and the native clock's date, dp. */
-    private const val EXPANDED_TOP_DP = 81f
-    private const val EXPANDED_NATIVE_TOP_DP = 63f
-    /** The native clock's size there. */
-    private const val NATIVE_EXPANDED_SCALE = 0.62f
-    /** From the widget row to the first notification, as on the lock screen, dp; without widgets, from the clock. */
-    private const val LIST_GAP_DP = 62f
-    private const val CLOCK_GAP_DP = 24f
-    /** The list's last row ends this far above the buttons, dp. */
-    private const val TOOLS_GAP_DP = 12f
-    /** The pill stands this far above the buttons where vivo has not laid it out, dp. */
-    private const val PILL_ABOVE_TOOLS_DP = 57f
-    /** The pill: height, side padding, icon, gap to the text, text size, dp / sp. */
-    private const val PILL_HEIGHT_DP = 30f
-    private const val PILL_PAD_DP = 14f
-    private const val PILL_ICON_DP = 16f
-    private const val PILL_GAP_DP = 6f
-    private const val PILL_TEXT_SP = 12f
-    /** A pull at the list's top goes this share of the finger's way; past this (dp) the list folds into the pill. */
-    private const val PULL_SHARE = 0.55f
-    private const val FOLD_PULL_DP = 40f
-    private const val FOLD_MS = 340L
-    private const val BACK_MS = 240L
-    private val EASE = PathInterpolator(0.3f, 0f, 0.1f, 1f)
-    private val NOTHING = Matrix().apply { setScale(0f, 0f) }
+    private val NAMES = setOf(HOST, TIME, WIDGETS, TOOLS, LEFT_TOOL, RIGHT_TOOL, BOTTOM_INFO, CARRIER)
 
     private val main = Handler(Looper.getMainLooper())
-    /** vivo's lock screen list state as it was last before an unlock; -1 until vivo sets one. */
+    /** vivo's lock screen list state as it was last; -1 until vivo sets one. */
     @Volatile private var lastState = -1
-    private var currentState: java.lang.reflect.Field? = null
     private var loader: ClassLoader? = null
+    private var stateManage: Class<*>? = null
+    private var currentState: Field? = null
+    private var forceSwitch: Method? = null
 
     /** The sheet is on in this look. */
     var active = false
         private set
-    /** The list is folded into the pill (the sheet's own state; vivo's lock screen sets it, [install]). */
-    private var folded = false
-    /** 0: the list is open, 1: folded into the pill; animated. */
-    private var fold = 0f
-    /** The list pulled down at its top, px. */
-    private var pull = 0f
-    private var pullPassed = false
-    private var animator: ValueAnimator? = null
-    /** How far the list is scrolled, px, as the sheet last placed it. */
-    private var lift = 0f
-    /** The sheet places itself again (an animation of the fold went on). */
-    var onChange: () -> Unit = {}
 
     private var panel: WeakReference<View>? = null
-    private var holder: WeakReference<ViewGroup>? = null
     private var stack: WeakReference<View>? = null
+    /** The list told it stands on the lock screen ([lockList]). */
+    private var lockedList: WeakReference<View>? = null
+    private var restoring = false
+    /** The thread inside vivo's count pill layout or its report of the stack's place to the keyguard ([install]), null outside them. */
+    @Volatile private var counting: Thread? = null
     private val views = HashMap<String, WeakReference<View>>()
     private var clockMirror: WeakReference<Mirror>? = null
     private var widgetMirror: WeakReference<Mirror>? = null
     private var bottomMirror: WeakReference<Mirror>? = null
-    private var pill: WeakReference<Pill>? = null
-    private val listMatrix = Matrix()
-    private var listMoved = false
-
-    // Places by layout in the panel, px; NaN when vivo has none.
-    private var widgetsBottom = Float.NaN
-    private var toolsTop = Float.NaN
-    private var pillTop = 0f
-    private var nativeTop = Float.NaN
-    private var spot: LockscreenClockHook.Spot? = null
-    /** The first row's place and the room kept under the last one, px: [SheetList.show]. */
-    var listTop = 0
-        private set
-    var listBelow = 0
-        private set
-    private var count = 0
     private val position = FloatArray(2)
-    private val spare = FloatArray(2)
 
     private var torch: Torch? = null
     private var torchOn = false
@@ -181,83 +125,146 @@ internal object SheetLock {
         act(host.context, side)
     }
 
-    /** The state vivo's lock screen list was in last, kept for the sheet ([STATE_ICON]: folded). */
+    /**
+     * Follows vivo's lock screen list state: the sheet starts in the last one the lock screen
+     * showed, and while the sheet shows, the list's top padding follows each change (vivo sets it
+     * only over the lock screen itself).
+     */
     fun install(loader: ClassLoader) {
         this.loader = loader
         runCatching {
             val type = HookDiagnostics.findClass(STATE_MANAGE, false, loader)
             val field = type.getDeclaredField("mCurrentState").apply { isAccessible = true }
+            stateManage = type
             currentState = field
+            forceSwitch = type.diagnosticMethod("forceSwitchState", Int::class.javaPrimitiveType, String::class.java,
+                Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
             HookBridge.hookMethod(type.diagnosticMethod("updateNotificationDisplayStyle", String::class.java, Boolean::class.javaPrimitiveType), object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
+                    if (restoring || param.args[0] == FEATURE_OFF) return
                     val state = field.getInt(param.thisObject)
-                    if (state == STATE_UNLOCKED) return
+                    if (state !in STATE_ICON..STATE_STACK) return
                     lastState = state
-                    if (Looper.myLooper() === Looper.getMainLooper()) follow(state) else main.post { follow(state) }
+                    val animate = param.args[1] as? Boolean ?: false
+                    if (Looper.myLooper() === Looper.getMainLooper()) pad(animate) else main.post { pad(animate) }
                 }
             })
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list state", it) }
+        runCatching {
+            val type = HookDiagnostics.findClass(STACK, false, loader)
+            val measured = View::class.java.getDeclaredMethod("setMeasuredDimension", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            // Over the lock screen vivo measures the list down to the top of its buttons (the expanded
+            // list: to its collapse button); the stack and the pill stand at that bottom.
+            HookBridge.hookMethod(type.diagnosticMethod("onMeasure", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    val list = param.thisObject as? View ?: return
+                    if (!active || lockedList?.get() !== list) return
+                    val height = stackHeight() ?: return
+                    if (height in 1 until list.measuredHeight) measured.invoke(list, list.measuredWidth, height)
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list height", it) }
+        runCatching {
+            val type = HookDiagnostics.findClass(CENTRAL_SURFACES, false, loader)
+            // The list's bottom over the lock screen: the plugin's fingerprint icon top where it
+            // shows the icon, else its margin above the screen's bottom. Over an unlocked phone
+            // the icon counts as shown, and the list ended at the widget row.
+            HookBridge.hookMethod(type.diagnosticMethod("getKeyguardBottomViewTop"), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (!active || lockedList?.get() == null) return
+                    bottom()?.let { param.result = it }
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list bottom", it) }
+        runCatching {
+            val window = HookDiagnostics.findClass(WINDOW_STATE, false, loader)
+            HookBridge.hookMethod(window.diagnosticMethod("isKeyguardShowingAndNotOccluded"), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (counting === Thread.currentThread()) param.result = true
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "keyguard showing", it) }
+        // vivo shows its count pill (the list folded) and tells the keyguard where the stack stands
+        // (the keyguard moves its clock and widgets and hides its buttons for the expanded list) only
+        // with the keyguard showing: over an unlocked phone the sheet's lock screen list answers yes
+        // inside these two, and only there.
+        val keyguardShowing = object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                if (active && lockedList?.get() != null) counting = Thread.currentThread()
+            }
+
+            override fun afterSafe(param: MethodHookParam) {
+                counting = null
+            }
+        }
+        runCatching {
+            val algorithm = HookDiagnostics.findClass(ALGORITHM, false, loader)
+            HookBridge.hookMethod(algorithm.declaredMethods.first { it.name == "updateCountViewNum" && it.parameterTypes.size == 2 }, keyguardShowing)
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen count pill", it) }
+        runCatching {
+            val position = HookDiagnostics.findClass(POSITION, false, loader)
+            val report = position.diagnosticMethod("onFirstNotificationPositionChanged",
+                Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            HookBridge.hookMethod(report, keyguardShowing)
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen stack place", it) }
     }
 
-    /** vivo's lock screen changed its list: the sheet folds or opens its own the same way, the next time it comes. */
-    private fun follow(state: Int) {
-        if (active) return
-        folded = state == STATE_ICON
-        fold = if (folded) 1f else 0f
+    /** The lock screen list's bottom without the fingerprint icon, px from the screen's top; null when the plugin has no margin. */
+    private fun bottom(): Int? {
+        val host = view(HOST)?.takeIf { it.height > 0 } ?: return null
+        val plugin = view(TIME)?.resources ?: return null
+        val id = plugin.getIdentifier(BOTTOM_MARGIN, "dimen", PLUGIN).takeIf { it != 0 } ?: return null
+        return host.height - plugin.getDimension(id).toInt()
     }
+
+    /** The list's height over vivo's lock screen, px; null when vivo gives none. */
+    private fun stackHeight(): Int? = runCatching {
+        val controller = CoverSheet.dependency(STACK_CONTROLLER) ?: return null
+        controller.javaClass.getMethod("getStackHeightAndShelfPositionInKeyguard").invoke(controller) as Int
+    }.getOrNull()
 
     fun on(): Boolean = SettingCache.on(SETTING)
 
     /**
-     * The sheet comes in this look: finds vivo's keyguard views in [panelView] and puts the copies
-     * into [holderView] around it. False when the keyguard is not there: the sheet is its own then.
+     * The sheet comes in this look: finds vivo's keyguard views in [panelView], puts the copies into
+     * [holderView] around it and turns [list] into the lock screen's. False when the keyguard is not
+     * there: the sheet is its own then.
      */
     fun prepare(panelView: View, holderView: ViewGroup, list: ViewGroup?): Boolean {
-        if (!find(panelView)) {
-            HookDiagnostics.event(TAG, "NOT_FOUND", "keyguard views")
+        if (list == null || !find(panelView)) {
+            HookDiagnostics.event(TAG, "NOT_FOUND", "keyguard views or list")
             return false
         }
         panel = WeakReference(panelView)
-        holder = WeakReference(holderView)
-        stack = list?.let(::WeakReference)
-        val anime = SettingCache.on(Keys.LOCK_CLOCK_ANIME)
+        stack = WeakReference(list)
         val context = holderView.context
         val full = { FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
-        val clocks = mirror(clockMirror, context, full()).also { clockMirror = WeakReference(it) }
-        val widgets = mirror(widgetMirror, context, full()).also { widgetMirror = WeakReference(it) }
-        val bottom = mirror(bottomMirror, context, full()).also { bottomMirror = WeakReference(it) }
-        val counter = pill?.get() ?: Pill(context).also { pill = WeakReference(it) }
-        clocks.set(panelView, if (anime) emptyList() else listOfNotNull(view(TIME)))
-        widgets.set(panelView, listOfNotNull(view(WIDGETS)))
-        bottom.set(panelView, listOfNotNull(view(TOOLS), view(BOTTOM_INFO)))
-        // Under the panel the clock and the widgets (the rows go over them), above it the buttons and the pill.
-        below(holderView, clocks, panelView)
+        val clock = clockMirror?.get() ?: Mirror(context).also { it.layoutParams = full(); clockMirror = WeakReference(it) }
+        val widgets = widgetMirror?.get() ?: Mirror(context).also { it.layoutParams = full(); widgetMirror = WeakReference(it) }
+        val bottom = bottomMirror?.get() ?: Mirror(context).also { it.layoutParams = full(); bottomMirror = WeakReference(it) }
+        val host = view(HOST)
+        clock.set(panelView, host, listOfNotNull(view(TIME)))
+        widgets.set(panelView, host, listOfNotNull(view(WIDGETS)))
+        bottom.set(panelView, host, listOfNotNull(view(TOOLS), view(BOTTOM_INFO)))
+        // Under the panel the clock and the widgets (the rows go over them), above it the buttons.
+        below(holderView, clock, panelView)
         below(holderView, widgets, panelView)
         above(holderView, bottom, panelView)
-        above(holderView, counter, panelView)
-        counter.style(view(PILL))
-        measure(panelView)
-        count = count()
-        counter.setCount(count)
-        animator?.cancel()
-        animator = null
-        pull = 0f
-        fold = if (folded) 1f else 0f
-        for (view in arrayOf(clocks, widgets, bottom, counter)) view.visibility = View.VISIBLE
+        // The charging line was never laid out under the gone host.
+        view(BOTTOM_INFO)?.let { relayout(it, force = true) }
+        for (view in arrayOf(clock, widgets, bottom)) view.visibility = View.VISIBLE
         active = true
+        val locked = lockList(list)
         runCatching {
             val light = torch ?: Torch(context).also { torch = it }
             light.listen(torchCallback, main)
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "torch state", it) }
         ClearAllButton.sheet(true)
-        LockIslandHook.sheet(true)
         HookDiagnostics.applied(TAG, "lock screen look: widgets=${view(WIDGETS) != null} tools=${view(TOOLS) != null} " +
-            "clock=${if (anime) "anime" else if (view(TIME) != null) "native" else "none"} folded=$folded")
+            "clock=${view(TIME) != null} list=$locked state=${state()} switching=${switching()} padding=${listPadding()} height=${stackHeight()} bottom=${bottom()}")
         return true
     }
-
-    private fun mirror(ref: WeakReference<Mirror>?, context: Context, params: ViewGroup.LayoutParams): Mirror =
-        ref?.get() ?: Mirror(context).also { it.layoutParams = params }
 
     private fun below(holder: ViewGroup, view: View, anchor: View) {
         if (view.parent === holder && holder.indexOfChild(view) == holder.indexOfChild(anchor) - 1) return
@@ -291,40 +298,96 @@ internal object SheetLock {
     /** The status bar header's carrier label of the lock screen, for the sheet's status bar ([CoverSheet]). */
     fun carrier(): View? = view(CARRIER)?.takeIf { active && it.isAttachedToWindow }
 
-    /** The places of the lock screen's parts by their layout. */
-    private fun measure(panelView: View) {
-        val density = panelView.resources.displayMetrics.density
-        val height = panelView.height.toFloat()
-        widgetsBottom = view(WIDGET_GROUP)?.takeIf { it.visibility == View.VISIBLE && it.height > 0 && view(WIDGETS)?.visibility == View.VISIBLE }?.let { group ->
-            if (!place(group, panelView)) return@let Float.NaN
-            val rows = (group as? ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt).filter { it.visibility == View.VISIBLE && it.height > 0 } }
-            position[1] + (rows?.maxOfOrNull { it.bottom } ?: group.height)
-        } ?: Float.NaN
-        val buttons = listOfNotNull(view(LEFT_TOOL), view(RIGHT_TOOL)).filter { it.visibility == View.VISIBLE && it.height > 0 }
-            .mapNotNull { if (place(it, panelView)) position[1] else null }
-        toolsTop = buttons.minOrNull() ?: view(TOOLS)?.takeIf { it.visibility == View.VISIBLE && place(it, panelView) }?.let { position[1] + it.height / 2f } ?: height
-        pillTop = view(PILL)?.takeIf { it.height > 0 && place(it, panelView) }?.let { position[1] } ?: (toolsTop - PILL_ABOVE_TOOLS_DP * density)
-        nativeTop = Float.NaN
-        if (!SettingCache.on(Keys.LOCK_CLOCK_ANIME)) {
-            (view(TIME) as? ViewGroup)?.let { time ->
-                val style = (0 until time.childCount).map(time::getChildAt)
-                    .filter { it.visibility == View.VISIBLE && it !is LockClockView && it.height > 0 && CoverSheet.idName(it) == null }
-                    .maxByOrNull { it.height } ?: return@let
-                val first = (style as? ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt).filter { it.visibility == View.VISIBLE }.minOfOrNull { it.top } } ?: 0
-                if (place(style, panelView)) nativeTop = position[1] + first
-            }
+    private fun manage(): Any? = runCatching { stateManage?.getMethod("getInstance")?.invoke(null) }.getOrNull()
+
+    private fun state(): Int = runCatching { currentState?.getInt(manage()) ?: -1 }.getOrDefault(-1)
+
+    /** Whether vivo switches the list's states by the user's pulls (its feature on, nothing holding it off). */
+    private fun switching(): Boolean = runCatching { manage()?.let { it.javaClass.getMethod("isEnabled").invoke(it) as? Boolean } ?: false }.getOrDefault(false)
+
+    /** The state vivo's lock screen list starts in by its setting (pill, stack or plain list). */
+    private fun settingState(): Int = runCatching {
+        val controller = CoverSheet.dependency(NOTIFICATION_CONTROLLER) ?: return STATE_NORMAL
+        val field = controller.javaClass.getField("mKeyguardNotifSettingsValue")
+        when (field.getInt(controller)) {
+            0 -> STATE_ICON
+            1 -> STATE_STACK
+            else -> STATE_NORMAL
         }
-        spot = LockscreenClockHook.restingSpot(panelView)
-        val clockBottom = spot?.bottom ?: nativeTop.takeIf { !it.isNaN() }?.let { it + height * 0.2f }
-        listTop = when {
-            !widgetsBottom.isNaN() -> widgetsBottom + LIST_GAP_DP * density
-            clockBottom != null -> clockBottom + CLOCK_GAP_DP * density
-            else -> height * 0.42f
-        }.toInt()
-        listBelow = (height - toolsTop + TOOLS_GAP_DP * density).toInt().coerceAtLeast(0)
+    }.getOrDefault(STATE_NORMAL)
+
+    /**
+     * Tells [list] it stands on the lock screen and puts it into the state vivo's lock screen
+     * showed last. vivo then lays it out as there; its pill and collapse button are the panel's.
+     */
+    private fun lockList(list: View): Boolean = runCatching {
+        val set = list.javaClass.getMethod("setStatusBarState", Int::class.javaPrimitiveType)
+        set.invoke(list, KEYGUARD)
+        lockedList = WeakReference(list)
+        // As vivo's state listener does after a state change: a pull on a card drags the whole stack
+        // (vivo folds it into its pill), it does not open the card.
+        expanding(list, false)
+        val wanted = lastState.takeIf { it in STATE_ICON..STATE_STACK } ?: settingState()
+        val manage = manage()
+        if (manage != null && state() != wanted) forceSwitch?.invoke(manage, wanted, REASON, false, true)
+        pad(false)
+        list.requestLayout()
+        true
+    }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "lock screen list", it) }.getOrDefault(false)
+
+    /** The list is the shade's again ([barState]: SystemUI's own state; over the lock screen vivo has set it already). */
+    private fun unlockList(barState: Int) {
+        val list = lockedList?.get() ?: return
+        lockedList = null
+        if (barState < 0 || barState == KEYGUARD) return
+        restoring = true
+        runCatching {
+            val onKeyguard = list.javaClass.getMethod("onKeyguard").invoke(list) as? Boolean ?: true
+            if (onKeyguard) list.javaClass.getMethod("setStatusBarState", Int::class.javaPrimitiveType).invoke(list, barState)
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "shade list back", it) }
+        expanding(list, true)
+        list.requestLayout()
+        restoring = false
     }
 
-    /** [view]'s place in [root] by layout alone (vivo's translations left out) into [position]; false when [root] does not hold it. */
+    /** vivo's count pill stays over the shade list otherwise: vivo lays it out only over the lock screen. */
+    private fun hidePill() {
+        val panelView = panel?.get() ?: return
+        val pill = CoverSheet.find(panelView, PILL)?.takeIf { it.visibility == View.VISIBLE } ?: return
+        runCatching {
+            pill.javaClass.getMethod("setNumberViewVisibility", Int::class.javaPrimitiveType, String::class.java)
+                .invoke(pill, View.GONE, "stack scroll gone")
+        }.onFailure {
+            pill.visibility = View.GONE
+            HookDiagnostics.event(TAG, "NOT_APPLIED", "count pill hidden", it)
+        }
+    }
+
+    private fun expanding(list: View, on: Boolean) {
+        runCatching { list.javaClass.getMethod("setExpandingEnabled", Boolean::class.javaPrimitiveType).invoke(list, on) }
+            .onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "card pull", it) }
+    }
+
+    /**
+     * The list's top padding as on vivo's lock screen: below the widgets, the expanded list's own,
+     * the pull of the list added ([SheetList]); null when vivo has none.
+     */
+    fun listPadding(): Float? = runCatching {
+        val coordinator = CoverSheet.dependency(COORDINATOR) ?: return null
+        val padding = coordinator.javaClass.getMethod("getTopPadding", Boolean::class.javaPrimitiveType).invoke(coordinator, false) as Int
+        padding.toFloat().takeIf { it > 0f }
+    }.getOrNull()
+
+    /** vivo's list takes the lock screen padding of its new state. */
+    private fun pad(animate: Boolean) {
+        if (!active) return
+        val list = lockedList?.get() ?: return
+        runCatching {
+            list.javaClass.getMethod("updateTopPadding", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).invoke(list, 0f, animate)
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "list padding", it) }
+    }
+
+    /** [view]'s place in [root] by layout alone into [position]; false when [root] does not hold it. */
     private fun place(view: View, root: View): Boolean = offset(view, root, position)
 
     fun offset(view: View, root: View, out: FloatArray): Boolean {
@@ -344,239 +407,66 @@ internal object SheetLock {
         return true
     }
 
-    /**
-     * Places the copies for the sheet [offset] px from its place (above the screen while it comes
-     * down), the list scrolled [lift] px, [fade] of it left as vivo goes to its control center.
-     */
-    fun apply(panelView: View, offset: Float, lift: Float, fade: Float) {
+    /** Places the copies for the sheet [offset] px from its place (above the screen while it comes down), [fade] of it left as vivo goes to its control center. */
+    fun apply(panelView: View, offset: Float, fade: Float) {
         if (!active) return
-        this.lift = lift
-        val density = panelView.resources.displayMetrics.density
-        val lifted = lift * (1f - fold)
-        val most = SHIFT_DP * density
-        val shift = min(lifted, most)
-        val beyond = max(0f, lifted - most)
-        val expanded = shift / most
-        fun View.follow(top: Float) {
-            translationX = panelView.translationX
-            scaleX = panelView.scaleX
-            scaleY = panelView.scaleY
-            pivotX = panelView.pivotX
-            pivotY = panelView.pivotY - top
+        for (ref in arrayOf(clockMirror, widgetMirror, bottomMirror)) {
+            val mirror = ref?.get() ?: continue
+            mirror.translationY = offset
+            mirror.translationX = panelView.translationX
+            mirror.scaleX = panelView.scaleX
+            mirror.scaleY = panelView.scaleY
+            mirror.pivotX = panelView.pivotX
+            mirror.pivotY = panelView.pivotY - offset
             val shown = if (fade > 0.02f) View.VISIBLE else View.INVISIBLE
-            if (visibility != shown) visibility = shown
-            alpha = fade
-        }
-        widgetMirror?.get()?.let {
-            it.translationY = offset - lifted
-            it.follow(it.translationY)
-        }
-        clockMirror?.get()?.let {
-            it.follow(0f)
-            if (!nativeTop.isNaN()) {
-                val scale = 1f + (NATIVE_EXPANDED_SCALE - 1f) * expanded
-                it.pivotX = it.width / 2f
-                it.pivotY = nativeTop
-                it.scaleX = scale * panelView.scaleX
-                it.scaleY = scale * panelView.scaleY
-                it.translationY = offset + (EXPANDED_NATIVE_TOP_DP * density - nativeTop) * expanded - beyond
-            } else {
-                it.translationY = offset - lifted
-            }
-        }
-        bottomMirror?.get()?.let {
-            it.translationY = offset
-            it.follow(offset)
-        }
-        pill?.get()?.let {
-            it.translationY = pillTop + offset
-            it.follow(it.translationY)
-            it.look(fold * fade)
-        }
-        placeList()
-    }
-
-    /** The anime clock where the lock screen has it at rest, on its way to vivo's expanded list as the list scrolls ([apply]). */
-    fun placeClock(clock: LockClockView, offset: Float) {
-        val density = clock.resources.displayMetrics.density
-        val lifted = lift * (1f - fold)
-        val most = SHIFT_DP * density
-        val shift = min(lifted, most)
-        val beyond = max(0f, lifted - most)
-        val expanded = shift / most
-        val at = spot
-        val restTop = at?.top ?: (60f * density)
-        val top = restTop + (EXPANDED_TOP_DP * density - restTop) * expanded
-        val floor = at?.floor?.takeIf { !it.isNaN() }?.let { it - shift }
-        val bottom = if (floor != null) min(at.bottom, floor) else at?.bottom ?: (top + clock.faceHeight)
-        clock.fitHeight(floor?.let { (it - top).toInt().coerceAtLeast(1) } ?: 0)
-        val face = clock.faceHeight
-        val y = if (bottom - top > face) top + (bottom - top - face) / 2f else top
-        clock.translationY = y - clock.dateHeight + (at?.offset ?: 0f) + offset - beyond - clock.top
-    }
-
-    /** The anime clock's size and date as on the lock screen. */
-    fun configureClock(clock: LockClockView) {
-        clock.configure(
-            SettingCache.int(Keys.LOCK_CLOCK_SCALE, 100).coerceIn(1, TYPED_MAX) / 100f,
-            SettingCache.on(Keys.LOCK_CLOCK_DATE),
-        )
-    }
-
-    /** The list folding into the pill (scaled down to its middle) or pulled down at its top. */
-    private fun placeList() {
-        val list = stack?.get() ?: return
-        when {
-            fold >= 1f -> {
-                list.setAnimationMatrix(NOTHING)
-                listMoved = true
-            }
-            fold <= 0f && pull == 0f -> if (listMoved) {
-                list.setAnimationMatrix(null)
-                listMoved = false
-            }
-            else -> {
-                val k = 1f - fold
-                listMatrix.setTranslate(0f, pull * k)
-                val pillHeight = pill?.get()?.height ?: 0
-                val stackTop = panel?.get()?.let { if (offset(list, it, spare)) spare[1] else null } ?: list.top.toFloat()
-                listMatrix.postScale(k, k, list.width / 2f, pillTop + pillHeight / 2f - stackTop)
-                list.setAnimationMatrix(listMatrix)
-                listMoved = true
-            }
+            if (mirror.visibility != shown) mirror.visibility = shown
+            mirror.alpha = fade
         }
     }
 
     /**
-     * Before every draw of the shade window: a copy is drawn again when its view changed, a view
-     * that asked for a layout (its window lays out nothing under the gone host) is laid out in
-     * place, and the pill counts the notifications.
+     * Before every draw of the shade window: a copy is drawn again when its view changed or moved,
+     * and a view that asked for a layout (its window lays out nothing under the gone host) is laid
+     * out in place.
      */
     fun beforeDraw() {
         if (!active) return
-        val panelView = panel?.get() ?: return
-        var moved = false
         for (ref in arrayOf(clockMirror, widgetMirror, bottomMirror)) {
             val mirror = ref?.get() ?: continue
+            var changed = mirror.moved()
             for (source in mirror.sources) {
                 val view = source.get() ?: continue
                 if (!view.isAttachedToWindow) continue
                 if (view.isLayoutRequested) {
-                    relayout(view)
-                    moved = true
+                    relayout(view, force = false)
+                    changed = true
                 }
-                if (view.isDirty) mirror.invalidate()
+                if (view.isDirty) changed = true
             }
-        }
-        if (moved) {
-            measure(panelView)
-            onChange()
-        }
-        if (fold > 0f) {
-            val now = count()
-            if (now != count) {
-                count = now
-                pill?.get()?.setCount(now)
-            }
+            if (changed) mirror.invalidate()
         }
     }
 
-    private fun relayout(view: View) {
+    private fun relayout(view: View, force: Boolean) {
         val parent = view.parent as? View ?: return
+        if (force) {
+            fun mark(v: View) {
+                v.forceLayout()
+                if (v is ViewGroup) for (i in 0 until v.childCount) mark(v.getChildAt(i))
+            }
+            mark(view)
+        }
         if (views[BOTTOM_INFO]?.get() === view) {
-            // Its width is its text's (the charging line), in the middle of the screen.
-            view.measure(View.MeasureSpec.makeMeasureSpec(parent.width, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            // The charging line in the middle of the screen, as wide as vivo laid it out (its text cut short there).
+            val width = if (view.width > 0) View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY)
+                else View.MeasureSpec.makeMeasureSpec(parent.width, View.MeasureSpec.AT_MOST)
+            view.measure(width, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             val left = (parent.width - view.measuredWidth) / 2
             view.layout(left, view.top, left + view.measuredWidth, view.top + view.measuredHeight)
         } else {
             view.measure(View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(view.height, View.MeasureSpec.EXACTLY))
             view.layout(view.left, view.top, view.right, view.bottom)
         }
-    }
-
-    private val childrenGetters = HashMap<Class<*>, Method?>()
-
-    /** The notifications in the list: its rows, a group's by its children. */
-    private fun count(): Int {
-        val list = stack?.get() as? ViewGroup ?: return 0
-        var total = 0
-        for (i in 0 until list.childCount) {
-            val row = list.getChildAt(i)
-            if (row.visibility != View.VISIBLE || !row.javaClass.name.endsWith("ExpandableNotificationRow")) continue
-            val getter = childrenGetters.getOrPut(row.javaClass) {
-                listOf("getAttachedChildren", "getNotificationChildren").firstNotNullOfOrNull { runCatching { row.javaClass.getMethod(it) }.getOrNull() }
-            }
-            val children = getter?.let { runCatching { it.invoke(row) as? List<*> }.getOrNull() }
-            total += children?.size?.takeIf { it > 0 } ?: 1
-        }
-        return total
-    }
-
-    fun folded(): Boolean = active && folded
-
-    /** A pull down that starts at raw [y] may fold the list: open, at its top, with notifications, below the widgets. */
-    fun canFold(y: Float): Boolean {
-        if (!active || folded || fold > 0f || lift > 0.5f || count <= 0) return false
-        val mirror = widgetMirror?.get() ?: return false
-        val top = if (!widgetsBottom.isNaN()) widgetsBottom else listTop.toFloat()
-        return y >= top + mirror.translationY && y < toolsTop + (bottomMirror?.get()?.translationY ?: 0f)
-    }
-
-    /** The finger is [distance] px below where the pull started. */
-    fun pull(distance: Float, host: View) {
-        pull = max(0f, distance) * PULL_SHARE
-        val passed = pull >= FOLD_PULL_DP * host.resources.displayMetrics.density
-        if (passed != pullPassed) {
-            pullPassed = passed
-            if (passed) host.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        }
-        onChange()
-    }
-
-    /** The pull let go: folded past its mark, back up short of it. */
-    fun letGoPull() {
-        val passed = pullPassed
-        pullPassed = false
-        if (passed) foldTo(true) else animate(BACK_MS, fold, fold)
-    }
-
-    /** A tap on the pill opens the list. */
-    fun unfold(host: View) {
-        host.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-        foldTo(false)
-    }
-
-    private fun foldTo(fold: Boolean) {
-        folded = fold
-        if (fold) count = count().also { pill?.get()?.setCount(it) }
-        animate(FOLD_MS, this.fold, if (fold) 1f else 0f)
-        HookDiagnostics.applied(TAG, if (fold) "list folded" else "list opened")
-    }
-
-    /** From [from] to [to] of the fold, the pull going back to nothing on the way. */
-    private fun animate(ms: Long, from: Float, to: Float) {
-        animator?.cancel()
-        val pulled = pull
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = ms
-            interpolator = EASE
-            addUpdateListener {
-                val t = it.animatedValue as Float
-                fold = from + (to - from) * t
-                pull = pulled * (1f - t)
-                onChange()
-            }
-            start()
-        }
-    }
-
-    /** Whether the raw point is on the pill while it shows. */
-    fun pillAt(x: Float, y: Float): Boolean {
-        val view = pill?.get()?.takeIf { active && fold >= 0.99f && count > 0 && it.isAttachedToWindow } ?: return false
-        val at = IntArray(2).also(view::getLocationOnScreen)
-        val pad = 8f * view.resources.displayMetrics.density
-        val box = view.box
-        return x >= at[0] + box.left - pad && x <= at[0] + box.right + pad && y >= at[1] - pad && y <= at[1] + view.height + pad
     }
 
     /** Which quick tool button the raw point is on: 1 the left one, 2 the right one, 0 neither. */
@@ -588,7 +478,7 @@ internal object SheetLock {
         val pad = 6f * mirror.resources.displayMetrics.density
         for ((side, name) in arrayOf(1 to LEFT_TOOL, 2 to RIGHT_TOOL)) {
             val button = view(name)?.takeIf { it.visibility == View.VISIBLE && it.width > 0 } ?: continue
-            if (!place(button, panelView)) continue
+            if (Mirror.alphaBelow(button, view(HOST), panelView) <= 0f || !place(button, panelView)) continue
             val left = at[0] + position[0] - pad
             val top = at[1] + position[1] - pad
             if (x >= left && x <= left + button.width + 2 * pad && y >= top && y <= top + button.height + 2 * pad) return side
@@ -642,36 +532,28 @@ internal object SheetLock {
         }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "torch", it) }
     }
 
-    /** The sheet is gone: the copies are hidden, the list and the buttons are vivo's again. */
-    fun reset() {
+    /** The sheet is gone: the copies are hidden, the list is the shade's again ([barState]: SystemUI's state). */
+    fun reset(barState: Int) {
         if (!active) return
         active = false
         cancelPress()
-        animator?.cancel()
-        animator = null
-        pull = 0f
-        pullPassed = false
-        fold = if (folded) 1f else 0f
+        unlockList(barState)
+        if (barState >= 0 && barState != KEYGUARD) hidePill()
         for (ref in arrayOf(clockMirror, widgetMirror, bottomMirror)) ref?.get()?.visibility = View.GONE
-        pill?.get()?.let {
-            it.look(0f)
-            it.visibility = View.GONE
-        }
-        stack?.get()?.setAnimationMatrix(null)
-        listMoved = false
         runCatching { torch?.stopListening(torchCallback) }
         ClearAllButton.sheet(false)
-        LockIslandHook.sheet(false)
     }
 
     /**
-     * Draws vivo's views where they are laid out in the panel ([sources]): the views themselves are
-     * under the keyguard's gone host, their window draws none of them.
+     * Draws vivo's views where they are laid out in the panel ([sources]), moved and faded as they
+     * and their parents below the keyguard's gone host are: their window draws none of them.
      */
     private class Mirror(context: Context) : View(context) {
         val sources = ArrayList<WeakReference<View>>(2)
         private var root: WeakReference<View>? = null
+        private var host: WeakReference<View>? = null
         private val at = FloatArray(2)
+        private var stamp = 0
 
         init {
             CoverSheet.keepColors(this)
@@ -681,150 +563,74 @@ internal object SheetLock {
         /** vivo's glass in the copies is drawn past alpha anyway: no layer for the view's. */
         override fun hasOverlappingRendering() = false
 
-        fun set(panel: View, views: List<View>) {
+        fun set(panel: View, host: View?, views: List<View>) {
             root = WeakReference(panel)
+            this.host = host?.let(::WeakReference)
             sources.clear()
             views.mapTo(sources, ::WeakReference)
+            stamp = 0
             invalidate()
+        }
+
+        /** Whether a source or a parent of it moved, faded or showed since the last call. */
+        fun moved(): Boolean {
+            var hash = 17
+            val stop = host?.get()
+            for (ref in sources) {
+                var view: View? = ref.get()
+                while (view != null && view !== stop && view !== root?.get()) {
+                    hash = 31 * hash + view.visibility
+                    hash = 31 * hash + view.alpha.toBits()
+                    hash = 31 * hash + view.translationX.toBits()
+                    hash = 31 * hash + view.translationY.toBits()
+                    hash = 31 * hash + view.scaleX.toBits()
+                    hash = 31 * hash + view.scaleY.toBits()
+                    hash = 31 * hash + view.left + 7 * view.top
+                    view = view.parent as? View
+                }
+            }
+            if (hash == stamp) return false
+            stamp = hash
+            return true
         }
 
         override fun onDraw(canvas: Canvas) {
             val panel = root?.get() ?: return
+            val stop = host?.get()
             for (ref in sources) {
                 val view = ref.get() ?: continue
-                if (!view.isAttachedToWindow || view.visibility != VISIBLE || view.alpha <= 0f || view.width <= 0 || view.height <= 0) continue
-                if (!offset(view, panel, at)) continue
+                if (!view.isAttachedToWindow || view.width <= 0 || view.height <= 0) continue
+                val alpha = alphaBelow(view, stop, panel)
+                if (alpha <= 0f || !offset(view, panel, at)) continue
+                var dx = 0f
+                var dy = 0f
+                var parent = view.parent as? View
+                while (parent != null && parent !== stop && parent !== panel) {
+                    dx += parent.translationX
+                    dy += parent.translationY
+                    parent = parent.parent as? View
+                }
                 val saved = canvas.save()
-                canvas.translate(at[0] + panel.left - left, at[1] + panel.top - top)
+                canvas.translate(at[0] + panel.left - left + dx, at[1] + panel.top - top + dy)
+                canvas.concat(view.matrix)
+                if (alpha < 1f) canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), (255 * alpha).toInt())
                 view.draw(canvas)
                 canvas.restoreToCount(saved)
             }
         }
-    }
 
-    /**
-     * The folded list: "N notifications" with vivo's bell, in the middle of the screen where vivo's
-     * lock screen has it, on the lock screen's glass of the cards.
-     */
-    private class Pill(context: Context) : View(context) {
-        private val density = resources.displayMetrics.density
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, PILL_TEXT_SP, resources.displayMetrics)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        private var icon: Drawable? = null
-        private var text = ""
-        val box = RectF()
-        private val glassBox = RectF()
-        private var glassOn = false
-        private var glassNight = false
-        private var shown = -1f
-
-        init {
-            CoverSheet.keepColors(this)
-            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (PILL_HEIGHT_DP * density).toInt())
-        }
-
-        override fun hasOverlappingRendering() = false
-
-        /** vivo's bell and the look of its count, from its own pill (hidden over the unlocked phone). */
-        fun style(vivo: View?) {
-            val bell = vivo?.let { CoverSheet.find(it, PILL_ICON) } as? ImageView
-            icon = bell?.drawable?.constantState?.newDrawable(resources)?.mutate() ?: icon
-            (vivo?.let { CoverSheet.find(it, PILL_TEXT) } as? TextView)?.let { label ->
-                paint.textSize = label.textSize
-                paint.typeface = label.typeface ?: paint.typeface
-                paint.color = label.currentTextColor
-            }
-            vivo?.takeIf { it.height > 0 }?.let { model ->
-                if (layoutParams.height != model.height) layoutParams = layoutParams.apply { height = model.height }
-            }
-            icon?.setTint(paint.color)
-        }
-
-        fun setCount(count: Int) {
-            val id = resources.getIdentifier("vivo_notification_count", "plurals", context.packageName)
-            text = runCatching { if (id != 0) resources.getQuantityString(id, count, count) else null }.getOrNull()
-                ?: if (resources.configuration.locales[0]?.language == "ru") "Уведомлений: $count" else "$count notifications"
-            invalidate()
-        }
-
-        /** Shown at [alpha]: the glass too, which is drawn past the view's alpha; dropped unseen. */
-        fun look(alpha: Float) {
-            this.alpha = alpha
-            if (alpha == shown) return
-            shown = alpha
-            if (alpha <= 0f) {
-                if (glassOn) {
-                    runCatching { View::class.java.getMethod("clearMaterial").invoke(this) }
-                    glassOn = false
+        companion object {
+            /** [view]'s alpha with its parents' below [stop] (the gone host) and [panel]; 0 when one of them is hidden. */
+            fun alphaBelow(view: View, stop: View?, panel: View): Float {
+                var alpha = 1f
+                var at: View? = view
+                while (at != null && at !== stop && at !== panel) {
+                    if (at.visibility != VISIBLE) return 0f
+                    alpha *= at.alpha
+                    at = at.parent as? View
                 }
-                return
+                return alpha
             }
-            glass(force = false)
-            runCatching { View::class.java.getMethod("setMaterialAlpha", Float::class.javaPrimitiveType).invoke(this, alpha) }
-        }
-
-        private fun layOut() {
-            val h = height.toFloat()
-            val iconSize = if (icon != null) PILL_ICON_DP * density else 0f
-            val gap = if (icon != null) PILL_GAP_DP * density else 0f
-            val w = PILL_PAD_DP * density * 2 + iconSize + gap + paint.measureText(text)
-            box.set((width - w) / 2f, 0f, (width + w) / 2f, h)
-        }
-
-        /** vivo's lock screen glass of the cards (style 0 of what lies behind the window, its dynamic colours) over the pill. */
-        private fun glass(force: Boolean) {
-            layOut()
-            val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            if (glassOn && !force && glassNight == night && glassBox == box) return
-            if (box.isEmpty) return
-            glassNight = night
-            glassBox.set(box)
-            glassOn = runCatching {
-                val i = Int::class.javaPrimitiveType
-                val f = Float::class.javaPrimitiveType
-                val type = View::class.java
-                GlassStyleHook.shellPane(this)
-                type.getMethod("setMaterial", i, i).invoke(this, 0, 2)
-                runCatching { type.getMethod("chooseMaterialBlurIteration", i).invoke(this, 4) }
-                runCatching { type.getMethod("setMaterialColorGain", f, f, f).invoke(this, 0f, 0f, 0.1f) }
-                val loader = SheetLock.loader
-                runCatching {
-                    val blur = Class.forName(BLUR_CONTROLLER, false, loader)
-                    blur.getMethod("setBlurDynamicColorParams", View::class.java, Boolean::class.javaPrimitiveType).invoke(null, this, true)
-                    if (!night) {
-                        val controller = blur.getMethod("getInstance").invoke(null)
-                        blur.getMethod("animateBlurFromLightToDark", View::class.java, f).invoke(controller, this, 1f)
-                    }
-                }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "pill glass colours", it) }
-                val radius = box.height() / 2f
-                type.getMethod("setMaterialCornerRadius", f).invoke(this, radius)
-                type.getMethod("setMaterialRegion", RectF::class.java, f).invoke(this, RectF(box), radius)
-                invalidate()
-            }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "pill glass", it) }.isSuccess
-        }
-
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            if (glassOn) glass(force = true)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            if (text.isEmpty()) return
-            layOut()
-            if (glassOn && glassBox != box) glass(force = true)
-            var x = box.left + PILL_PAD_DP * density
-            val cy = height / 2f
-            icon?.let {
-                val size = PILL_ICON_DP * density
-                it.setBounds(x.toInt(), (cy - size / 2).toInt(), (x + size).toInt(), (cy + size / 2).toInt())
-                it.draw(canvas)
-                x += size + PILL_GAP_DP * density
-            }
-            val metrics = paint.fontMetrics
-            canvas.drawText(text, x, cy - (metrics.ascent + metrics.descent) / 2f, paint)
         }
     }
 }

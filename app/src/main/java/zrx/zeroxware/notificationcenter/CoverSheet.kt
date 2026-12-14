@@ -211,6 +211,8 @@ internal object CoverSheet {
     private const val BAR_CLOCK_BACK_MS = 600L
     /** The status bar's notification icons, which the lock screen's status bar has not. */
     private const val ICON_AREA = "notification_icon_area"
+    /** vivo's lock screen list: its count pill and its collapse button, in the panel. */
+    private val VIVO_BUTTONS = arrayOf("vivo_keyguard_notifi_number_view", "vivo_keyguard_fullshade_collapse")
 
     private enum class Phase { IDLE, OPEN_DRAG, OPEN, CLOSE_DRAG, SETTLE }
 
@@ -261,13 +263,9 @@ internal object CoverSheet {
     private var exitPlayed = false
     /** This sheet looks like the lock screen ([SheetLock]); decided as it comes. */
     private var lockLook = false
-    /** A touch the lock screen look takes ([lockSwipe]): on a button, anywhere over the folded list, or a pull that folds the list. */
-    private var lockTouch = LockTouch.NONE
-    private var lockFrom = 0f to 0f
-    /** Where a touch that may become a pull folding the list went down (raw y), then where the pull started; NaN for none. */
-    private var foldFrom = Float.NaN
-
-    private enum class LockTouch { NONE, TOOL, HELD, FOLD }
+    /** A press on the lock screen look's torch or camera button ([lockSwipe]): where it went down, null for none. */
+    private var toolFrom: Pair<Float, Float>? = null
+    private val vivoButtons = HashMap<String, WeakReference<View>>()
 
     /** vivo's own last holder blur (before the sheet scales it) and the holder it was set on. */
     private var bgValue = 0f
@@ -298,6 +296,7 @@ internal object CoverSheet {
         if (phase != Phase.IDLE) {
             panel?.get()?.let { hideVivoTitles(it, search = false) }
             SheetList.beforeDraw()
+            if (lockLook) SheetLock.beforeDraw()
             liftClock()
         }
         true
@@ -420,7 +419,6 @@ internal object CoverSheet {
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "shade window touches", it) }
         SheetList.install(loader, ::barState)
         SheetLock.install(loader)
-        SheetLock.onChange = ::relock
         this.loader = loader
         // A frame of a live wallpaper may come once the sheet is down already.
         SheetWallpaper.onChanged = { wallView?.get()?.postInvalidate() }
@@ -571,7 +569,7 @@ internal object CoverSheet {
         GlassStyleHook.sheet(true)
         val density = panelView.resources.displayMetrics.density
         stack?.get()?.let {
-            if (lockLook) SheetList.show(it, SheetLock.listTop, SheetLock.listBelow)
+            if (lockLook) SheetList.show(it, 0, SheetLock::listPadding)
             else SheetList.show(it, (FIRST_ROW_DP * density).toInt() + clockGrowth(density))
         }
         BarClock.show(panelView, lockLook)
@@ -642,17 +640,6 @@ internal object CoverSheet {
     /** No wallpaper on the sheet: the lock screen look always has one. */
     private fun glassOnly() = !lockLook && SettingCache.on(GLASS_ONLY)
 
-    /** The anime clock on the sheet: the lock screen's in the lock screen look, else the sheet's own setting. */
-    private fun animeClock() = if (lockLook) SettingCache.on(Keys.LOCK_CLOCK_ANIME) else SettingCache.on(ANIME)
-
-    /** The lock screen look changed (the list folds, a view of vivo's was laid out): the sheet's views are placed again. */
-    private fun relock() {
-        if (phase == Phase.IDLE) return
-        val panelView = panel?.get() ?: return
-        val height = panelView.height.toFloat().takeIf { it > 0f } ?: return
-        apply(panelView, height)
-    }
-
     /** Hides vivo's titles before every draw of [panelView]'s window; null stops that. */
     private fun guardTitles(panelView: View?) {
         val was = guarded?.get()
@@ -718,7 +705,8 @@ internal object CoverSheet {
      * the big clock stands, fitted between the top and the list; the pane then draws no clock.
      */
     private fun prepareClock(holder: ViewGroup, height: Float) {
-        if (!animeClock()) {
+        // The lock screen look draws the lock screen's own clock ([SheetLock]).
+        if (lockLook || !SettingCache.on(ANIME)) {
             clockView?.get()?.visibility = View.GONE
             return
         }
@@ -728,21 +716,15 @@ internal object CoverSheet {
             LockClockView(holder.context).also { view ->
                 keepColorsAll(view)
                 holder.addView(view, 1, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> if (lockLook) relock() else fitClock(v as LockClockView) }
+                view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> fitClock(v as LockClockView) }
                 clockView = WeakReference(view)
             }
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "anime clock", it) }.getOrNull() ?: return
         // The panel cuts the clock off at its view's bottom: past the slider's end the girls reach below it.
-        // The lock screen's clock may be bigger than its view too (its size goes past 100 %).
-        val tall = if (lockLook || clockScale() * 100f > CLOCK_SCALES.last) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        val tall = if (clockScale() * 100f > CLOCK_SCALES.last) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
         clock.layoutParams?.let { if (it.height != tall) { it.height = tall; clock.requestLayout() } }
-        if (lockLook) {
-            SheetLock.configureClock(clock)
-            SheetLock.placeClock(clock, -height)
-        } else {
-            fitClock(clock)
-            clock.translationY = CLOCK_TOP_DP * density - height
-        }
+        fitClock(clock)
+        clock.translationY = CLOCK_TOP_DP * density - height
         clock.visibility = View.VISIBLE
         holder.place(clock, 1)
     }
@@ -1092,14 +1074,8 @@ internal object CoverSheet {
             it.follow(-it.extra.toFloat())
             it.setLook(shown, frost, fade)
         }
-        if (lockLook) SheetLock.apply(panelView, offset, lift, fade)
+        if (lockLook) SheetLock.apply(panelView, offset, fade)
         clockView?.get()?.takeIf { it.visibility == View.VISIBLE }?.let {
-            if (lockLook) {
-                SheetLock.placeClock(it, offset)
-                it.follow(it.translationY - offset)
-                it.alpha = fade
-                return@let
-            }
             val top = CLOCK_TOP_DP * it.resources.displayMetrics.density
             it.translationY = top + offset - lift
             it.follow(top)
@@ -1118,11 +1094,6 @@ internal object CoverSheet {
         val up = SheetList.lift().toFloat()
         if (up == lift) return
         lift = up
-        if (lockLook) {
-            // The header goes towards vivo's expanded list with it ([SheetLock.apply]).
-            relock()
-            return
-        }
         pane?.get()?.let { it.lift(up, clockAlpha(it)) }
         val panelView = panel?.get() ?: return
         clockView?.get()?.takeIf { it.visibility == View.VISIBLE }?.let {
@@ -1230,106 +1201,58 @@ internal object CoverSheet {
 
     /**
      * Touches of the lock screen look ([SheetLock]), before the sheet's own: null leaves [event] to
-     * them. A press on the torch or camera button is the sheet's from its start (held, it acts as on
-     * the lock screen; moved up, it takes the sheet up). With the list folded every touch is the
-     * sheet's (the folded list still takes touches): a tap on the pill opens the list, one on the
-     * clock opens vivo's clock, a swipe up takes the sheet up. A pull down that starts on the open
-     * list at its top is taken from vivo past the touch slop and folds the list.
+     * them. A press on the torch or camera button is the sheet's from its start: held, it acts as
+     * on the lock screen; moved up, it takes the sheet up. The list's own pulls between its states
+     * are vivo's, as on its lock screen.
      */
     private fun lockSwipe(window: View, event: MotionEvent): Boolean? {
         if (!lockLook) return null
-        val slop = android.view.ViewConfiguration.get(window.context).scaledTouchSlop
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                lockTouch = LockTouch.NONE
-                foldFrom = Float.NaN
+                toolFrom = null
                 if (!openOrOpening()) return null
                 val tool = SheetLock.toolAt(event.rawX, event.rawY)
-                when {
-                    tool != 0 -> {
-                        lockTouch = LockTouch.TOOL
-                        SheetLock.press(tool, window)
-                    }
-                    SheetLock.folded() -> {
-                        lockTouch = LockTouch.HELD
-                        tapOn = tapTarget(event.rawX, event.rawY)
-                    }
-                    else -> {
-                        if (SheetLock.canFold(event.rawY)) {
-                            foldFrom = event.rawY
-                            lockFrom = event.rawX to event.rawY
-                        }
-                        return null
-                    }
-                }
-                lockFrom = event.rawX to event.rawY
+                if (tool == 0) return null
+                SheetLock.press(tool, window)
+                toolFrom = event.rawX to event.rawY
                 swipeFrom = null
                 swallow = true
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                when (lockTouch) {
-                    LockTouch.FOLD -> {
-                        SheetLock.pull(event.rawY - foldFrom, window)
-                        return true
-                    }
-                    LockTouch.TOOL, LockTouch.HELD -> {
-                        val (x, y) = lockFrom
-                        val dx = event.rawX - x
-                        val dy = event.rawY - y
-                        if (abs(dx) <= slop && abs(dy) <= slop) return true
-                        SheetLock.cancelPress()
-                        tapOn = null
-                        lockTouch = LockTouch.NONE
-                        // Up: the sheet follows the finger; any other way the rest of the touch is dropped (swallow).
-                        if (dy < 0f && abs(dy) > abs(dx)) followUp(event.rawY)
-                        return true
-                    }
-                    LockTouch.NONE -> {
-                        if (foldFrom.isNaN()) return null
-                        val x = lockFrom.first
-                        val dy = event.rawY - foldFrom
-                        val dx = event.rawX - x
-                        if (abs(dx) <= slop && abs(dy) <= slop) return null
-                        val from = foldFrom
-                        foldFrom = Float.NaN
-                        if (dy <= 0f || abs(dx) >= dy || !SheetLock.canFold(from)) return null
-                        swipeFrom = null
-                        tapOn = null
-                        cancelVivo(window, event)
-                        swallow = true
-                        // From here: the pull starts where the finger is, with no jump.
-                        foldFrom = event.rawY
-                        lockTouch = LockTouch.FOLD
-                        return true
-                    }
-                }
+                val (x, y) = toolFrom ?: return null
+                val slop = android.view.ViewConfiguration.get(window.context).scaledTouchSlop
+                val dx = event.rawX - x
+                val dy = event.rawY - y
+                if (abs(dx) <= slop && abs(dy) <= slop) return true
+                SheetLock.cancelPress()
+                toolFrom = null
+                // Up: the sheet follows the finger; any other way the rest of the touch is dropped (swallow).
+                if (dy < 0f && abs(dy) > abs(dx)) followUp(event.rawY)
+                return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val touch = lockTouch
-                lockTouch = LockTouch.NONE
-                foldFrom = Float.NaN
-                when (touch) {
-                    LockTouch.NONE -> return null
-                    LockTouch.FOLD -> SheetLock.letGoPull()
-                    LockTouch.TOOL -> SheetLock.cancelPress()
-                    LockTouch.HELD -> {
-                        val tap = event.actionMasked == MotionEvent.ACTION_UP &&
-                            event.eventTime - event.downTime < android.view.ViewConfiguration.getLongPressTimeout()
-                        val (x, y) = lockFrom
-                        when {
-                            !tap -> Unit
-                            SheetLock.pillAt(x, y) -> SheetLock.unfold(window)
-                            tapOn != null -> tapOn?.let { launch(window.context, it) }
-                        }
-                        tapOn = null
-                    }
-                }
+                if (toolFrom == null) return null
+                toolFrom = null
+                SheetLock.cancelPress()
                 swallow = false
                 return true
             }
         }
         return null
+    }
+
+    /** Whether the raw point is on vivo's count pill or the collapse button of its lock screen list, while it shows. */
+    private fun onVivoButton(panelView: View, x: Float, y: Float): Boolean {
+        val at = IntArray(2)
+        for (name in VIVO_BUTTONS) {
+            val known = vivoButtons[name]?.get()?.takeIf { it.isAttachedToWindow && within(it, panelView) }
+            val view = known ?: find(panelView, name)?.also { vivoButtons[name] = WeakReference(it) }
+            val button = view?.takeIf { it.isShown && it.alpha > 0.01f && it.width > 0 } ?: continue
+            button.getLocationOnScreen(at)
+            if (x >= at[0] && x < at[0] + button.width && y >= at[1] && y < at[1] + button.height) return true
+        }
+        return false
     }
 
     /** vivo gets a cancel for the touch in [event]: the shade window passes it on to everything it sent the touch to. */
@@ -1360,8 +1283,9 @@ internal object CoverSheet {
     private fun tapTarget(x: Float, y: Float): Tap? {
         val at = IntArray(2)
         val pad = TAP_PAD_DP * (panel?.get()?.resources?.displayMetrics?.density ?: return null)
-        if (!lockLook && lift > CLOCK_GONE_DP * (pad / TAP_PAD_DP) / 2f) return null
-        if (animeClock()) {
+        // The lock screen's clock opens nothing.
+        if (lockLook || lift > CLOCK_GONE_DP * (pad / TAP_PAD_DP) / 2f) return null
+        if (SettingCache.on(ANIME)) {
             val clock = clockView?.get()?.takeIf { it.visibility == View.VISIBLE && it.isAttachedToWindow } ?: return null
             clock.getLocationOnScreen(at)
             // The girls stand in the middle of the full-width view.
@@ -1419,7 +1343,7 @@ internal object CoverSheet {
     }
 
     /** One of SystemUI's singletons (`Dependency.get`) by its class name. */
-    private fun dependency(name: String): Any? = runCatching {
+    fun dependency(name: String): Any? = runCatching {
         val loader = loader ?: return null
         val holder = Class.forName(DEPENDENCY, false, loader).getField("sDependency").get(null) ?: return null
         holder.javaClass.getMethod("getDependencyInner", Any::class.java).invoke(holder, Class.forName(name, false, loader))
@@ -1440,8 +1364,8 @@ internal object CoverSheet {
         if (qsCenter?.get()?.visibility == View.VISIBLE) return false
         val panelView = panel?.get() ?: return false
         if (panelView.translationX != 0f) return false
-        // The folded list shows no cards ([SheetLock]).
-        if (lockLook && SheetLock.folded()) return true
+        // vivo's count pill and collapse button of its lock screen list are vivo's to take.
+        if (lockLook && onVivoButton(panelView, x, y)) return false
         val density = panelView.resources.displayMetrics.density
         // The shade window covers the screen from its top: raw y and the window's y agree.
         if (y >= panelView.rootView.height - BOTTOM_ZONE_DP * density) return true
@@ -1457,7 +1381,8 @@ internal object CoverSheet {
         var last = Int.MIN_VALUE
         for (i in 0 until list.childCount) {
             val row = list.getChildAt(i)
-            if (row.visibility != View.VISIBLE || CARDS.none { it in row.javaClass.name }) continue
+            // A row vivo hides (alpha 0: the lock screen list folded into its pill) is no card.
+            if (row.visibility != View.VISIBLE || row.alpha <= 0.01f || CARDS.none { it in row.javaClass.name }) continue
             val getter = actualHeight.getOrPut(row.javaClass) { runCatching { row.javaClass.getMethod("getActualHeight") }.getOrNull() }
             val height = getter?.let { runCatching { it.invoke(row) as Int }.getOrNull() } ?: row.height
             row.getLocationOnScreen(at)
@@ -1488,6 +1413,8 @@ internal object CoverSheet {
         exitPlayed = false
         Edge.stop()
         BarClock.release()
+        // The list is the shade's again before its padding goes back.
+        SheetLock.reset(barState())
         SheetList.hide()
         liftClock()
         panel?.get()?.setAnimationMatrix(null)
@@ -1495,10 +1422,8 @@ internal object CoverSheet {
         guardTitles(null)
         for (ref in listOf(wallView, pane, clockView)) ref?.get()?.visibility = View.GONE
         pane?.get()?.off()
-        SheetLock.reset()
         lockLook = false
-        lockTouch = LockTouch.NONE
-        foldFrom = Float.NaN
+        toolFrom = null
         // vivo is still putting its titles away (its status bar clock flies back from the header):
         // shown in this frame, the clock flashed big where the header stands. Shown once it is done,
         // unless a new sheet has hidden them again meanwhile; the return of an earlier sheet's,
@@ -1548,6 +1473,7 @@ internal object CoverSheet {
         /** The lock screen's carrier label (in vivo's hidden keyguard header) and the status bar's notification icons, hidden meanwhile. */
         private var carrier: WeakReference<View>? = null
         private var icons: WeakReference<View>? = null
+        private var hiddenClock: WeakReference<View>? = null
         private val place = FloatArray(2)
 
         private val drawable = object : android.graphics.drawable.Drawable() {
@@ -1602,7 +1528,7 @@ internal object CoverSheet {
             alpha = 1f
             share = 0f
             carrier = if (lock) SheetLock.carrier()?.let(::WeakReference) else null
-            if (lock) hideIcons(bar) else showIcons()
+            if (lock) hideIcons(bar, clock) else showIcons()
             drawable.invalidateSelf()
         }
 
@@ -1616,13 +1542,18 @@ internal object CoverSheet {
             drawable.invalidateSelf()
         }
 
-        private fun hideIcons(bar: View) {
+        /** The status bar's notification icons and vivo's own time are hidden: the sheet draws its copy of the time as it comes ([paint]). */
+        private fun hideIcons(bar: View, clock: View) {
+            clock.setAnimationMatrix(NOTHING)
+            hiddenClock = WeakReference(clock)
             val area = icons?.get()?.takeIf { it.rootView === bar } ?: find(bar, ICON_AREA)?.also { icons = WeakReference(it) } ?: return
             area.setAnimationMatrix(NOTHING)
         }
 
         private fun showIcons() {
             icons?.get()?.setAnimationMatrix(null)
+            hiddenClock?.get()?.setAnimationMatrix(null)
+            hiddenClock = null
         }
 
         /** The sheet's fade on the way to the control center. */

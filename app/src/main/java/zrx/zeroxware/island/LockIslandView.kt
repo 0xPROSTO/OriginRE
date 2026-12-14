@@ -102,22 +102,6 @@ internal class LockIslandView(context: Context, private val anchor: Anchor) : Vi
         retarget()
     }
 
-    /**
-     * The open lock at rest, as a lock screen that is already unlocked shows it (the cover sheet's
-     * lock screen look): no grown capsule and no turn of the shackle, only the capsule coming out
-     * of the camera.
-     */
-    fun showOpen() {
-        if (mode == Mode.UNLOCKED && restAt == 0L) return
-        if (mode == Mode.HIDDEN && width.value <= anchor.hole + 1f) reset()
-        mode = Mode.UNLOCKED
-        openAt = 0L
-        restAt = 0L
-        open.snap(1f)
-        settle.snap(1f)
-        retarget()
-    }
-
     /** Back to nothing at once, without an animation (the screen went off). */
     fun reset() {
         mode = Mode.HIDDEN

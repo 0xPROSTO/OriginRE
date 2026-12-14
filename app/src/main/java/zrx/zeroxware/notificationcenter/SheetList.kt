@@ -85,13 +85,10 @@ internal object SheetList {
     private var basePadding = Float.NaN
     private var heading: WeakReference<View>? = null
 
-    /** [BOTTOM] as it was when the sheet came, or the lock screen look ([lockBelow]). */
+    /** [BOTTOM] as it was when the sheet came. */
     private var bottom = false
-    /**
-     * The lock screen look ([SheetLock]): the list stays at its top (no room above its first row)
-     * and its last row ends this far (px) above the list's bottom, over the lock screen's buttons; -1 otherwise.
-     */
-    private var lockBelow = -1
+    /** The lock screen look ([SheetLock]): the lock screen's top padding of vivo's list, in place of [top]. */
+    private var padding: (() -> Float?)? = null
     /** The room above the first row and how far the list scrolls with it, px. */
     private var spacer = 0
     private var range = 0
@@ -111,7 +108,7 @@ internal object SheetList {
                     if (list?.get()?.let { it !== param.thisObject } == true) return
                     // Over the lock screen vivo puts its own padding in place of this value.
                     if (barState() == SHADE) basePadding = wanted
-                    if (on) param.args[0] = max(wanted, top.toFloat())
+                    if (on) param.args[0] = padding?.invoke() ?: max(wanted, top.toFloat())
                 }
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "list top padding", it) }
@@ -171,16 +168,19 @@ internal object SheetList {
 
     private fun isList(view: Any?) = view != null && list?.get() === view
 
-    /** The sheet comes: [stack]'s first row goes [top] px down, its heading makes way; [lockBelow] as in the lock screen look. */
-    fun show(stack: ViewGroup, top: Int, lockBelow: Int = -1) {
+    /**
+     * The sheet comes: [stack]'s first row goes [top] px down, its heading makes way. In the lock
+     * screen look [padding] gives the top padding, and the list is vivo's lock screen list.
+     */
+    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null) {
         if (list?.get() !== stack) {
             list = WeakReference(stack)
             baseBottom = -1
             putBottom = -1
         }
         on = true
-        this.lockBelow = lockBelow
-        bottom = fields != null && (lockBelow >= 0 || SettingCache.on(BOTTOM))
+        this.padding = padding
+        bottom = fields != null && padding == null && SettingCache.on(BOTTOM)
         this.top = top
         hideHeading(stack)
         pad()
@@ -194,7 +194,7 @@ internal object SheetList {
         if (!on) return
         on = false
         bottom = false
-        lockBelow = -1
+        padding = null
         spacer = 0
         range = 0
         val stack = list?.get()
@@ -269,8 +269,8 @@ internal object SheetList {
         val height = f.height.getInt(stack)
         val area = height - max(f.introPadding.getInt(stack), f.topPadding.getInt(ambient))
         val rows = ceil(f.content.getFloat(stack)).toInt()
-        val below = max(baseBottom, if (lockBelow >= 0) lockBelow else below(stack, f.clearAll.get(stack) as? View, height))
-        val above = if (area > 0 && lockBelow < 0) above(area, area - rows - below) else 0
+        val below = max(baseBottom, below(stack, f.clearAll.get(stack) as? View, height))
+        val above = if (area > 0) above(area, area - rows - below) else 0
         val scroll = max(0, rows + above + below - area)
         val padding = max(0, area - rows + if (scroll > 0) scroll else -1)
         if (above == spacer && scroll == range && padding == set) return
