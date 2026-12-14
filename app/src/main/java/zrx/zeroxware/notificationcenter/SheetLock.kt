@@ -133,8 +133,9 @@ internal object SheetLock {
             val field = type.getDeclaredField("mCurrentState").apply { isAccessible = true }
             stateManage = type
             currentState = field
-            forceSwitch = type.diagnosticMethod("forceSwitchState", Int::class.javaPrimitiveType, String::class.java,
+            val force = type.diagnosticMethod("forceSwitchState", Int::class.javaPrimitiveType, String::class.java,
                 Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            forceSwitch = force
             HookBridge.hookMethod(type.diagnosticMethod("updateNotificationDisplayStyle", String::class.java, Boolean::class.javaPrimitiveType), object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     if (restoring || param.args[0] == FEATURE_OFF) return
@@ -143,6 +144,18 @@ internal object SheetLock {
                     lastState = state
                     val animate = param.args[1] as? Boolean ?: false
                     if (Looper.myLooper() === Looper.getMainLooper()) pad(animate) else main.post { pad(animate) }
+                }
+            })
+            // vivo puts its lock screen list back to the setting's look (screen turning off, AOD to
+            // keyguard, secure change) through forceSwitchState, which does nothing visible when the
+            // state is already that one (closing the sheet set it, as "feature disabled"): the sheet
+            // takes it all the same, or it would open in a look the lock screen no longer has.
+            HookBridge.hookMethod(force, object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    val reason = param.args[1] as? String
+                    if (restoring || reason == FEATURE_OFF || reason == REASON) return
+                    val state = param.args[0] as? Int ?: return
+                    if (state in STATE_ICON..STATE_STACK) lastState = state
                 }
             })
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list state", it) }
