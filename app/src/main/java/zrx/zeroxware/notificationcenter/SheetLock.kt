@@ -53,14 +53,10 @@ internal object SheetLock {
     private const val NOTIFICATION_CONTROLLER = "com.vivo.systemui.statusbar.notification.keyguard.VivoKeyguardNotificationController"
     private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
     private const val STACK_CONTROLLER = "com.vivo.systemui.statusbar.notification.stack.VivoNotificationStackScrollLayoutController"
-    private const val CENTRAL_SURFACES = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
     private const val PILL = "vivo_keyguard_notifi_number_view"
     private const val ALGORITHM = "com.vivo.systemui.statusbar.notification.stack.VivoStackScrollAlgorithm"
     private const val WINDOW_STATE = "com.android.systemui.shade.NotificationShadeWindowState"
     private const val POSITION = "com.vivo.systemui.statusbar.notification.keyguard.VivoKeyguardNotificationPositionMediator"
-    private const val PLUGIN = "com.vivo.systemuiplugin"
-    /** The plugin's room under the lock screen list without the fingerprint icon. */
-    private const val BOTTOM_MARGIN = "vivo_keyguard_notification_bottom_margin_screen_bottom"
     /** StatusBarState.KEYGUARD. */
     private const val KEYGUARD = 1
     /** VivoKeyguardNotificationStateManage.mCurrentState: the count pill, the plain list, the stack. */
@@ -166,18 +162,6 @@ internal object SheetLock {
             })
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list height", it) }
         runCatching {
-            val type = HookDiagnostics.findClass(CENTRAL_SURFACES, false, loader)
-            // The list's bottom over the lock screen: the plugin's fingerprint icon top where it
-            // shows the icon, else its margin above the screen's bottom. Over an unlocked phone
-            // the icon counts as shown, and the list ended at the widget row.
-            HookBridge.hookMethod(type.diagnosticMethod("getKeyguardBottomViewTop"), object : DiagnosticHook() {
-                override fun afterSafe(param: MethodHookParam) {
-                    if (!active || lockedList?.get() == null) return
-                    bottom()?.let { param.result = it }
-                }
-            })
-        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list bottom", it) }
-        runCatching {
             val window = HookDiagnostics.findClass(WINDOW_STATE, false, loader)
             HookBridge.hookMethod(window.diagnosticMethod("isKeyguardShowingAndNotOccluded"), object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
@@ -188,7 +172,7 @@ internal object SheetLock {
         // vivo shows its count pill (the list folded) and tells the keyguard where the stack stands
         // (the keyguard moves its clock and widgets and hides its buttons for the expanded list) only
         // with the keyguard showing: over an unlocked phone the sheet's lock screen list answers yes
-        // inside these two, and only there.
+        // inside the pill's layout and the report's check, and only there.
         val keyguardShowing = object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 if (active && lockedList?.get() != null) counting = Thread.currentThread()
@@ -204,18 +188,9 @@ internal object SheetLock {
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen count pill", it) }
         runCatching {
             val position = HookDiagnostics.findClass(POSITION, false, loader)
-            val report = position.diagnosticMethod("onFirstNotificationPositionChanged",
-                Float::class.javaPrimitiveType, Float::class.javaPrimitiveType, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-            HookBridge.hookMethod(report, keyguardShowing)
+            // Its report (onFirstNotificationPositionChanged) is inlined on 17.1.13.26; its check is not.
+            HookBridge.hookMethod(position.diagnosticMethod("shouldNotify"), keyguardShowing)
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen stack place", it) }
-    }
-
-    /** The lock screen list's bottom without the fingerprint icon, px from the screen's top; null when the plugin has no margin. */
-    private fun bottom(): Int? {
-        val host = view(HOST)?.takeIf { it.height > 0 } ?: return null
-        val plugin = view(TIME)?.resources ?: return null
-        val id = plugin.getIdentifier(BOTTOM_MARGIN, "dimen", PLUGIN).takeIf { it != 0 } ?: return null
-        return host.height - plugin.getDimension(id).toInt()
     }
 
     /** The list's height over vivo's lock screen, px; null when vivo gives none. */
@@ -262,7 +237,7 @@ internal object SheetLock {
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "torch state", it) }
         ClearAllButton.sheet(true)
         HookDiagnostics.applied(TAG, "lock screen look: widgets=${view(WIDGETS) != null} tools=${view(TOOLS) != null} " +
-            "clock=${view(TIME) != null} list=$locked state=${state()} switching=${switching()} padding=${listPadding()} height=${stackHeight()} bottom=${bottom()}")
+            "clock=${view(TIME) != null} list=$locked state=${state()} switching=${switching()} padding=${listPadding()} height=${stackHeight()}")
         return true
     }
 
