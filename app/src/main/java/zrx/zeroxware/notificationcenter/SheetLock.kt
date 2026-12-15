@@ -3,6 +3,7 @@ package zrx.zeroxware.notificationcenter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.graphics.Canvas
 import android.hardware.camera2.CameraManager
 import android.os.Handler
@@ -257,16 +258,46 @@ internal object SheetLock {
     /** The lock screen list's bottom without the fingerprint icon, px from the screen's top; null when the plugin has no margin. */
     private fun bottom(): Int? {
         val host = view(HOST)?.takeIf { it.height > 0 } ?: return null
+        val margin = pluginDimen(BOTTOM_MARGIN) ?: return null
+        return host.height - margin.toInt()
+    }
+
+    /** The plugin's resources [dimenIds] are for, and the ids of its dimens by name (0 for none). */
+    @Volatile private var dimenRes: WeakReference<Resources>? = null
+    private val dimenIds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * The keyguard plugin's dimen [name], px; null when it has none. Its id is looked up once for
+     * the plugin's resources: by name it is a string search through the whole package, and vivo
+     * asks for the stack's bottom ([bottom]) many times a frame while the stack follows the finger
+     * (a third of SystemUI's main thread on that pull, build 543).
+     */
+    private fun pluginDimen(name: String): Float? {
         val plugin = view(TIME)?.resources ?: return null
-        val id = plugin.getIdentifier(BOTTOM_MARGIN, "dimen", PLUGIN).takeIf { it != 0 } ?: return null
-        return host.height - plugin.getDimension(id).toInt()
+        if (dimenRes?.get() !== plugin) {
+            dimenIds.clear()
+            dimenRes = WeakReference(plugin)
+        }
+        val id = dimenIds.getOrPut(name) { plugin.getIdentifier(name, "dimen", PLUGIN) }
+        if (id == 0) return null
+        return runCatching { plugin.getDimension(id) }.getOrNull()
     }
 
     /** The list's height over vivo's lock screen, px; null when vivo gives none. */
     private fun stackHeight(): Int? = runCatching {
-        val controller = CoverSheet.dependency(STACK_CONTROLLER) ?: return null
-        controller.javaClass.getMethod("getStackHeightAndShelfPositionInKeyguard").invoke(controller) as Int
+        val controller = stackController() ?: return null
+        val method = stackHeightMethod?.takeIf { it.declaringClass.isInstance(controller) }
+            ?: controller.javaClass.getMethod("getStackHeightAndShelfPositionInKeyguard").also { stackHeightMethod = it }
+        method.invoke(controller) as Int
     }.getOrNull()
+
+    /** VivoNotificationStackScrollLayoutController.getStackHeightAndShelfPositionInKeyguard, asked on every measure of the list. */
+    @Volatile private var stackHeightMethod: Method? = null
+    @Volatile private var stackControllerRef: WeakReference<Any>? = null
+
+    /** vivo's list controller, a SystemUI singleton: found once, not on every measure. */
+    private fun stackController(): Any? =
+        stackControllerRef?.get() ?: CoverSheet.dependency(STACK_CONTROLLER)?.also { stackControllerRef = WeakReference(it) }
 
     fun on(): Boolean = SettingCache.on(SETTING)
 
@@ -383,7 +414,7 @@ internal object SheetLock {
     /** vivo picks the list's pull strategy again: following the finger while the sheet's list is the lock screen's. */
     private fun strategy() {
         val method = initStrategy ?: return
-        runCatching { CoverSheet.dependency(STACK_CONTROLLER)?.let { method.invoke(it) } }
+        runCatching { stackController()?.let { method.invoke(it) } }
             .onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "list pull strategy", it) }
     }
 
@@ -565,11 +596,7 @@ internal object SheetLock {
      * vivo's pull for the lock screen to go up (`vivo_keyguard_view_unlock_distance_threshold` of
      * the plugin), px: an app button opens its app past it, the torch's button acts past its half.
      */
-    fun pullDistance(): Float {
-        val plugin = view(TIME)?.resources ?: return PULL_PX
-        val id = plugin.getIdentifier(PULL, "dimen", PLUGIN).takeIf { it != 0 } ?: return PULL_PX
-        return runCatching { plugin.getDimension(id) }.getOrDefault(PULL_PX)
-    }
+    fun pullDistance(): Float = pluginDimen(PULL) ?: PULL_PX
 
     /**
      * The button on [side] follows the finger up by [dy] px (this move's step), as vivo's quick tool
