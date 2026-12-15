@@ -99,6 +99,8 @@ internal object SheetLock {
     /** The list told it stands on the lock screen ([lockList]). */
     private var lockedList: WeakReference<View>? = null
     private var restoring = false
+    /** VivoNotificationStackScrollLayoutController.initScrollStrategy: vivo picks the list's pull strategy anew. */
+    private var initStrategy: Method? = null
     /** The thread inside vivo's count pill layout or its report of the stack's place to the keyguard ([install]), null outside them. */
     @Volatile private var counting: Thread? = null
     private val views = HashMap<String, WeakReference<View>>()
@@ -222,6 +224,21 @@ internal object SheetLock {
             // Its report (onFirstNotificationPositionChanged) is inlined on 17.1.13.26; its check is not.
             HookBridge.hookMethod(position.diagnosticMethod("shouldNotify"), keyguardShowing)
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen stack place", it) }
+        runCatching {
+            val controller = HookDiagnostics.findClass(STACK_CONTROLLER, false, loader)
+            // vivo's lock screen list follows the finger (its follow strategy, `enable_notifi_follow_key`):
+            // a pull moves the stack with the finger, lays the rows out on the way and lands in the
+            // state the first row was pulled to (switchStateByUserMoveUp). It takes it only with the
+            // keyguard showing; over an unlocked phone the list picks its state at the let-go by the
+            // rows laid out in the stack, a couple: a pull led to the plain list and the expanded
+            // one took another (the user, build 542). The sheet's list follows.
+            HookBridge.hookMethod(controller.diagnosticMethod("diffScreensOnDeviceEnableFollow"), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (active && lockedList?.get() != null) param.result = true
+                }
+            })
+            initStrategy = controller.diagnosticMethod("initScrollStrategy")
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list follow", it) }
     }
 
     /** The lock screen list's bottom without the fingerprint icon, px from the screen's top; null when the plugin has no margin. */
@@ -338,6 +355,7 @@ internal object SheetLock {
         val set = list.javaClass.getMethod("setStatusBarState", Int::class.javaPrimitiveType)
         set.invoke(list, KEYGUARD)
         lockedList = WeakReference(list)
+        strategy()
         // As vivo's state listener does after a state change: a pull on a card drags the whole stack
         // (vivo folds it into its pill), it does not open the card.
         expanding(list, false)
@@ -349,10 +367,18 @@ internal object SheetLock {
         true
     }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "lock screen list", it) }.getOrDefault(false)
 
+    /** vivo picks the list's pull strategy again: following the finger while the sheet's list is the lock screen's. */
+    private fun strategy() {
+        val method = initStrategy ?: return
+        runCatching { CoverSheet.dependency(STACK_CONTROLLER)?.let { method.invoke(it) } }
+            .onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "list pull strategy", it) }
+    }
+
     /** The list is the shade's again ([barState]: SystemUI's own state; over the lock screen vivo has set it already). */
     private fun unlockList(barState: Int) {
         val list = lockedList?.get() ?: return
         lockedList = null
+        strategy()
         if (barState < 0 || barState == KEYGUARD) return
         restoring = true
         runCatching {
