@@ -564,7 +564,7 @@ internal object CoverSheet {
         } else {
             settle(1f)
         }
-        Cards.onSheet(true)
+        Cards.onSheet(true, shellGlass = !lockLook)
         ClearAll.onSheet(true)
         GlassStyleHook.sheet(true)
         val density = panelView.resources.displayMetrics.density
@@ -1976,6 +1976,13 @@ internal object CoverSheet {
         private var lockLook: Method? = null
         private var backgroundType: Method? = null
         private var onSheet = false
+        /**
+         * The cards on this sheet wear the home screen's glass under Like Apple ([GlassStyleHook.shellPane]).
+         * Not in the lock screen look: those masks tone the glass by what lies behind it alone, and
+         * the expanded list over the light top of the wallpaper came out lighter than the stack (the
+         * user, build 542); the cards keep vivo's lock screen glass, as on its lock screen.
+         */
+        private var shell = true
         /** The shade's cards (vivo set them up for it), and whether they have the lock screen look now. */
         private val cards = java.util.WeakHashMap<View, Boolean>()
 
@@ -1996,7 +2003,7 @@ internal object CoverSheet {
                         val view = param.thisObject as? View ?: param.args[0] as? View ?: return
                         cards[view] = onSheet
                         // On the sheet the card is the home screen's glass (under Like Apple).
-                        GlassStyleHook.shellPane(view, onSheet)
+                        GlassStyleHook.shellPane(view, onSheet && shell)
                         if (onSheet) param.result = lockLook?.invoke(null, view, AWAKE)
                     }
                 })
@@ -2007,16 +2014,17 @@ internal object CoverSheet {
             }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "card looks", it) }
         }
 
-        fun onSheet(on: Boolean) {
+        fun onSheet(on: Boolean, shellGlass: Boolean = true) {
             if (onSheet == on) return
             onSheet = on
+            if (on) shell = shellGlass
             // Detached cards too: a row out of the list keeps its look and may come back into it.
             for ((card, lock) in cards.entries.toList()) {
                 if (lock == on) continue
                 runCatching {
                     // A card vivo set up for the shade since may have become a heads-up one.
                     if (backgroundType?.invoke(card) != 0) return@runCatching
-                    GlassStyleHook.shellPane(card, on)
+                    GlassStyleHook.shellPane(card, on && shell)
                     if (on) lockLook?.invoke(null, card, AWAKE) else shadeLook?.invoke(null, card)
                     cards[card] = on
                     card.invalidate()
