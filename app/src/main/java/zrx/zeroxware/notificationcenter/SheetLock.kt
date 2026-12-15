@@ -57,6 +57,7 @@ internal object SheetLock {
     private const val NOTIFICATION_CONTROLLER = "com.vivo.systemui.statusbar.notification.keyguard.VivoKeyguardNotificationController"
     private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
     private const val STACK_CONTROLLER = "com.vivo.systemui.statusbar.notification.stack.VivoNotificationStackScrollLayoutController"
+    private const val SHELF = "com.android.systemui.statusbar.NotificationShelf"
     private const val PILL = "vivo_keyguard_notifi_number_view"
     private const val CENTRAL_SURFACES = "com.android.systemui.statusbar.phone.CentralSurfacesImpl"
     private const val PLUGIN = "com.vivo.systemuiplugin"
@@ -190,10 +191,19 @@ internal object SheetLock {
                     val list = param.thisObject as? View ?: return
                     if (!active || lockedList?.get() !== list) return
                     val height = stackHeight() ?: return
+                    parked = height
                     if (height in 1 until list.measuredHeight) measured.invoke(list, list.measuredWidth, height)
                 }
             })
         }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen list height", it) }
+        runCatching {
+            val type = HookDiagnostics.findClass(SHELF, false, loader)
+            HookBridge.hookMethod(type.diagnosticMethod("updateAppearance"), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if (active) hideParked(param.thisObject as? View ?: return)
+                }
+            })
+        }.onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen stack shelf", it) }
         runCatching {
             val type = HookDiagnostics.findClass(CENTRAL_SURFACES, false, loader)
             // The list's bottom over the lock screen: the plugin's fingerprint icon top while it shows
@@ -301,6 +311,40 @@ internal object SheetLock {
 
     fun on(): Boolean = SettingCache.on(SETTING)
 
+    /** The lock screen list's height at its last measure ([install]): vivo parks its hidden shelf there. */
+    @Volatile private var parked = 0
+    private var viewStateMethod: Method? = null
+    private var targetField: Field? = null
+    /** The shelf's place was not to be read: the sheet leaves it to vivo (reported once). */
+    private var shelfUnknown = false
+
+    /**
+     * vivo's [shelf], the stack's "N and more from" line (`NotificationShelf`), waits hidden at the
+     * stack's bottom (`getStackHeightAndShelfPositionInKeyguard`), right on the charging line, and
+     * the list does not clip it there (`clipChildren` false). With few rows under the first plain
+     * notification vivo leaves it to the shade's own check, which lets it show at that place, opaque,
+     * its old text on it: for a moment while a card is dismissed, or until the next layout after an
+     * unlock (the user, build 544). Right after vivo shows or hides it (`updateAppearance`) the sheet
+     * keeps it hidden while it is bound there; on its way to its place in the stack it shows as
+     * vivo has it. Not before the draw: vivo lays the list out in a pre-draw listener of its own,
+     * after the sheet's.
+     */
+    private fun hideParked(shelf: View) {
+        if (shelfUnknown || shelf.visibility != View.VISIBLE) return
+        val list = lockedList?.get()?.takeIf { shelf.parent === it } ?: return
+        runCatching {
+            val state = (viewStateMethod ?: shelf.javaClass.getMethod("getViewState").also { viewStateMethod = it }).invoke(shelf) ?: return
+            val target = targetField ?: generateSequence<Class<*>>(state.javaClass) { it.superclass }
+                .firstNotNullOf { type -> runCatching { type.getDeclaredField("mYTranslation") }.getOrNull() }
+                .apply { isAccessible = true }.also { targetField = it }
+            val bottom = parked.takeIf { it > 0 } ?: list.height
+            if (bottom > 0 && target.getFloat(state) >= bottom - 0.5f) shelf.visibility = View.INVISIBLE
+        }.onFailure {
+            shelfUnknown = true
+            HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen stack shelf", it)
+        }
+    }
+
     /**
      * The sheet comes in this look: finds vivo's keyguard views in [panelView], puts the copies into
      * [holderView] around it and turns [list] into the lock screen's. False when the keyguard is not
@@ -330,6 +374,7 @@ internal object SheetLock {
         view(BOTTOM_INFO)?.let { relayout(it, force = true) }
         for (view in arrayOf(clock, widgets, bottom)) view.visibility = View.VISIBLE
         active = true
+        parked = 0
         val locked = lockList(list)
         runCatching {
             val light = torch ?: Torch(context).also { torch = it }
