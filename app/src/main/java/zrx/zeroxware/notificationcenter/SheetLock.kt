@@ -586,10 +586,11 @@ internal object SheetLock {
             mark(view)
         }
         if (views[BOTTOM_INFO]?.get() === view) {
-            // The charging line in the middle of the screen, as wide as vivo laid it out (its text cut short there).
-            val width = if (view.width > 0) View.MeasureSpec.makeMeasureSpec(view.width, View.MeasureSpec.EXACTLY)
-                else View.MeasureSpec.makeMeasureSpec(parent.width, View.MeasureSpec.AT_MOST)
-            view.measure(width, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            // The charging line in the middle of the screen, measured as its parent does (wrap_content):
+            // vivo's container keeps itself between the buttons (BottomInfoContainer.onMeasure). Held
+            // to its old width, a longer text came out cut, its percent too ("slow charging").
+            view.measure(View.MeasureSpec.makeMeasureSpec(parent.width, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
             val left = (parent.width - view.measuredWidth) / 2
             view.layout(left, view.top, left + view.measuredWidth, view.top + view.measuredHeight)
         } else {
