@@ -1,5 +1,6 @@
 package zrx.zeroxware.notificationcenter
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
@@ -11,11 +12,13 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import kotlin.math.abs
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
@@ -78,6 +81,12 @@ internal object SheetLock {
     private const val TOOLS = "tools_view"
     private const val LEFT_TOOL = "left_blur_view"
     private const val RIGHT_TOOL = "right_blur_view"
+    /** vivo's pull for its lock screen to go up (the plugin's dimen), and a stand-in if it has none. */
+    private const val PULL = "vivo_keyguard_view_unlock_distance_threshold"
+    private const val PULL_PX = 150f
+    /** vivo's quick fling on its lock screen, px/s. */
+    private const val FLING_PX_S = 5000f
+    private const val LIFT_BACK_MS = 380L
     private const val BOTTOM_INFO = "bottom_info_container"
     private const val CARRIER = "keyguard_carrier_container"
     private val NAMES = setOf(HOST, TIME, WIDGETS, TOOLS, LEFT_TOOL, RIGHT_TOOL, BOTTOM_INFO, CARRIER)
@@ -117,12 +126,16 @@ internal object SheetLock {
         }
     }
     private var pressed = 0
+    /** The button held under the finger has acted (a long press) and does nothing more on this touch. */
+    private var pressFired = false
+    private var liftAnimator: ValueAnimator? = null
     private var pressHost: WeakReference<View>? = null
     private val pressDone = Runnable {
         val side = pressed
         pressed = 0
         val host = pressHost?.get() ?: return@Runnable
         if (side == 0) return@Runnable
+        pressFired = true
         host.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         act(host.context, side)
     }
@@ -529,6 +542,7 @@ internal object SheetLock {
     /** A press on a button: held for a long press, it does what vivo's lock screen does with it. */
     fun press(side: Int, host: View) {
         cancelPress()
+        pressFired = false
         pressed = side
         pressHost = WeakReference(host)
         host.postDelayed(pressDone, android.view.ViewConfiguration.getLongPressTimeout().toLong())
@@ -539,11 +553,85 @@ internal object SheetLock {
         pressHost?.get()?.removeCallbacks(pressDone)
     }
 
+    /**
+     * Whether the button on [side] starts an app (the camera; vivo's `isStartActivity`): pulled up,
+     * the lock screen goes up with the finger and the app comes on a long enough pull. The torch's
+     * button goes up alone ([lift]).
+     */
+    fun startsApp(side: Int): Boolean =
+        runCatching { toolInfo(side)?.let { it.javaClass.getMethod("isStartActivity").invoke(it) as? Boolean } }.getOrNull() ?: true
+
+    /**
+     * vivo's pull for the lock screen to go up (`vivo_keyguard_view_unlock_distance_threshold` of
+     * the plugin), px: an app button opens its app past it, the torch's button acts past its half.
+     */
+    fun pullDistance(): Float {
+        val plugin = view(TIME)?.resources ?: return PULL_PX
+        val id = plugin.getIdentifier(PULL, "dimen", PLUGIN).takeIf { it != 0 } ?: return PULL_PX
+        return runCatching { plugin.getDimension(id) }.getOrDefault(PULL_PX)
+    }
+
+    /**
+     * The button on [side] follows the finger up by [dy] px (this move's step), as vivo's quick tool
+     * does (`QuickToolTouchController.onTouchMove`): up it gets slower the higher it is, never
+     * below its place nor higher than one and a half times its height over the bar's top.
+     */
+    fun lift(side: Int, dy: Float) {
+        val button = view(if (side == 1) LEFT_TOOL else RIGHT_TOOL) ?: return
+        liftAnimator?.cancel()
+        var step = dy
+        if (step < 0f) step *= 0.95f / (abs(button.translationY) / 25f + 1f) + 0.05f
+        val room = (button.top - (button.height * 0.2f).toInt()).takeIf { it > 0 } ?: button.top
+        val highest = if (room > 0) -1.5f * room else -3f * button.height
+        button.translationY = (button.translationY + step).coerceIn(highest, 0f)
+        bottomMirror?.get()?.invalidate()
+    }
+
+    /**
+     * The finger left the button on [side] after a pull of [pulled] px (up negative) at [speed]
+     * px/s: the button springs back (vivo's spring, damping 0.7 and stiffness 650), and the torch
+     * and the like act if the pull went up past half vivo's pull or was quick, as vivo's
+     * `startUpSpecialApp` does. True when the button acted.
+     */
+    fun release(side: Int, pulled: Float, speed: Float, context: Context): Boolean {
+        cancelPress()
+        view(if (side == 1) LEFT_TOOL else RIGHT_TOOL)?.let { button ->
+            val from = button.translationY
+            if (from != 0f) {
+                liftAnimator?.cancel()
+                liftAnimator = ValueAnimator.ofFloat(from, 0f).apply {
+                    duration = LIFT_BACK_MS
+                    interpolator = OvershootInterpolator(1.1f)
+                    addUpdateListener {
+                        button.translationY = it.animatedValue as Float
+                        bottomMirror?.get()?.invalidate()
+                    }
+                    start()
+                }
+            }
+        }
+        if (pressFired || pulled >= 0f || startsApp(side)) return false
+        if (abs(speed) < FLING_PX_S && abs(pulled) <= pullDistance() / 2f) return false
+        pressHost?.get()?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        act(context, side)
+        return true
+    }
+
+    /** The finger pulled an app button up past vivo's pull: its app comes, as on the lock screen. */
+    fun open(side: Int, context: Context) {
+        cancelPress()
+        if (!pressFired) act(context, side)
+    }
+
+    private fun toolInfo(side: Int): Any? {
+        val tools = view(TOOLS) ?: return null
+        return runCatching { tools.javaClass.getMethod(if (side == 1) "getLeftQuickToolInfo" else "getRightQuickToolInfo").invoke(tools) }
+            .onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "quick tool info", it) }.getOrNull()
+    }
+
     /** The torch on or off, the camera, or the app vivo's button starts. */
     private fun act(context: Context, side: Int) {
-        val tools = view(TOOLS) ?: return
-        val info = runCatching { tools.javaClass.getMethod(if (side == 1) "getLeftQuickToolInfo" else "getRightQuickToolInfo").invoke(tools) }
-            .onFailure { HookDiagnostics.event(TAG, "NOT_FOUND", "quick tool info", it) }.getOrNull() ?: return
+        val info = toolInfo(side) ?: return
         val raw = runCatching { info.javaClass.getMethod("getRaw").invoke(info) as? String }.getOrNull().orEmpty()
         val kind = info.javaClass.simpleName
         when {
@@ -577,6 +665,8 @@ internal object SheetLock {
         if (!active) return
         active = false
         cancelPress()
+        liftAnimator?.cancel()
+        for (name in arrayOf(LEFT_TOOL, RIGHT_TOOL)) view(name)?.translationY = 0f
         unlockList(barState)
         if (barState >= 0 && barState != KEYGUARD) hidePill()
         for (ref in arrayOf(clockMirror, widgetMirror, bottomMirror)) ref?.get()?.visibility = View.GONE

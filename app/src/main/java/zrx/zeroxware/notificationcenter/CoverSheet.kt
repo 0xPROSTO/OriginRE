@@ -19,6 +19,7 @@ import android.text.format.DateFormat
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
+import android.view.VelocityTracker
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
@@ -160,6 +161,13 @@ internal object CoverSheet {
     private const val CLOSE_SHARE = 0.78f
     /** Release speed that decides on its own, px/s. */
     private const val FLING_PX_S = 900f
+    /** A pull from the lock screen look's button ([lockSwipe]): none yet, the button goes up, the sheet goes up, dropped. */
+    private const val TOOL_PRESS = 0
+    private const val TOOL_LIFT = 1
+    private const val TOOL_SHEET = 2
+    private const val TOOL_DROPPED = 3
+    /** vivo's quick fling on its lock screen, px/s. */
+    private const val TOOL_FLING_PX_S = 5000f
     /**
      * Spring: response and damping of the settle. Critically damped, and let go towards open no
      * faster than it can stop at the bottom ([settle]): a quick pull overshot by up to 2 % of the
@@ -265,6 +273,14 @@ internal object CoverSheet {
     private var lockLook = false
     /** A press on the lock screen look's torch or camera button ([lockSwipe]): where it went down, null for none. */
     private var toolFrom: Pair<Float, Float>? = null
+    /** That button: 1 the left one, 2 the right one. */
+    private var toolSide = 0
+    /** Where the pull from it goes: [TOOL_PRESS] not yet, the button up, the sheet up, or nowhere. */
+    private var toolPull = TOOL_PRESS
+    private var toolLastY = 0f
+    private var toolTracker: VelocityTracker? = null
+    /** An app button was pulled far enough: the sheet goes away at the let-go whatever its speed. */
+    private var forceClose = false
     private val vivoButtons = HashMap<String, WeakReference<View>>()
 
     /** vivo's own last holder blur (before the sheet scales it) and the holder it was set on. */
@@ -927,9 +943,11 @@ internal object CoverSheet {
                 } else {
                     val v = fingerSpeed()
                     velocity = v / height
-                    val to = if (v < -FLING_PX_S || (s < CLOSE_SHARE && v < FLING_PX_S)) 0f else 1f
+                    val to = if (forceClose || v < -FLING_PX_S || (s < CLOSE_SHARE && v < FLING_PX_S)) 0f else 1f
                     settle(to)
-                    if (to == 0f) leave(panelView.context, v)
+                    // An app opening over the sheet is no unlock: the screen beneath does not come back.
+                    if (to == 0f && !forceClose) leave(panelView.context, v)
+                    forceClose = false
                 }
                 goingUp(dt, gone = false)
             }
@@ -1130,6 +1148,7 @@ internal object CoverSheet {
                 own = Float.NaN
                 swallow = false
                 tapOn = null
+                toolFrom = null
                 windowDown = event.downTime
                 val height = panel?.get()?.height?.toFloat() ?: 0f
                 if (phase == Phase.SETTLE && target == 0f && vivoProgress >= 0.995f && height > 0f) {
@@ -1154,6 +1173,7 @@ internal object CoverSheet {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!own.isNaN()) {
+                    toolTracker?.addMovement(event)
                     own = event.rawY
                     schedule()
                     return true
@@ -1174,7 +1194,7 @@ internal object CoverSheet {
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (own.isNaN()) lockSwipe(window, event)?.let { return it }
+                lockSwipe(window, event)?.let { return it }
                 val tap = if (event.actionMasked == MotionEvent.ACTION_UP && swipeFrom != null) tapOn else null
                 swipeFrom = null
                 tapOn = null
@@ -1201,9 +1221,11 @@ internal object CoverSheet {
 
     /**
      * Touches of the lock screen look ([SheetLock]), before the sheet's own: null leaves [event] to
-     * them. A press on the torch or camera button is the sheet's from its start: held, it acts as
-     * on the lock screen; moved up, it takes the sheet up. The list's own pulls between its states
-     * are vivo's, as on its lock screen.
+     * them. A press on the torch or camera button is the sheet's from its start, as on vivo's lock
+     * screen: held, it acts; pulled up, the torch's button follows the finger and switches the torch
+     * at the let-go past half vivo's pull (or on a quick fling), and an app button (the camera)
+     * takes the sheet up, its app coming past vivo's whole pull. The list's own pulls between its
+     * states are vivo's, as on its lock screen.
      */
     private fun lockSwipe(window: View, event: MotionEvent): Boolean? {
         if (!lockLook) return null
@@ -1214,6 +1236,11 @@ internal object CoverSheet {
                 val tool = SheetLock.toolAt(event.rawX, event.rawY)
                 if (tool == 0) return null
                 SheetLock.press(tool, window)
+                toolSide = tool
+                toolPull = TOOL_PRESS
+                toolLastY = event.rawY
+                toolTracker?.recycle()
+                toolTracker = VelocityTracker.obtain().also { it.addMovement(event) }
                 toolFrom = event.rawX to event.rawY
                 swipeFrom = null
                 swallow = true
@@ -1221,20 +1248,47 @@ internal object CoverSheet {
             }
             MotionEvent.ACTION_MOVE -> {
                 val (x, y) = toolFrom ?: return null
-                val slop = android.view.ViewConfiguration.get(window.context).scaledTouchSlop
-                val dx = event.rawX - x
-                val dy = event.rawY - y
-                if (abs(dx) <= slop && abs(dy) <= slop) return true
-                SheetLock.cancelPress()
-                toolFrom = null
-                // Up: the sheet follows the finger; any other way the rest of the touch is dropped (swallow).
-                if (dy < 0f && abs(dy) > abs(dx)) followUp(event.rawY)
+                toolTracker?.addMovement(event)
+                val step = event.rawY - toolLastY
+                toolLastY = event.rawY
+                when (toolPull) {
+                    TOOL_LIFT -> SheetLock.lift(toolSide, step)
+                    TOOL_PRESS -> {
+                        val slop = android.view.ViewConfiguration.get(window.context).scaledTouchSlop
+                        val dx = event.rawX - x
+                        val dy = event.rawY - y
+                        if (abs(dx) <= slop && abs(dy) <= slop) return true
+                        SheetLock.cancelPress()
+                        toolPull = when {
+                            // Down or sideways the rest of the touch is dropped (swallow).
+                            dy >= 0f || abs(dx) >= abs(dy) -> TOOL_DROPPED
+                            SheetLock.startsApp(toolSide) -> TOOL_SHEET.also { followUp(event.rawY) }
+                            else -> TOOL_LIFT.also { SheetLock.lift(toolSide, dy) }
+                        }
+                    }
+                }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (toolFrom == null) return null
+                val (_, y) = toolFrom ?: return null
                 toolFrom = null
-                SheetLock.cancelPress()
+                val tracker = toolTracker
+                toolTracker = null
+                tracker?.addMovement(event)
+                tracker?.computeCurrentVelocity(1000)
+                val speed = tracker?.yVelocity ?: 0f
+                tracker?.recycle()
+                val pulled = if (event.actionMasked == MotionEvent.ACTION_UP) event.rawY - y else 0f
+                if (toolPull == TOOL_SHEET) {
+                    SheetLock.cancelPress()
+                    if (pulled < 0f && (abs(speed) >= TOOL_FLING_PX_S || -pulled > SheetLock.pullDistance())) {
+                        forceClose = true
+                        SheetLock.open(toolSide, window.context)
+                    }
+                    // The sheet lets go as after any pull of its own.
+                    return null
+                }
+                SheetLock.release(toolSide, if (toolPull == TOOL_LIFT) pulled else 0f, speed, window.context)
                 swallow = false
                 return true
             }
@@ -1424,6 +1478,9 @@ internal object CoverSheet {
         pane?.get()?.off()
         lockLook = false
         toolFrom = null
+        toolTracker?.recycle()
+        toolTracker = null
+        forceClose = false
         // vivo is still putting its titles away (its status bar clock flies back from the header):
         // shown in this frame, the clock flashed big where the header stands. Shown once it is done,
         // unless a new sheet has hidden them again meanwhile; the return of an earlier sheet's,
