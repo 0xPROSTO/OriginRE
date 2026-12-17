@@ -18,7 +18,6 @@ import android.view.SurfaceControl
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.TextView
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
@@ -35,6 +34,7 @@ import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.fieldValue
 import zrx.zeroxware.icons.ThemedIcons
 import zrx.zeroxware.launcher.LauncherNames
 
@@ -208,7 +208,7 @@ internal object GlassIconMaterial {
             if (view in moving) return@hook
             val origin = runCatching { view.javaClass.getMethod("getOriginView").invoke(view) as? View }.getOrNull() ?: return@hook
             if (bound[origin] == null) return@hook
-            val snapshot = field(view, "mBitmap") as? Bitmap ?: return@hook
+            val snapshot = view.fieldValue("mBitmap") as? Bitmap ?: return@hook
             val plate = drawnPlate(snapshot, SNAPSHOT_MIN_ALPHA) ?: return@hook
             val w = snapshot.width.toFloat()
             val h = snapshot.height.toFloat()
@@ -552,7 +552,7 @@ internal object GlassIconMaterial {
         val listener = object : ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 if (view in hidden) {
-                    val visible = field(view, "J") as? Boolean ?: true
+                    val visible = view.fieldValue("J") as? Boolean ?: true
                     val icon = (view as? TextView)?.compoundDrawables?.getOrNull(1)
                     if (!visible || (icon?.alpha ?: 255) == 0 || !view.isShown) return true
                     show(view)
@@ -669,16 +669,6 @@ internal object GlassIconMaterial {
             })
         }
     }
-
-    private fun field(target: Any, name: String): Any? = runCatching {
-        var type: Class<*>? = target.javaClass
-        var found: Field? = null
-        while (type != null && found == null) {
-            found = runCatching { type.getDeclaredField(name) }.getOrNull()
-            type = type.superclass
-        }
-        found?.apply { isAccessible = true }?.get(target)
-    }.getOrNull()
 
     private fun update(view: View) {
         // vivo binds spanning icons on a worker thread; the material requests a layout, which

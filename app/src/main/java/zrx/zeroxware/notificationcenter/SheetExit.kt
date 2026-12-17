@@ -15,6 +15,7 @@ import kotlin.math.min
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.fieldValue
 
 /**
  * The screen under the cover sheet comes back as vivo brings it back after an unlock, once the
@@ -112,8 +113,8 @@ internal object SheetExit {
 
     /** The task with focus: under the sheet, which takes no focus from it. */
     private fun focused(): Task? = runCatching {
-        val info = field(organizer ?: return null, "mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo ?: return null
-        val type = call(info, "getActivityType") as? Int ?: field(info, "topActivityType") as? Int ?: return null
+        val info = (organizer ?: return null).fieldValue("mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo ?: return null
+        val type = call(info, "getActivityType") as? Int ?: info.fieldValue("topActivityType") as? Int ?: return null
         val mode = call(info, "getWindowingMode") as? Int
         Task(info.taskId, type == ACTIVITY_TYPE_HOME, type == ACTIVITY_TYPE_STANDARD, mode == WINDOWING_MODE_FULLSCREEN)
     }.onFailure { HookDiagnostics.event("SheetExit", "CALLBACK_ERROR", "focused task", it) }.getOrNull()
@@ -123,8 +124,8 @@ internal object SheetExit {
             val list = HookDiagnostics.findClass(LAUNCHER_ANIM, false, loader ?: return).getField("callbackList").get(null) as java.util.ArrayList<*>
             val user = runCatching { ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int }.getOrDefault(0)
             synchronized(list) { list.toList() }
-                .filter { field(it!!, "userId") == user }
-                .mapNotNull { info -> field(info!!, "callback")?.let { it to (field(info, "version") as? Int ?: 1) } }
+                .filter { it!!.fieldValue("userId") == user }
+                .mapNotNull { info -> info!!.fieldValue("callback")?.let { it to (info.fieldValue("version") as? Int ?: 1) } }
         }.onFailure { HookDiagnostics.event("SheetExit", "CALLBACK_ERROR", "launcher callbacks", it) }.getOrNull()
         if (callbacks.isNullOrEmpty()) {
             HookDiagnostics.event("SheetExit", "NOT_APPLIED", "the launcher has no unlock callback")
@@ -170,7 +171,7 @@ internal object SheetExit {
         val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(0.001f, 0.05f)
         lastFrame = now
         // Another app came to the front meanwhile: in place at once.
-        if ((field(organizer ?: return end(), "mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo)?.taskId != zoomTask) return end()
+        if (((organizer ?: return end()).fieldValue("mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo)?.taskId != zoomTask) return end()
         val omega = (2.0 * Math.PI / ZOOM_RESPONSE_S).toFloat()
         var left = dt
         while (left > 0f) {
@@ -208,24 +209,13 @@ internal object SheetExit {
     /** The task's leash and its position in its parent, from the shell's list. */
     private fun leash(task: Int): Pair<SurfaceControl, Point>? = runCatching {
         val shell = organizer ?: return null
-        val tasks = field(shell, "mTasks") as? SparseArray<*> ?: return null
-        val appeared = synchronized(field(shell, "mLock") ?: tasks) { tasks.get(task) } ?: return null
+        val tasks = shell.fieldValue("mTasks") as? SparseArray<*> ?: return null
+        val appeared = synchronized(shell.fieldValue("mLock") ?: tasks) { tasks.get(task) } ?: return null
         val leash = call(appeared, "getLeash") as? SurfaceControl ?: return null
         val info = call(appeared, "getTaskInfo")
-        val at = info?.let { field(it, "positionInParent") as? Point } ?: Point()
+        val at = info?.fieldValue("positionInParent") as? Point ?: Point()
         leash to at
     }.getOrNull()
-
-    /** Fields looked up once per class (the zoom reads the shell's list every frame). */
-    private val fields = HashMap<Pair<Class<*>, String>, java.lang.reflect.Field?>()
-
-    private fun field(target: Any, name: String): Any? {
-        val found = fields.getOrPut(target.javaClass to name) {
-            generateSequence<Class<*>>(target.javaClass) { it.superclass }
-                .firstNotNullOfOrNull { type -> runCatching { type.getDeclaredField(name).apply { isAccessible = true } }.getOrNull() }
-        }
-        return found?.get(target)
-    }
 
     private fun call(target: Any, name: String): Any? =
         runCatching { target.javaClass.getMethod(name).invoke(target) }.getOrNull()

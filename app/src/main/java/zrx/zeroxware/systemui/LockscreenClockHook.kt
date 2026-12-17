@@ -19,6 +19,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
+import zrx.zeroxware.core.fieldValue
 
 /**
  * Anime clock on the OriginOS 7 lock screen. vivo's legacy keyguard (KeyguardOsView) keeps the
@@ -74,21 +75,13 @@ object LockscreenClockHook {
             HookBridge.hookAllMethods(type, "onFinishInflate", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     val root = param.thisObject as? ViewGroup ?: return
-                    val container = field(root, "mTimeContainer") ?: return
-                    attach(container, field(root, "mTimeContainerDeep"))
+                    val container = root.fieldValue("mTimeContainer") as? ViewGroup ?: return
+                    attach(container, root.fieldValue("mTimeContainerDeep") as? ViewGroup)
                 }
             })
         }
     }
 
-    private fun field(owner: Any, name: String): ViewGroup? = runCatching {
-        var type: Class<*>? = owner.javaClass
-        while (type != null) {
-            type.declaredFields.firstOrNull { it.name == name }?.let { return@runCatching it.apply { isAccessible = true }.get(owner) as? ViewGroup }
-            type = type.superclass
-        }
-        null
-    }.getOrNull()
 
     private fun attach(container: ViewGroup, deep: ViewGroup?) {
         val context = container.context

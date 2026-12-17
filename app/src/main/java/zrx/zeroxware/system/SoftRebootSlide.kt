@@ -14,6 +14,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
+import zrx.zeroxware.core.requireField
 
 /**
  * "Swipe to soft restart" in vivo's power menu, a slider like "Swipe to restart".
@@ -104,7 +105,7 @@ object SoftRebootSlide {
         HookBridge.hookAllMethods(dialog, "enterAnimator", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 if (!isOurs(param.thisObject)) return
-                field(param.thisObject, "mShowUpdate").setBoolean(param.thisObject, true)
+                param.thisObject.javaClass.requireField("mShowUpdate").setBoolean(param.thisObject, true)
                 space(param.thisObject)
             }
         })
@@ -119,7 +120,7 @@ object SoftRebootSlide {
                 val owner = param.thisObject
                 if (!isOurs(owner)) return
                 param.result = null
-                val manager = field(owner, "mStateManager").get(owner)
+                val manager = owner.javaClass.requireField("mStateManager").get(owner)
                 if (manager != null && manager.javaClass.getMethod("needVerifyToShutdownOrReboot").invoke(manager) == true) {
                     owner.javaClass.getMethod("exitDialog").invoke(owner)
                     manager.javaClass.getMethod("startVerify", Int::class.javaPrimitiveType).invoke(manager, VERIFY_OPERATION)
@@ -132,11 +133,11 @@ object SoftRebootSlide {
         HookBridge.hookAllMethods(state, "notifyUnlocked", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val manager = param.thisObject
-                val operation = field(manager, "mUserOperation")
+                val operation = manager.javaClass.requireField("mUserOperation")
                 if (operation.getInt(manager) != VERIFY_OPERATION) return
                 param.result = null
                 operation.setInt(manager, 0)
-                field(manager, "mState").setInt(manager, 0)
+                manager.javaClass.requireField("mState").setInt(manager, 0)
                 restart()
             }
         })
@@ -147,10 +148,10 @@ object SoftRebootSlide {
 
     private fun relabel(dialog: Dialog) {
         val ru = dialog.context.resources.configuration.locales[0].language == "ru"
-        (field(dialog, "mUpdateDesc").get(dialog) as? TextView)?.text = if (ru) "Проведите для мягкой перезагрузки" else "Swipe to soft restart"
-        (field(dialog, "mAboutToUpdateView").get(dialog) as? TextView)?.text = if (ru) "Подготовка к мягкой перезагрузке" else "About to soft restart"
-        (field(dialog, "mUpdateRoot").get(dialog) as? View)?.contentDescription = if (ru) "Мягкая перезагрузка" else "Soft restart"
-        field(dialog, "mUpdateImageView").get(dialog)?.let { it.javaClass.getMethod("setAnimation", String::class.java).invoke(it, ICON) }
+        (dialog.javaClass.requireField("mUpdateDesc").get(dialog) as? TextView)?.text = if (ru) "Проведите для мягкой перезагрузки" else "Swipe to soft restart"
+        (dialog.javaClass.requireField("mAboutToUpdateView").get(dialog) as? TextView)?.text = if (ru) "Подготовка к мягкой перезагрузке" else "About to soft restart"
+        (dialog.javaClass.requireField("mUpdateRoot").get(dialog) as? View)?.contentDescription = if (ru) "Мягкая перезагрузка" else "Soft restart"
+        dialog.javaClass.requireField("mUpdateImageView").get(dialog)?.let { it.javaClass.getMethod("setAnimation", String::class.java).invoke(it, ICON) }
     }
 
     /**
@@ -160,9 +161,9 @@ object SoftRebootSlide {
      * is its gap to the card above (the update card's, to the top of the screen).
      */
     private fun space(dialog: Any) {
-        val update = field(dialog, "mUpdateRoot").get(dialog) as? View ?: return
-        val shutdown = field(dialog, "mShutdownRoot").get(dialog) as? View ?: return
-        val reboot = field(dialog, "mRebootRoot").get(dialog) as? View ?: return
+        val update = dialog.javaClass.requireField("mUpdateRoot").get(dialog) as? View ?: return
+        val shutdown = dialog.javaClass.requireField("mShutdownRoot").get(dialog) as? View ?: return
+        val reboot = dialog.javaClass.requireField("mRebootRoot").get(dialog) as? View ?: return
         val updateParams = update.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val shutdownParams = shutdown.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val gap = (reboot.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin ?: return
@@ -201,14 +202,5 @@ object SoftRebootSlide {
     } catch (e: Throwable) {
         val cause = (e as? InvocationTargetException)?.targetException ?: e
         cause.takeUnless { it is android.os.DeadObjectException }
-    }
-
-    private fun field(owner: Any, name: String): java.lang.reflect.Field {
-        var type: Class<*>? = owner.javaClass
-        while (type != null) {
-            runCatching { return type.getDeclaredField(name).apply { isAccessible = true } }
-            type = type.superclass
-        }
-        throw NoSuchFieldException(name)
     }
 }

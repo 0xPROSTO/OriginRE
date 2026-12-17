@@ -24,6 +24,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
+import zrx.zeroxware.core.requireField
 
 /**
  * Spotify in vivo's Origin player (the island card and the lock screen card). The player is
@@ -152,14 +153,13 @@ object IslandPlayerHook {
     }
 
     private class PanelFields(base: Class<*>, item: Class<*>) {
-        val viewType: Field = base.field("viewType")
-        val pkgName: Field = base.field("pkgName")
-        val media: Field = base.field("mMediaItemView")
-        val favoriteItem: Field = base.field("mFavoriteItemView")
-        val favoriteAlpha: Field = base.field("mFavoriteAlpha")
-        val itemImage: Field = item.field("mItemIv")
+        val viewType: Field = base.requireField("viewType")
+        val pkgName: Field = base.requireField("pkgName")
+        val media: Field = base.requireField("mMediaItemView")
+        val favoriteItem: Field = base.requireField("mFavoriteItemView")
+        val favoriteAlpha: Field = base.requireField("mFavoriteAlpha")
+        val itemImage: Field = item.requireField("mItemIv")
 
-        private fun Class<*>.field(name: String) = getDeclaredField(name).apply { isAccessible = true }
     }
 
     private fun installPanel(loader: ClassLoader) {

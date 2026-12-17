@@ -23,7 +23,6 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.ConcurrentHashMap
@@ -53,6 +52,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.requireField
 import zrx.zeroxware.glass.GlassIconMaterial
 import zrx.zeroxware.launcher.LauncherNames
 import zrx.zeroxware.launcher.ShakeToFall
@@ -387,7 +387,7 @@ internal object AppLaunchMotion {
             fun of(channel: Any?, delayOverride: Float? = null): Spring {
                 channel ?: return DEFAULT
                 return runCatching {
-                    fun get(name: String) = field(channel.javaClass, name).get(channel)
+                    fun get(name: String) = channel.javaClass.requireField(name).get(channel)
                     val delay = delayOverride ?: (get("d") as Int).toFloat()
                     val model = get("i") as Int
                     val length = get("j") as Float
@@ -440,7 +440,7 @@ internal object AppLaunchMotion {
 
         companion object {
             fun of(channel: Any?): Curve? = runCatching {
-                val points = field(channel!!.javaClass, "n").get(channel) as? FloatArray ?: return null
+                val points = channel!!.javaClass.requireField("n").get(channel) as? FloatArray ?: return null
                 if (points.size < 4) return null
                 val (x1, y1, x2, y2) = points.toList()
                 if (abs(x1) < 1e-3f && abs(y1) < 1e-3f && abs(x2 - 1f) < 1e-3f && abs(y2 - 1f) < 1e-3f) null
@@ -943,7 +943,7 @@ internal object AppLaunchMotion {
             val f = Float::class.javaPrimitiveType!!
             val rect = RectF::class.java
             val apply = type.getDeclaredMethod("applyCurrentTaskBounds", f, f, rect, rect, rect, rect, f, f, f, Boolean::class.javaPrimitiveType!!, rect)
-            val taskOf = runCatching { field(type, "mHandledTaskId") }.getOrNull()
+            val taskOf = runCatching { type.requireField("mHandledTaskId") }.getOrNull()
             HookBridge.hookMethod(apply, object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (reapplying) return
@@ -1011,7 +1011,7 @@ internal object AppLaunchMotion {
         runCatching {
             val end = type.declaredMethods.first { it.name == "onGestureEndStartAnimation" }
             val strategyAt = end.parameterTypes.indexOfFirst { it.simpleName == "GestureAnimationStrategy" }
-            val island = runCatching { field(type, "mIsReturnToIsland") }.getOrNull()
+            val island = runCatching { type.requireField("mIsReturnToIsland") }.getOrNull()
             HookBridge.hookMethod(end, object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
                     val run = cardHidden?.takeIf { it.held && !it.continued && !it.finished } ?: return
@@ -1055,10 +1055,10 @@ internal object AppLaunchMotion {
         val alpha = generateSequence(third.javaClass as Class<*>) { it.superclass }
             .flatMap { it.declaredFields.asSequence() }
             .mapNotNull { f -> runCatching { f.isAccessible = true; f.get(third) }.getOrNull() }
-            .firstOrNull { value -> runCatching { field(value.javaClass, "a").get(value) == "alpha" }.getOrDefault(false) }
+            .firstOrNull { value -> runCatching { value.javaClass.requireField("a").get(value) == "alpha" }.getOrDefault(false) }
             ?: error("no alpha channel in ${third.javaClass.name}")
-        field(alpha.javaClass, "b").setFloat(alpha, 0f)
-        field(alpha.javaClass, "c").setFloat(alpha, 0f)
+        alpha.javaClass.requireField("b").setFloat(alpha, 0f)
+        alpha.javaClass.requireField("c").setFloat(alpha, 0f)
     }
 
     /** The launcher's activity: its window is where the genie's layer hangs. */
@@ -1302,7 +1302,7 @@ internal object AppLaunchMotion {
     /** Stretches a transition by the length setting. Returns the duration scale it now has. */
     private fun stretch(transition: Any): Float {
         val base = baseOf(transition) ?: return 1f
-        val scale = field(base, "f")
+        val scale = base.requireField("f")
         val vivo = scale.getFloat(transition)
         val percent = SettingCache.int(SETTING_DURATION, DURATION_DEFAULT).coerceIn(DURATIONS_TYPED)
         if (percent == DURATION_DEFAULT || vivo <= 0f) return vivo
@@ -1328,13 +1328,13 @@ internal object AppLaunchMotion {
         val chain = generateSequence(transition.javaClass as Class<*>) { it.superclass }.toList()
         val base = chain.firstOrNull { it.name == "apptransition.sfanim.Transition" } ?: return skip("not a Transition: ${transition.javaClass.name}")
         val window = chain.firstOrNull { owner -> owner.declaredFields.any { it.name == "q" } } ?: return skip("no window rects: ${transition.javaClass.name}")
-        val type = field(base, "a").getInt(transition)
-        if (type != TYPE_ICON) return skip("type $type ${transition.javaClass.simpleName} open=${field(base, "d").getBoolean(transition)}")
-        val open = field(base, "d").getBoolean(transition)
+        val type = base.requireField("a").getInt(transition)
+        if (type != TYPE_ICON) return skip("type $type ${transition.javaClass.simpleName} open=${base.requireField("d").getBoolean(transition)}")
+        val open = base.requireField("d").getBoolean(transition)
         if (scale <= 0f) return skip("no length")
-        val rects = field(window, "q").get(transition) ?: return null
-        val start = field(rects.javaClass, "a").get(rects) as? RectF ?: return null
-        val target = field(rects.javaClass, "b").get(rects) as? RectF ?: return null
+        val rects = window.requireField("q").get(transition) ?: return null
+        val start = rects.javaClass.requireField("a").get(rects) as? RectF ?: return null
+        val target = rects.javaClass.requireField("b").get(rects) as? RectF ?: return null
         // A transition vivo started from a broken one begins where that window was, not at the
         // icon or the screen: it goes on from that genie, between the same icon and screen.
         val from = brokenNow(open)
@@ -1348,8 +1348,8 @@ internal object AppLaunchMotion {
         if (bounds.isEmpty) return null
 
         // vivo's stand-in windows (`Transition.h`, `u.a`: layer in `a`, its snapshot in a weak ref).
-        val standIns = (field(base, "h").get(transition) as? List<*>).orEmpty().filterNotNull()
-        val apps = (field(base, "g").get(transition) as? List<*>).orEmpty().filterNotNull()
+        val standIns = (base.requireField("h").get(transition) as? List<*>).orEmpty().filterNotNull()
+        val apps = (base.requireField("g").get(transition) as? List<*>).orEmpty().filterNotNull()
             .filter { target -> target.javaClass.getField("activityType").getInt(target) != ACTIVITY_HOME }
         val targets = apps.mapNotNull { target ->
             val leash = target.javaClass.getField("leash").get(target) ?: return@mapNotNull null
@@ -1365,8 +1365,8 @@ internal object AppLaunchMotion {
         if (content == null && iconBitmap == null) return skip("no picture")
         // The window's alpha channel (`WindowVTransition.r`, start b, end c): SurfaceFlinger keeps
         // the real window transparent the whole way, on each of its frames.
-        val alpha = runCatching { field(window, "r").get(transition) }.getOrNull()
-            ?.takeIf { runCatching { field(it.javaClass, "a").get(it) == "alpha" }.getOrDefault(false) } ?: run {
+        val alpha = runCatching { window.requireField("r").get(transition) }.getOrNull()
+            ?.takeIf { runCatching { it.javaClass.requireField("a").get(it) == "alpha" }.getOrDefault(false) } ?: run {
                 content?.closeIfOwned()
                 return skip("no alpha channel")
             }
@@ -1379,20 +1379,20 @@ internal object AppLaunchMotion {
         // From here on the genie takes the window: vivo's icon over it goes, the window goes clear
         // from SurfaceFlinger's first frame (no delay, no progress the fade waits for: an open or a
         // close otherwise shows the window at full alpha until then).
-        field(alpha.javaClass, "b").setFloat(alpha, 0f)
-        field(alpha.javaClass, "c").setFloat(alpha, 0f)
-        field(alpha.javaClass, "d").setInt(alpha, 0)
+        alpha.javaClass.requireField("b").setFloat(alpha, 0f)
+        alpha.javaClass.requireField("c").setFloat(alpha, 0f)
+        alpha.javaClass.requireField("d").setInt(alpha, 0)
         runCatching {
-            field(window, "l").setFloat(transition, -1f)
-            field(window, "m").setFloat(transition, -1f)
-            field(window, "n").setBoolean(transition, false)
+            window.requireField("l").setFloat(transition, -1f)
+            window.requireField("m").setFloat(transition, -1f)
+            window.requireField("n").setBoolean(transition, false)
         }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "alpha start: $it") }
         hideIcon(iconData)
 
-        fun channel(name: String) = runCatching { field(rects.javaClass, name).get(rects) }.getOrNull()
+        fun channel(name: String) = runCatching { rects.javaClass.requireField(name).get(rects) }.getOrNull()
         val startAt = if (open) 0f else 1f
-        val radiusData = runCatching { field(window, "s").get(transition) }.getOrNull()
-        val radius = radiusData?.let { runCatching { field(it.javaClass, "b").getFloat(it) to field(it.javaClass, "c").getFloat(it) }.getOrNull() }
+        val radiusData = runCatching { window.requireField("s").get(transition) }.getOrNull()
+        val radius = radiusData?.let { runCatching { it.javaClass.requireField("b").getFloat(it) to it.javaClass.requireField("c").getFloat(it) }.getOrNull() }
         // The full-size window ends as the screen shows it: its corners are the display's, never rounder.
         val corner = displayCorner(activity)
         val radiusFull = from?.radiusFull ?: (radius?.let { if (open) it.second else it.first } ?: 0f).let { if (corner > 0f) min(it, corner) else it }
@@ -1413,7 +1413,7 @@ internal object AppLaunchMotion {
         // starts with the finger's speed.
         val motion = listOf("c", "d", "e", "f").joinToString(" ") { name ->
             channel(name)?.let { data ->
-                runCatching { "%s %.3f..%.3f v%.3f".format(name, field(data.javaClass, "b").getFloat(data), field(data.javaClass, "c").getFloat(data), field(data.javaClass, "h").getFloat(data)) }
+                runCatching { "%s %.3f..%.3f v%.3f".format(name, data.javaClass.requireField("b").getFloat(data), data.javaClass.requireField("c").getFloat(data), data.javaClass.requireField("h").getFloat(data)) }
                     .getOrDefault("$name ?")
             } ?: "$name -"
         }
@@ -1428,7 +1428,7 @@ internal object AppLaunchMotion {
         // on a hard swipe on the X300) shrinks the window to the icon's size in ~200 ms; the centre's
         // (up, −700…−2300 px/s, and sideways toward the icon) keep it up and moving on its own
         // springs, which bring it down to the icon in ~400 ms, as the home screen zooms in.
-        fun speedOf(name: String) = channel(name)?.let { data -> runCatching { field(data.javaClass, "h").getFloat(data) }.getOrNull() } ?: 0f
+        fun speedOf(name: String) = channel(name)?.let { data -> runCatching { data.javaClass.requireField("h").getFloat(data) }.getOrNull() } ?: 0f
         val widthSpeed = speedOf("e")
         val gesture = !open && from == null && widthSpeed != 0f
         // The gesture took the open over and threw the card home: the close goes on from the card
@@ -1484,7 +1484,7 @@ internal object AppLaunchMotion {
         run.targets += targets
         // The morph picture is this transition's: the next one waits for vivo's own.
         if (picture != null && morphPicture === picture) morphPicture = null
-        hookCallback(runCatching { field(base, "e").get(transition) }.getOrNull())
+        hookCallback(runCatching { base.requireField("e").get(transition) }.getOrNull())
         return run
     }
 
@@ -1514,7 +1514,7 @@ internal object AppLaunchMotion {
                 val names = value.javaClass.declaredFields.filter { it.type == RectF::class.java }.map { it.name }
                 "a" in names && "b" in names
             } ?: return null
-        fun get(name: String) = runCatching { field(holder.javaClass, name).get(holder) }.getOrNull()
+        fun get(name: String) = runCatching { holder.javaClass.requireField(name).get(holder) }.getOrNull()
         val channels = listOf("c", "d", "e", "f").map { get(it) }
         return Leg(channels.map { it?.let { channel -> Spring.of(channel) } }, channels.map { Curve.of(it) }, get("a") as? RectF, get("b") as? RectF)
     }
@@ -1552,7 +1552,7 @@ internal object AppLaunchMotion {
     private fun hideIcon(data: Any?) {
         runCatching {
             data ?: return
-            field(data.javaClass, "a").setBoolean(data, false)
+            data.javaClass.requireField("a").setBoolean(data, false)
             generateSequence(data.javaClass as Class<*>) { it.superclass }
                 .flatMap { it.declaredFields.asSequence() }
                 .filter { it.type == SurfaceControl::class.java }
@@ -1669,7 +1669,7 @@ internal object AppLaunchMotion {
     /** The app's background as its task describes it (what its splash screen shows), if opaque. */
     private fun taskBackground(target: Any): Int? = runCatching {
         val info = target.javaClass.getField("taskInfo").get(target) ?: return null
-        val description = field(info.javaClass, "taskDescription").get(info) ?: return null
+        val description = info.javaClass.requireField("taskDescription").get(info) ?: return null
         val color = description.javaClass.getMethod("getBackgroundColor").invoke(description) as Int
         color.takeIf { Color.alpha(it) == 255 }
     }.getOrNull()
@@ -1701,13 +1701,6 @@ internal object AppLaunchMotion {
             .mapNotNull { display.getRoundedCorner(it)?.radius?.takeIf { r -> r > 0 } }
             .minOrNull()?.toFloat() ?: 0f
     }.getOrDefault(0f)
-
-    private val fields = ConcurrentHashMap<Pair<Class<*>, String>, Field>()
-    private fun field(owner: Class<*>, name: String): Field = fields.getOrPut(owner to name) {
-        generateSequence(owner) { it.superclass }
-            .firstNotNullOf { type -> runCatching { type.getDeclaredField(name) }.getOrNull() }
-            .apply { isAccessible = true }
-    }
 
     // ---------------------------------------------------------------------------------------
     // Genie thread

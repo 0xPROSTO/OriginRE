@@ -37,12 +37,12 @@ import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.app.int
 import zrx.zeroxware.app.on
 import zrx.zeroxware.app.row
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
+import zrx.zeroxware.core.requireField
 import zrx.zeroxware.glass.GlassStyleHook
 import zrx.zeroxware.systemui.LockClockView
 
@@ -450,20 +450,19 @@ internal object CoverSheet {
         fields = runCatching {
             val vivo = HookDiagnostics.findClass(PANEL_CONTROLLER, false, loader)
             val shade = HookDiagnostics.findClass(NOTIFICATION_PANEL, false, loader)
-            fun field(type: Class<*>, name: String) = type.getDeclaredField(name).apply { isAccessible = true }
             val state = runCatching { HookDiagnostics.findClass(HOLDER_STATE, false, loader) }.getOrNull()
             Fields(
-                field(vivo, "mRawDownY"), field(vivo, "mCurrentRawY"), field(shade, "mBarState"), field(vivo, "mVivoMaxDragDistance"),
-                field(vivo, "mView"), shade.getMethod("instantCollapse"),
+                vivo.requireField("mRawDownY"), vivo.requireField("mCurrentRawY"), shade.requireField("mBarState"), vivo.requireField("mVivoMaxDragDistance"),
+                vivo.requireField("mView"), shade.getMethod("instantCollapse"),
                 state?.let { runCatching { it.getMethod("getInstance") }.getOrNull() },
-                state?.let { runCatching { field(it, "mPanelViewState") }.getOrNull() },
+                state?.let { runCatching { it.requireField("mPanelViewState") }.getOrNull() },
                 runCatching { vivo.getMethod("instanceCollapsePanelView") }
                     .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "instanceCollapsePanelView", it) }.getOrNull(),
-                runCatching { field(vivo, "mEarlyEnter") }.getOrNull(),
-                state?.let { runCatching { field(it, "mHorizonSwitching") }.getOrNull() },
-                runCatching { field(vivo, "mNeedSpringAnimation") }
+                runCatching { vivo.requireField("mEarlyEnter") }.getOrNull(),
+                state?.let { runCatching { it.requireField("mHorizonSwitching") }.getOrNull() },
+                runCatching { vivo.requireField("mNeedSpringAnimation") }
                     .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "mNeedSpringAnimation", it) }.getOrNull(),
-                listOf("mSpringSystem", "mNotificationCenterSpringSystem").mapNotNull { runCatching { field(vivo, it) }.getOrNull() },
+                listOf("mSpringSystem", "mNotificationCenterSpringSystem").mapNotNull { runCatching { vivo.requireField(it) }.getOrNull() },
                 runCatching { vivo.getMethod("runFlingDragHeightAnimation", Boolean::class.javaPrimitiveType) }
                     .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "runFlingDragHeightAnimation", it) }.getOrNull(),
             )

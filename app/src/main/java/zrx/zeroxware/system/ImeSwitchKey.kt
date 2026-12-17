@@ -24,6 +24,7 @@ import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.ScopeTargets
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.requireField
 
 /**
  * The keyboard switch key as on AOSP. Under the keyboard, in the gesture bar's strip, the IME
@@ -177,11 +178,10 @@ object ImeSwitchKey {
      */
     private fun installBarTint() {
         val controller = HookDiagnostics.findClass(CONTROLLER, false, View::class.java.classLoader)
-        fun field(name: String) = controller.getDeclaredField(name).apply { isAccessible = true }
-        val frameField = field("mNavigationBarFrame")
-        val serviceField = field("mService")
-        val destroyed = field("mDestroyed")
-        val lastColor = field("mLastNavColor")
+        val frameField = controller.requireField("mNavigationBarFrame")
+        val serviceField = controller.requireField("mService")
+        val destroyed = controller.requireField("mDestroyed")
+        val lastColor = controller.requireField("mLastNavColor")
         val quickSwitch = InputMethodService::class.java.getDeclaredMethod("supportQuickSwitchIme").apply { isAccessible = true }
         val setTint = controller.getDeclaredMethod("setIconTintInternal", Float::class.javaPrimitiveType).apply { isAccessible = true }
         fun byFlag(self: Any) = quickSwitch.invoke(serviceField.get(self)) == true
