@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorSpace
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
@@ -31,16 +30,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sin
 import kotlin.math.sqrt
 import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.app.inset
@@ -347,168 +341,6 @@ internal object AppLaunchMotion {
     private val announced = AtomicBoolean(false)
     private val traced = AtomicInteger(0)
     private val skips = AtomicInteger(0)
-
-    // ---------------------------------------------------------------------------------------
-    // Springs
-
-    /** A damped spring: natural frequency (rad/s), damping ratio, start delay (ms). */
-    private class Spring(val omega: Float, val zeta: Float, val delayMs: Float) {
-        /** Distance from the goal after [t] seconds when it starts [d0] away moving at [v0]. */
-        fun displacement(d0: Float, v0: Float, t: Float): Float {
-            if (t <= 0f) return d0
-            val w = omega
-            return when {
-                zeta < 0.999f -> {
-                    val wd = w * sqrt(1f - zeta * zeta)
-                    exp(-zeta * w * t) * (d0 * cos(wd * t) + (v0 + zeta * w * d0) / wd * sin(wd * t))
-                }
-                zeta <= 1.001f -> exp(-w * t) * (d0 + (v0 + w * d0) * t)
-                else -> {
-                    val root = sqrt(zeta * zeta - 1f)
-                    val r1 = -w * (zeta - root)
-                    val r2 = -w * (zeta + root)
-                    val a = (v0 - r2 * d0) / (r1 - r2)
-                    a * exp(r1 * t) + (d0 - a) * exp(r2 * t)
-                }
-            }
-        }
-
-        override fun toString() = "w=%.1f z=%.2f d=%.0f".format(omega, zeta, delayMs)
-
-        companion object {
-            val DEFAULT = Spring(2f * PI.toFloat() / 0.42f, 1f, 0f)
-
-            /**
-             * vivo's spring channel (`u.o` / `u.u`, fields a..n). The launcher describes a spring by
-             * a length and a bounce b (damping ratio 1 / (1 + b), `launcherCommon.util.e1`); model 2
-             * and up send the length as the time to the first overshoot instead of the time to
-             * settle within 0.1 %. Older channels carry a damping ratio and a stiffness (e, f).
-             */
-            fun of(channel: Any?, delayOverride: Float? = null): Spring {
-                channel ?: return DEFAULT
-                return runCatching {
-                    fun get(name: String) = channel.javaClass.requireField(name).get(channel)
-                    val delay = delayOverride ?: (get("d") as Int).toFloat()
-                    val model = get("i") as Int
-                    val length = get("j") as Float
-                    val bounce = get("k") as Float
-                    if (length > 0f) {
-                        val zeta = (if (bounce == -1f) 0f else 1f / (bounce + 1f)).coerceIn(0.05f, 4f)
-                        val omega = when {
-                            zeta >= 1f -> 2f * PI.toFloat() / (ln(2f) * length)
-                            model >= 2 -> PI.toFloat() / (length * sqrt(1f - zeta * zeta))
-                            else -> ln(zeta / (sqrt(1f - zeta * zeta) * 0.001f)) / (zeta * length)
-                        }
-                        if (omega.isFinite() && omega > 0f) return Spring(omega, zeta, delay)
-                    }
-                    val damping = get("e") as Float
-                    val stiffness = get("f") as Float
-                    if (stiffness > 0f && damping > 0f) Spring(sqrt(stiffness), damping.coerceIn(0.05f, 4f), delay) else DEFAULT
-                }.getOrDefault(DEFAULT)
-            }
-        }
-    }
-
-    /**
-     * A channel's path interpolator (`u.u.n`, cubic Bézier x1, y1, x2, y2): SurfaceFlinger runs the
-     * spring from 0 to 1 and shows the property at the curve's value for it. vivo's close bends the
-     * height with (0.4, 0, 0.6, 1), so the window stays tall at first and then folds down fast.
-     */
-    private class Curve(private val x1: Float, private val y1: Float, private val x2: Float, private val y2: Float) {
-        private fun bezier(t: Float, a: Float, b: Float): Float {
-            val u = 1f - t
-            return 3f * u * u * t * a + 3f * u * t * t * b + t * t * t
-        }
-
-        private fun slope(t: Float, a: Float, b: Float): Float {
-            val u = 1f - t
-            return 3f * u * u * a + 6f * u * t * (b - a) + 3f * t * t * (1f - b)
-        }
-
-        /** The curve at [x]; past either end it goes on straight, so a spring's overshoot stays one. */
-        fun at(x: Float): Float {
-            if (x <= 0f) return x * slope(0f, y1, y2).let { dy -> dy / max(slope(0f, x1, x2), 1e-3f) }
-            if (x >= 1f) return 1f + (x - 1f) * slope(1f, y1, y2).let { dy -> dy / max(slope(1f, x1, x2), 1e-3f) }
-            var t = x
-            repeat(8) {
-                val dx = slope(t, x1, x2)
-                if (abs(dx) < 1e-4f) return@repeat
-                t = (t - (bezier(t, x1, x2) - x) / dx).coerceIn(0f, 1f)
-            }
-            return bezier(t, y1, y2)
-        }
-
-        companion object {
-            fun of(channel: Any?): Curve? = runCatching {
-                val points = channel!!.javaClass.requireField("n").get(channel) as? FloatArray ?: return null
-                if (points.size < 4) return null
-                val (x1, y1, x2, y2) = points.toList()
-                if (abs(x1) < 1e-3f && abs(y1) < 1e-3f && abs(x2 - 1f) < 1e-3f && abs(y2 - 1f) < 1e-3f) null
-                else Curve(x1.coerceIn(0f, 1f), y1, x2.coerceIn(0f, 1f), y2)
-            }.getOrNull()
-        }
-
-        override fun toString() = "curve($x1,$y1,$x2,$y2)"
-    }
-
-    /**
-     * One of the window's properties, 0 at the icon and 1 at the full rect, driven by a spring and
-     * shown through its curve.
-     */
-    private class Channel(var spring: Spring, var curve: Curve?, start: Float) {
-        /** What shows. */
-        var value = start
-        /** The spring's own value and speed. */
-        private var raw = start
-        var speed = 0f
-        private var from = start
-        private var v0 = 0f
-        private var delayed = true
-
-        /** Goes on from [other]'s value and speed, as a new leg with this one's spring and curve. */
-        fun continueFrom(other: Channel) {
-            value = other.value
-            speed = other.speed
-            turn(null, curve)
-        }
-
-        /** Starts the first leg moving at [v] (per second, on the 0..1 scale). */
-        fun kick(v: Float) {
-            speed = v
-            v0 = v
-        }
-
-        /** Puts what shows at [v], keeping the speed: a new leg from there. */
-        fun moveTo(v: Float) {
-            value = v
-            turn(null, curve)
-        }
-
-        /** Starts a new leg from what shows now, keeping its speed. */
-        fun turn(next: Spring?, nextCurve: Curve?) {
-            from = value
-            raw = value
-            v0 = speed
-            delayed = false
-            next?.let { spring = it }
-            curve = nextCurve
-        }
-
-        fun at(goal: Float, ms: Float) {
-            val t = (ms - if (delayed) spring.delayMs else 0f) / 1000f
-            if (t <= 0f) {
-                raw = from
-                speed = v0
-            } else {
-                val d = spring.displacement(from - goal, v0, t)
-                raw = goal + d
-                speed = (spring.displacement(from - goal, v0, t + 0.001f) - d) / 0.001f
-            }
-            val span = goal - from
-            val curve = curve
-            value = if (curve == null || abs(span) < 1e-4f) raw else from + span * curve.at((raw - from) / span)
-        }
-    }
 
     // ---------------------------------------------------------------------------------------
     // A run: one window's genie, from vivo's start call to the hand-over.
@@ -2420,55 +2252,5 @@ internal object AppLaunchMotion {
     private fun smooth(x: Float): Float {
         val t = x.coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
-    }
-}
-
-/** Captures of a window's layer through SurfaceFlinger (the launcher may read the frame buffer). */
-internal object WindowShots {
-    private val api by lazy {
-        runCatching {
-            val owner = listOf("android.window.ScreenCaptureInternal", "android.window.ScreenCapture")
-                .firstNotNullOf { runCatching { Class.forName(it) }.getOrNull() }
-            val args = Class.forName("${owner.name}\$LayerCaptureArgs")
-            val builder = Class.forName("${owner.name}\$LayerCaptureArgs\$Builder")
-            Api(
-                builder.getConstructor(SurfaceControl::class.java),
-                builder.getMethod("setChildrenOnly", Boolean::class.javaPrimitiveType),
-                builder.getMethod("setSourceCrop", Rect::class.java),
-                builder.getMethod("setFrameScale", Float::class.javaPrimitiveType),
-                builder.methods.first { it.name == "build" && args.isAssignableFrom(it.returnType) },
-                owner.getMethod("captureLayers", args)
-            )
-        }.onFailure { HookDiagnostics.event("AppLaunchMotion", "UNSUPPORTED_SIGNATURE", "layer capture: $it") }.getOrNull()
-    }
-
-    private class Api(
-        val builder: java.lang.reflect.Constructor<*>,
-        val childrenOnly: Method,
-        val crop: Method,
-        val scale: Method,
-        val build: Method,
-        val capture: Method
-    )
-
-    /** A window picture: a hardware buffer and its colour space. */
-    class Shot(val buffer: HardwareBuffer, val space: ColorSpace?, val owned: Boolean = true) {
-        fun closeIfOwned() {
-            if (owned) runCatching { buffer.close() }
-        }
-    }
-
-    /** The children of [leash] (the window under the animation's leash). */
-    fun capture(leash: SurfaceControl, bounds: Rect, scale: Float): Shot? {
-        val api = api ?: return null
-        if (!leash.isValid) return null
-        val builder = api.builder.newInstance(leash)
-        api.childrenOnly.invoke(builder, true)
-        api.crop.invoke(builder, Rect(0, 0, bounds.width(), bounds.height()))
-        api.scale.invoke(builder, scale)
-        val shot = api.capture.invoke(null, api.build.invoke(builder)) ?: return null
-        val buffer = shot.javaClass.getMethod("getHardwareBuffer").invoke(shot) as? HardwareBuffer ?: return null
-        val space = shot.javaClass.getMethod("getColorSpace").invoke(shot) as? ColorSpace
-        return Shot(buffer, space)
     }
 }
