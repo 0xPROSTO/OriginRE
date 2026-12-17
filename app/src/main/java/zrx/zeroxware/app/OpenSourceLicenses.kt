@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
 /** The notice and every license text the APK ships, in the order they are shown. */
-private val LICENSE_FILES = listOf("NOTICE.txt", "Apache-2.0.txt", "OFL-1.1-GoogleSansFlex.txt")
+private val LICENSE_FILES = listOf("NOTICE.txt", "Apache-2.0.txt", "OFL-1.1.txt")
 
 /** The About screen's last row: every license on a tap. */
 @Composable

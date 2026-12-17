@@ -88,6 +88,10 @@
 
 更新模块后请再软重启一次：Vector 只在进程启动时把模块加载进去。
 
+## 许可证
+
+GPLv3 加附加条款：分支项目必须使用自己的名称，不得冒充 ZeroXWare，并须注明基于 ZeroXWare。详见 [NOTICE.md](NOTICE.md)，许可证全文见 [LICENSE](LICENSE)。Flux 图标素材来自 OxygenOS 16，归 OnePlus 所有，不在 GPL 授权范围内。
+
 ## 支持作者
 
 如果你喜欢这个模块并想表示感谢，可以通过下面的钱包支持。请只使用地址旁注明的网络转账，否则可能会丢失。

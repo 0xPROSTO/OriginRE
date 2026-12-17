@@ -88,6 +88,10 @@ Every feature with all its settings is listed in [docs/MODULES.md](docs/MODULES.
 
 After updating the module, soft restart again: Vector loads the module into a process only when that process starts.
 
+## License
+
+GPLv3 with additional terms: a fork must go by a name of its own, must not pass itself off as ZeroXWare and must say it is based on it. Details are in [NOTICE.md](NOTICE.md), the license text is in [LICENSE](LICENSE). The Flux icon artwork comes from OxygenOS 16 and belongs to OnePlus; it is not under the GPL.
+
 ## Support the author
 
 If you like the module and want to say thanks, the wallets are below. Send only on the network shown next to each address, or the transfer may be lost.
