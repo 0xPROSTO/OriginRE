@@ -181,7 +181,7 @@ object PlayerLyrics {
         val register = binders.flatMap { it.declaredMethods.asList() }
             .filter { method ->
                 val types = method.parameterTypes
-                types.size == 2 && types[0] == java.util.List::class.java && android.os.IInterface::class.java.isAssignableFrom(types[1])
+                types.size == 2 && types[0] == List::class.java && android.os.IInterface::class.java.isAssignableFrom(types[1])
             }
         if (register.size != 1) {
             HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "listener register methods: ${register.size}")

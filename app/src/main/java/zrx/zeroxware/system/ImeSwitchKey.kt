@@ -387,8 +387,8 @@ object ImeSwitchKey {
         var context: Context? = view.context
         repeat(8) {
             when (context) {
-                is InputMethodService -> return context as InputMethodService
-                is ContextWrapper -> context = (context as ContextWrapper).baseContext
+                is InputMethodService -> return context
+                is ContextWrapper -> context = context.baseContext
                 else -> return null
             }
         }

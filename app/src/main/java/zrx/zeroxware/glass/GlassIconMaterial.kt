@@ -674,7 +674,7 @@ internal object GlassIconMaterial {
         var type: Class<*>? = target.javaClass
         var found: Field? = null
         while (type != null && found == null) {
-            found = runCatching { type!!.getDeclaredField(name) }.getOrNull()
+            found = runCatching { type.getDeclaredField(name) }.getOrNull()
             type = type.superclass
         }
         found?.apply { isAccessible = true }?.get(target)

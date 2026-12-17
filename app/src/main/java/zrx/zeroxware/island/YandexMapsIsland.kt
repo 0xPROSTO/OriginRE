@@ -572,8 +572,9 @@ internal object YandexMapsIsland {
 
     private fun extract(app: Application, sbn: StatusBarNotification): NavData? {
         val notification = sbn.notification
-        val bigViews = inflateViews(app, notification.bigContentView)
-        val smallViews = inflateViews(app, notification.contentView)
+        // The maps apps still post plain RemoteViews: the deprecated fields are where they are.
+        @Suppress("DEPRECATION") val bigViews = inflateViews(app, notification.bigContentView)
+        @Suppress("DEPRECATION") val smallViews = inflateViews(app, notification.contentView)
         if (bigViews.isEmpty() && smallViews.isEmpty()) return null
 
         val primary = findIcon(smallViews, bigViews, "primaryIconTinted", true)
@@ -1011,6 +1012,7 @@ internal object YandexMapsIsland {
             putBundle("${SUPERX}infos", infos)
             putBundle("${SUPERX}island", islandBundle)
         }
+        @Suppress("DEPRECATION") // SystemUI builds its own records with this constructor too
         return StatusBarNotification(
             source.packageName, source.opPkg, source.id, source.tag, source.uid, 0, 0,
             card, source.user, source.postTime

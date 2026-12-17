@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Verified
@@ -171,7 +171,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
         item { Spacer(Modifier.height(16.dp)) }
         val links = listOf(
             Triple(t("Тред на форуме", "Forum thread"), "forum.zeroxware.cc", Icons.Rounded.Forum) to FORUM_THREAD,
-            Triple("Telegram", "@ProjectEVA02", Icons.Rounded.Send) to "https://t.me/ProjectEVA02",
+            Triple("Telegram", "@ProjectEVA02", Icons.AutoMirrored.Rounded.Send) to "https://t.me/ProjectEVA02",
             Triple("GitHub", t("0xPROSTO, исходники закрыты", "0xPROSTO, closed source"), Icons.Rounded.Code) to "https://github.com/0xPROSTO"
         )
         links.forEachIndexed { i, (texts, url) ->

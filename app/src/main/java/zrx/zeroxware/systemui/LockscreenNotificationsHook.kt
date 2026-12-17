@@ -71,14 +71,14 @@ object LockscreenNotificationsHook {
                 }
                 if (!on(Keys.LOCK_NOTIFICATIONS_ALWAYS)) return
                 val entry = param.args[0] ?: return
-                saved.get().addLast(entry to belongs.getBoolean(entry))
+                saved.get()!!.addLast(entry to belongs.getBoolean(entry))
                 belongs.setBoolean(entry, true)
                 if (recovery.getBoolean(param.thisObject)) recovery.setBoolean(param.thisObject, false)
             }
 
             override fun afterSafe(param: MethodHookParam) {
                 val entry = param.args[0] ?: return
-                val stack = saved.get()
+                val stack = saved.get()!!
                 if (stack.lastOrNull()?.first !== entry) return
                 belongs.setBoolean(entry, stack.removeLast().second)
                 if (param.result == false && !shown.getBoolean(entry)) shown.setBoolean(entry, true)

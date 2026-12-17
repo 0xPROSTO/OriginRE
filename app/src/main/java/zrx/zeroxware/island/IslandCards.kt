@@ -544,6 +544,7 @@ internal object IslandCards {
             putParcelable("island.superx.leftInfo.icon", rune)
             extras()
         }
+        @Suppress("DEPRECATION") // SystemUI builds its own records with this constructor too
         return StatusBarNotification(SYSTEMUI, SYSTEMUI, id, tag, uid, 0, 0, notification,
             UserHandle.getUserHandleForUid(uid), System.currentTimeMillis())
     }

@@ -255,7 +255,7 @@ internal object SheetWallpaper {
         val screenW = min(metrics.widthPixels, metrics.heightPixels)
         val screenH = max(metrics.widthPixels, metrics.heightPixels)
         @Suppress("DEPRECATION")
-        val decoder = BitmapRegionDecoder.newInstance(file.fileDescriptor, false)!!
+        val decoder = BitmapRegionDecoder.newInstance(file.fileDescriptor, false)
         try {
             val w = decoder.width
             val h = decoder.height

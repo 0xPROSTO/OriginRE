@@ -118,6 +118,7 @@ internal object IslandProgress {
                 putCharSequence("${SUPERX}baseInfos.content", text)
             })
         }
+        @Suppress("DEPRECATION") // SystemUI builds its own records with this constructor too
         return StatusBarNotification(source.packageName, source.opPkg, source.id, source.tag, source.uid, 0, 0,
             card, source.user, source.postTime)
     }

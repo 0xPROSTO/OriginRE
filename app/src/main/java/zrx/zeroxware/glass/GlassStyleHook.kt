@@ -525,6 +525,7 @@ internal object GlassStyleHook {
     private fun sample(view: View, method: Method, args: Array<Any?>) {
         val key = "${view.javaClass.simpleName}.${method.name}/${args.size}"
         if (!sampled.add(key)) return
+        @Suppress("DEPRECATION") // Bundle.get: the values are only printed, whatever their type
         val values = args.joinToString { (it as? Bundle)?.let { b -> b.keySet().joinToString(prefix = "{", postfix = "}") { k -> "$k=${b.get(k)}" } } ?: it.toString() }
         HookDiagnostics.event(TAG, "SAMPLE", "$key($values)")
     }

@@ -798,7 +798,7 @@ internal object AppLaunchMotion {
         hookHome(loader)
         hookPicture(loader)
         hookCard(loader)
-        HookBridge.hookMethod(event!!, object : DiagnosticHook() {
+        HookBridge.hookMethod(event, object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val handle = param.args[0] as Int
                 val what = param.args[1] as Int
@@ -823,7 +823,7 @@ internal object AppLaunchMotion {
                 }
             }
         })
-        HookBridge.hookMethod(interrupt!!, object : DiagnosticHook() {
+        HookBridge.hookMethod(interrupt, object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val handle = param.args[0] as Int
                 // The recents gesture has taken the window over: it moves it itself, visible. Its
@@ -1437,7 +1437,7 @@ internal object AppLaunchMotion {
         val thrown = !open && from?.held == true && widthSpeed != 0f
         if (gesture || thrown) {
             val share = SettingCache.int(SETTING_THROW, THROW_DEFAULT).coerceIn(THROWS.typed()) / 100f
-            val scale = if (!thrown) 1f else from?.takeIf { it.cardTo != null }?.let { cardMove(it, System.nanoTime())?.sx } ?: 1f
+            val scale = if (!thrown) 1f else from.takeIf { it.cardTo != null }?.let { cardMove(it, System.nanoTime())?.sx } ?: 1f
             fun kick(channel: Channel, speed: Float, span: Float) {
                 if (abs(span) > 1f) channel.kick(speed * share / span)
             }

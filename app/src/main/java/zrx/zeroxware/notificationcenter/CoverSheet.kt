@@ -680,7 +680,7 @@ internal object CoverSheet {
         val display = runCatching { shade.display }.getOrNull()
             ?: shade.getSystemService(android.hardware.display.DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
         // One window context (a window token of its own in the window manager) for every window added.
-        val context = wallContext?.takeIf { it.display?.displayId == display.displayId }
+        val context = wallContext?.takeIf { it.display.displayId == display.displayId }
             ?: shade.createWindowContext(display, WALL_WINDOW, null).also { wallContext = it }
         val wall = Wall(context).apply { visibility = View.GONE }
         val params = android.view.WindowManager.LayoutParams(

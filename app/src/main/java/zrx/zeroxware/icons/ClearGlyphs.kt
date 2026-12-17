@@ -278,7 +278,7 @@ internal object ClearGlyphs {
             dir.mkdirs()
             dir.listFiles()?.takeIf { it.size >= STORE_FILES }?.sortedBy { it.lastModified() }?.take(STORE_FILES / 2)?.forEach { it.delete() }
             val packed = if (tones == null) ByteArray(0) else deflate(tones)
-            val temp = File(dir, "${file.name}.${Thread.currentThread().id}.tmp")
+            val temp = File(dir, "${file.name}.${android.os.Process.myTid()}.tmp")
             temp.writeBytes(packed)
             if (!temp.renameTo(file)) temp.delete()
         }
