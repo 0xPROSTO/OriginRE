@@ -522,7 +522,6 @@ internal object AppLaunchMotion {
     private val reverseCleared = ThreadLocal<Boolean>()
     /** Two layers: the latest genie and a close still flying under it. */
     private val layers = listOf(GenieLayer(), GenieLayer())
-    private val tx = SurfaceControl.Transaction()
     private var choreographer: Choreographer? = null
     private var framePosted = false
     private val thread by lazy { HandlerThread("ZrxGenie", Process.THREAD_PRIORITY_DISPLAY).apply { start() } }
