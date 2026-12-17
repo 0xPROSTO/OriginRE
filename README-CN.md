@@ -81,7 +81,7 @@
 
 ## 安装
 
-1. 从论坛下载 APK，或者自己从源码编译。
+1. 从论坛下载 APK，或者自己从源码编译（[编译说明](docs/DEVELOPMENT.md)，俄文）。
 2. 在 Vector 中启用模块，并勾选 Vector 标记为本模块推荐的应用。
 3. 软重启：`su -c setprop ctl.restart zygote`。如果普通重启后 root 不会丢失，也可以直接重启。
 4. 打开 ZeroXWare，开启想要的功能。如果某个设置需要重启桌面或 SystemUI，应用会提示你。

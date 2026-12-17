@@ -81,7 +81,7 @@ Every feature with all its settings is listed in [docs/MODULES.md](docs/MODULES.
 
 ## Installation
 
-1. Install the APK from the forum, or build it from source.
+1. Install the APK from the forum, or build it from source ([build notes](docs/DEVELOPMENT.md), in Russian).
 2. Enable the module in Vector and tick the apps Vector marks as recommended for it.
 3. Do a soft restart: `su -c setprop ctl.restart zygote`. A normal reboot works too, as long as it does not cost you root.
 4. Open ZeroXWare and turn on what you like. If a setting needs the home screen or SystemUI restarted, the app offers to do it.
