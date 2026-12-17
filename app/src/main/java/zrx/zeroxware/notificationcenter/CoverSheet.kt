@@ -1337,8 +1337,13 @@ internal object CoverSheet {
     private fun tapTarget(x: Float, y: Float): Tap? {
         val at = IntArray(2)
         val pad = TAP_PAD_DP * (panel?.get()?.resources?.displayMetrics?.density ?: return null)
-        // The lock screen's clock opens nothing.
-        if (lockLook || lift > CLOCK_GONE_DP * (pad / TAP_PAD_DP) / 2f) return null
+        // The lock screen's clock, where vivo has it (the list over it takes the touch itself).
+        if (lockLook) return when (SheetLock.clockAt(x, y, pad)) {
+            SheetLock.TAP_TIME -> Tap.CLOCK
+            SheetLock.TAP_DATE -> Tap.DATE
+            else -> null
+        }
+        if (lift > CLOCK_GONE_DP * (pad / TAP_PAD_DP) / 2f) return null
         if (SettingCache.on(ANIME)) {
             val clock = clockView?.get()?.takeIf { it.visibility == View.VISIBLE && it.isAttachedToWindow } ?: return null
             clock.getLocationOnScreen(at)

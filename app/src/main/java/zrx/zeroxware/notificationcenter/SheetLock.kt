@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.Looper
@@ -15,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
@@ -26,6 +28,7 @@ import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.island.Torch
+import zrx.zeroxware.systemui.LockClockView
 
 /**
  * The cover sheet as the lock screen of an unlocked iPhone ([SETTING], [CoverSheet]): vivo's own
@@ -44,6 +47,7 @@ import zrx.zeroxware.island.Torch
  * draws copies ([Mirror]) of the host's views through the public `View.draw(Canvas)`, at their
  * layout places with their own and their parents' moves and alpha below the host. The anime clock
  * is the lock screen's own, inside vivo's clock ([zrx.zeroxware.systemui.LockscreenClockHook]).
+ * A tap on the clock's time opens the clock app, on its date the calendar ([clockAt]).
  * A view under a gone host is neither laid out nor drawn by its window: before every frame a copy
  * is drawn again when its view changed, and a view that asked for a layout is laid out in place
  * ([beforeDraw]).
@@ -616,6 +620,94 @@ internal object SheetLock {
         return 0
     }
 
+    /** [clockAt]: the lock screen clock's time (it opens the clock) or its date (the calendar). */
+    const val TAP_TIME = 1
+    const val TAP_DATE = 2
+    /** Parts of the clock fainter than this are not there for a tap. */
+    private const val TAP_ALPHA = 0.05f
+    private val tapRect = RectF()
+    private val timeArea = RectF()
+    private val dateArea = RectF()
+    /** The clock style's date was not to be found: dates go by their words (reported once). */
+    private var styleUnknown = false
+
+    /**
+     * What the copy of vivo's lock screen clock shows at the raw point, [pad] px around it:
+     * [TAP_TIME], [TAP_DATE] or 0. The lock screen's anime clock ([LockClockView]) has its date
+     * above the girls. vivo's own clock styles name their date (`TimeComponent.getDateContainer`
+     * of `KeyguardOsView.currentComponent`; with the expanded list, the date at the top right);
+     * whatever else the style draws is the time.
+     */
+    fun clockAt(x: Float, y: Float, pad: Float): Int {
+        if (!active) return 0
+        val mirror = clockMirror?.get()?.takeIf { it.visibility == View.VISIBLE && it.alpha > 0.5f } ?: return 0
+        val panelView = panel?.get() ?: return 0
+        val container = view(TIME) as? ViewGroup ?: return 0
+        if (!container.isAttachedToWindow || Mirror.alphaBelow(container, view(HOST), panelView) <= TAP_ALPHA) return 0
+        fun RectF.near() = !isEmpty && x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + pad
+        for (i in 0 until container.childCount) {
+            val anime = container.getChildAt(i) as? LockClockView ?: continue
+            if (anime.visibility != View.VISIBLE || anime.alpha <= TAP_ALPHA || !mirror.onScreen(anime, tapRect)) break
+            // The girls stand in the middle of the full-width view.
+            if (x < tapRect.left + tapRect.width() * 0.1f || x > tapRect.right - tapRect.width() * 0.1f) return 0
+            val faceTop = tapRect.top + anime.dateHeight
+            return when {
+                anime.dateHeight > 0f && y >= tapRect.top - pad && y < faceTop -> TAP_DATE
+                y >= faceTop - (if (anime.dateHeight > 0f) 0f else pad) && y < faceTop + anime.faceHeight + pad -> TAP_TIME
+                else -> 0
+            }
+        }
+        timeArea.setEmpty()
+        dateArea.setEmpty()
+        collect(container, dateContainer(container), false, mirror)
+        return when {
+            dateArea.near() -> TAP_DATE
+            timeArea.near() -> TAP_TIME
+            else -> 0
+        }
+    }
+
+    /**
+     * Adds what [view] draws on screen to the date area (under [date], or, with no [date] known, a
+     * text with words in it) or to the time area. Hidden, faded out, clipped away (the anime clock
+     * clips vivo's style to nothing) and empty views are not there.
+     */
+    private fun collect(view: View, date: View?, inDate: Boolean, mirror: Mirror) {
+        if (view.visibility != View.VISIBLE || view.alpha <= TAP_ALPHA || view.width <= 0 || view.height <= 0) return
+        if (view is LockClockView || view.clipBounds?.isEmpty == true) return
+        val dated = inDate || view === date
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) collect(view.getChildAt(i), date, dated, mirror)
+            return
+        }
+        if (view.javaClass == View::class.java && view.background == null) return
+        if (!mirror.onScreen(view, tapRect)) return
+        val words = date == null && view is TextView && view.text?.any(Char::isLetter) == true
+        (if (dated || words) dateArea else timeArea).union(tapRect)
+    }
+
+    /** The date of vivo's clock style now on the lock screen: its `KeyguardOsView` holds the style. */
+    private fun dateContainer(container: View): View? {
+        val found = runCatching {
+            var at = container.parent as? View
+            while (at != null) {
+                val field = generateSequence<Class<*>>(at.javaClass) { it.superclass }
+                    .firstNotNullOfOrNull { type -> runCatching { type.getDeclaredField("currentComponent") }.getOrNull() }
+                if (field != null) {
+                    val component = field.apply { isAccessible = true }.get(at) ?: return@runCatching null
+                    return@runCatching component.javaClass.getMethod("getDateContainer").invoke(component) as? View
+                }
+                at = at.parent as? View
+            }
+            error("no clock style above ${container.javaClass.name}")
+        }
+        found.exceptionOrNull()?.let {
+            if (!styleUnknown) HookDiagnostics.event(TAG, "NOT_FOUND", "lock screen clock date", it)
+            styleUnknown = true
+        }
+        return found.getOrNull()
+    }
+
     /** A press on a button: held for a long press, it does what vivo's lock screen does with it. */
     fun press(side: Int, host: View) {
         cancelPress()
@@ -773,6 +865,41 @@ internal object SheetLock {
             views.mapTo(sources, ::WeakReference)
             stamp = 0
             invalidate()
+        }
+
+        private val placed = FloatArray(2)
+        private val screen = IntArray(2)
+
+        /**
+         * Where this copy draws [target] (a source or a view under one) on screen, into [out], as
+         * [onDraw] places it; false when [target] is not drawn here.
+         */
+        fun onScreen(target: View, out: RectF): Boolean {
+            val panel = root?.get() ?: return false
+            val stop = host?.get()
+            out.set(0f, 0f, target.width.toFloat(), target.height.toFloat())
+            var at = target
+            while (sources.none { it.get() === at }) {
+                if (!at.matrix.isIdentity) at.matrix.mapRect(out)
+                out.offset(at.left.toFloat(), at.top.toFloat())
+                val parent = at.parent as? View ?: return false
+                if (parent === stop || parent === panel) return false
+                out.offset(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
+                at = parent
+            }
+            if (!at.matrix.isIdentity) at.matrix.mapRect(out)
+            if (!offset(at, panel, placed)) return false
+            var dx = 0f
+            var dy = 0f
+            var parent = at.parent as? View
+            while (parent != null && parent !== stop && parent !== panel) {
+                dx += parent.translationX
+                dy += parent.translationY
+                parent = parent.parent as? View
+            }
+            getLocationOnScreen(screen)
+            out.offset(screen[0] + placed[0] + panel.left - left + dx, screen[1] + placed[1] + panel.top - top + dy)
+            return true
         }
 
         /** Whether a source or a parent of it moved, faded or showed since the last call. */
