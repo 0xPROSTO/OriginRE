@@ -11,6 +11,7 @@ import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.diagnosticMethod
 
 /**
  * Lock screen notifications that stay. vivo shows a notification on the lock screen only while it
@@ -39,6 +40,7 @@ object LockscreenNotificationsHook {
     private const val PROVIDER = "com.android.systemui.statusbar.notification.interruption.VivoKeyguardNotificationVisibilityProviderImpl"
     private const val ENTRY = "com.android.systemui.statusbar.notification.collection.NotificationEntry"
     private const val AMBIENT = "com.android.systemui.statusbar.notification.stack.AmbientState"
+    private const val STACK = "com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout"
     private const val VIVO_ALGORITHM = "com.vivo.systemui.statusbar.notification.stack.VivoStackScrollAlgorithm"
     private const val EXPANDABLE_VIEW = "com.android.systemui.statusbar.notification.row.ExpandableView"
     private const val VIEW_STATE = "com.android.systemui.statusbar.notification.stack.ExpandableViewState"
@@ -101,6 +103,11 @@ object LockscreenNotificationsHook {
      * strategy and that for the line, with no arguments (`current().getClippingDrawStart()`, only
      * from `resetViewStates`): the strategies' own getters are hooked, and the lock screen is the
      * one `resetViewStates` is laying out at the time.
+     *
+     * A getter that small can be compiled into vivo's layout itself (ART inlines a call it knows
+     * the receivers of), and the hook then never runs: the line stayed under the clock on 17.1.13.26.
+     * Every lock screen pass asks for the line before it clips, so passes that never ask tell it:
+     * the layout is then sent back to the interpreter ([deoptimize]), which calls the hooked getters.
      */
     fun installOverlap(loader: ClassLoader) {
         val ambient = HookDiagnostics.findClass(AMBIENT, false, loader)
@@ -121,24 +128,67 @@ object LockscreenNotificationsHook {
             HookBridge.hookMethod(clipLine, object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     val keyguard = if (param.args.isNotEmpty()) onKeyguard.invoke(param.args[0]) == true else laying.get() == true
-                    if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP) || !keyguard) return
+                    if (!keyguard) return
+                    asked.set(true)
+                    if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP)) return
                     line = (param.result as? Float) ?: return
                     param.result = 0f
+                    if (!moved) {
+                        moved = true
+                        HookDiagnostics.applied("LockscreenNotificationsHook", "lock screen clip line $line moved to the top")
+                    }
                 }
             })
         }
         val layout = algorithm.getDeclaredMethod("resetViewStates", ambient, Int::class.javaPrimitiveType)
+        val stackTop = runCatching { ambient.getDeclaredField("mStackY").apply { isAccessible = true } }
+            .onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "NOT_FOUND", "list top", it) }.getOrNull()
+        val scrollY = runCatching { ambient.getDeclaredField("mScrollY").apply { isAccessible = true } }
+            .onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "NOT_FOUND", "list scroll", it) }.getOrNull()
+        val listState = expandedCheck(loader)
         HookBridge.hookMethod(layout, object : DiagnosticHook() {
+            /** The list's top this pass laid out from the screen's top instead, px; 0 for none. */
+            private var lent = 0f
+
             override fun beforeSafe(param: MethodHookParam) {
-                laying.set(onKeyguard.invoke(param.args[0]) == true)
+                val keyguard = onKeyguard.invoke(param.args[0]) == true
+                laying.set(keyguard)
+                asked.set(false)
+                lent = 0f
+                if (!keyguard || stackTop == null || scrollY == null || !on(Keys.LOCK_NOTIFICATIONS_OVERLAP) || listState() != EXPANDED) return
+                val state = param.args[0] ?: return
+                val from = stackTop.getFloat(state)
+                // The scroll is whole pixels: the rest of the top stays, the rows keep their places.
+                val shift = from.toInt()
+                if (shift <= 0) return
+                stackTop.setFloat(state, from - shift)
+                scrollY.setInt(state, scrollY.getInt(state) - shift)
+                lent = from
+                if (!topLent) {
+                    topLent = true
+                    HookDiagnostics.applied("LockscreenNotificationsHook", "expanded list stacks from the screen top, not $from")
+                }
             }
 
             override fun afterSafe(param: MethodHookParam) {
                 laying.set(false)
+                if (lent > 0f) {
+                    val state = param.args[0]
+                    runCatching {
+                        scrollY?.setInt(state, scrollY.getInt(state) + lent.toInt())
+                        stackTop?.setFloat(state, lent)
+                    }
+                    lent = 0f
+                }
                 val stack = host.get(param.thisObject) as? android.view.ViewGroup ?: return
                 if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP) || onKeyguard.invoke(param.args[0]) != true) {
                     lift(stack, false)
                     return
+                }
+                if (asked.get() == true) unasked = 0
+                else if (!deoptimized && stack.childCount > 0 && ++unasked >= UNASKED_PASSES) {
+                    deoptimized = true
+                    deoptimize(layout, stack)
                 }
                 val edge = line - 1f
                 var above = false
@@ -151,14 +201,111 @@ object LockscreenNotificationsHook {
                 lift(stack, above && stack.alpha > 0f)
             }
         })
+        // The expanded list clips its rows again before every frame (NotificationStackScrollLayout's
+        // pre-draw: setClipTopAmount by getClipTopDuringAnimation, the line under the clock), past the layout.
+        runCatching {
+            val stackType = HookDiagnostics.findClass(STACK, false, loader)
+            val ambientField = stackType.getDeclaredField("mAmbientState").apply { isAccessible = true }
+            HookBridge.hookMethod(stackType.diagnosticMethod("getClipTopDuringAnimation"), object : DiagnosticHook() {
+                override fun afterSafe(param: MethodHookParam) {
+                    if ((param.result as? Int ?: -1) < 0 || !on(Keys.LOCK_NOTIFICATIONS_OVERLAP)) return
+                    val state = ambientField.get(param.thisObject) ?: return
+                    if (onKeyguard.invoke(state) == true) param.result = -1
+                }
+            })
+        }.onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "NOT_FOUND", "expanded list clip", it) }
+        // 17.1.13.26 fades the expanded lock screen list out under the clock (mFadingEdgeActive, only with
+        // vivo's lock screen glass): updateClipping cuts the list at that line (clip bounds from it down,
+        // rows over the clock were cut flat), and dispatchDraw erases the band under it with a DST_OUT
+        // gradient as tall as the top row has scrolled past the line (up to
+        // vivo_keyguard_fullshade_fading_edge_length). With rows over the clock that band is a pale strip
+        // across the card on the line: on the lock screen the fade stays off.
+        runCatching {
+            val stackType = HookDiagnostics.findClass(STACK, false, loader)
+            val ambientField = stackType.getDeclaredField("mAmbientState").apply { isAccessible = true }
+            val active = stackType.getDeclaredField("mFadingEdgeActive").apply { isAccessible = true }
+            val clipping = stackType.getDeclaredMethod("updateClipping")
+            HookBridge.hookMethod(stackType.diagnosticMethod("updateFadingEdgeState"), object : DiagnosticHook() {
+                override fun beforeSafe(param: MethodHookParam) {
+                    if (!on(Keys.LOCK_NOTIFICATIONS_OVERLAP)) return
+                    val stack = param.thisObject as? android.view.View ?: return
+                    val state = ambientField.get(stack) ?: return
+                    if (onKeyguard.invoke(state) != true) return
+                    param.result = null
+                    if (!fadeOff) {
+                        fadeOff = true
+                        HookDiagnostics.applied("LockscreenNotificationsHook", "lock screen list fade and clip under the clock kept off")
+                    }
+                    if (!active.getBoolean(stack)) return
+                    active.setBoolean(stack, false)
+                    clipping.invoke(stack)
+                    stack.invalidate()
+                }
+            })
+        }.onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "NOT_FOUND", "list fade under the clock", it) }
         HookDiagnostics.applied("LockscreenNotificationsHook", "lock screen clip line moved to the top in ${clipLines.joinToString { it.declaringClass.simpleName }}")
     }
+
+    /** The lock screen list's fade under the clock was kept off at least once (reported once). */
+    @Volatile private var fadeOff = false
 
     /** vivo's own line under the clock, from its last lock screen layout. */
     @Volatile private var line = 0f
 
     /** Whether the layout pass running on this thread is the lock screen's. */
     private val laying = ThreadLocal<Boolean>()
+
+    /** VivoKeyguardNotificationStateManage.mCurrentState of the expanded lock screen list (with its collapse button). */
+    private const val EXPANDED = 2
+    private const val STATE_MANAGE = "com.vivo.systemui.statusbar.notification.VivoKeyguardNotificationStateManage"
+    /** The expanded list was laid out from the screen's top at least once (reported once). */
+    @Volatile private var topLent = false
+
+    /**
+     * The state of vivo's lock screen list (pill, plain, expanded, stack); -1 when unknown. Only
+     * the expanded list scrolls: rows scrolled past its top fold into vivo's stack there
+     * (`overlapAmountTop`: smaller, fainter, under the next one), and that top is the list's top,
+     * `AmbientState.mStackY`, the line under the clock. The others stand where vivo puts them.
+     */
+    private fun expandedCheck(loader: ClassLoader): () -> Int = runCatching {
+        val type = HookDiagnostics.findClass(STATE_MANAGE, false, loader)
+        val instance = type.getMethod("getInstance")
+        val current = type.getDeclaredField("mCurrentState").apply { isAccessible = true }
+        val read: () -> Int = { runCatching { current.getInt(instance.invoke(null)) }.getOrDefault(-1) }
+        read
+    }.onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "NOT_FOUND", "lock screen list state", it) }
+        .getOrDefault { -1 }
+
+    /** The lock screen pass running on this thread asked for the line. */
+    private val asked = ThreadLocal<Boolean>()
+    /** Lock screen passes in a row, with the switch on, that never asked for the line. */
+    private var unasked = 0
+    private const val UNASKED_PASSES = 3
+    @Volatile private var deoptimized = false
+    /** The line was moved at least once (reported once). */
+    @Volatile private var moved = false
+
+    /**
+     * vivo's lock screen layout [method] runs in the interpreter from now on, so the line getters
+     * compiled into it are called (and hooked) again; [stack] is laid out anew with the line moved.
+     */
+    private fun deoptimize(method: java.lang.reflect.Member, stack: android.view.View) {
+        runCatching {
+            de.robv.android.xposed.XposedBridge::class.java
+                .getDeclaredMethod("deoptimizeMethod", java.lang.reflect.Member::class.java)
+                .invoke(null, method)
+            HookDiagnostics.applied("LockscreenNotificationsHook", "lock screen layout never asked for the clip line, deoptimized")
+        }.onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "NOT_APPLIED", "deoptimize lock screen layout", it); return }
+        // Not from within this pass: the list clears its update request after it.
+        stack.post {
+            runCatching {
+                generateSequence<Class<*>>(stack.javaClass) { it.superclass }
+                    .firstNotNullOf { runCatching { it.getDeclaredMethod("requestChildrenUpdate") }.getOrNull() }
+                    .apply { isAccessible = true }.invoke(stack)
+            }
+                .onFailure { HookDiagnostics.event("LockscreenNotificationsHook", "CALLBACK_ERROR", "lock screen relayout", it) }
+        }
+    }
 
     /** Containers this hook lifted: only those are put back, any Z vivo sets stays its own. */
     private val lifted = java.util.Collections.newSetFromMap(java.util.WeakHashMap<android.view.View, Boolean>())
