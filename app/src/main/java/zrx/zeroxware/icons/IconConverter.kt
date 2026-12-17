@@ -29,7 +29,7 @@ data class IconPack(val packageName: String, val label: String, val icon: Drawab
 data class PackCoverage(val covered: Int, val total: Int)
 
 /** PNGs written to [stage], one per package in [packages], out of [total] tried. */
-data class StagedIcons(val converted: Int, val total: Int, val skipped: Int, val packages: List<String>, val stage: File)
+data class StagedIcons(val converted: Int, val total: Int, val packages: List<String>, val stage: File)
 
 /**
  * The icon screen's work in the app: finding icon packs, estimating what they cover, and drawing
@@ -178,7 +178,7 @@ class IconConverter(private val context: Context) {
             progress(index + 1, apps.size)
         }
         if (SystemGlyphs.DIALER !in done && save(stage, SystemGlyphs.DIALER) { draw(SystemGlyphs.DIALER) }) done.add(SystemGlyphs.DIALER)
-        return StagedIcons(done.size, apps.size, apps.size - done.count { it != SystemGlyphs.DIALER }, done, stage)
+        return StagedIcons(done.size, apps.size, done, stage)
     }
 
     private fun save(stage: File, name: String, draw: () -> Bitmap): Boolean = runCatching {

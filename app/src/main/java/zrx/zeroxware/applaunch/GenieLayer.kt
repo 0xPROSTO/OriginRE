@@ -177,7 +177,6 @@ internal class GenieLayer {
 
     val valid get() = control?.isValid == true && window != EGL14.EGL_NO_SURFACE
     val hasContent get() = pictures[current]?.filled == true
-    val iconShown get() = hasIcon
 
     /** The EGL context, the program and the textures, made once (the genie thread, any time). */
     fun warm(): Boolean {

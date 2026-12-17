@@ -477,7 +477,6 @@ object FeatureCatalog {
 
     private val glass = Section(Icons.Rounded.BlurOn, Page(
         "glass", Txt("Стекло", "Glass"), Txt("OriginOS или iOS, цвет, материал, блики", "OriginOS or iOS, colour, material, highlights"),
-        // iOS-style folders (FolderGlassHook) are parked: hidden and not installed, see FolderGlassHook.ENABLED.
         header = "glass_preview", tabs = true,
         groups = listOf(
             Group(Txt("Вид", "Kind"), listOf(

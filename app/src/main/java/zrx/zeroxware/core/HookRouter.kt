@@ -1,7 +1,6 @@
 package zrx.zeroxware.core
 
 import zrx.zeroxware.applaunch.AppLaunchMotion
-import zrx.zeroxware.glass.FolderGlassHook
 import zrx.zeroxware.glass.GlassShader
 import zrx.zeroxware.glass.GlassStyleHook
 import zrx.zeroxware.google.CircleSearch
@@ -120,7 +119,6 @@ object HookRouter {
                 guarded("GoogleFeed") { GoogleFeed.install(loader) }
                 guarded("CircleSearch") { CircleSearch.installLauncher(loader) }
                 guarded("AppLaunchMotion") { AppLaunchMotion.install(loader) }
-                if (FolderGlassHook.ENABLED) guarded("FolderGlassHook") { FolderGlassHook.install(loader) }
             }
         }
     }

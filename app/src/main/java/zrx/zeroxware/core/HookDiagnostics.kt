@@ -107,7 +107,7 @@ object HookDiagnostics {
     fun feature(): String = Throwable().stackTrace.firstOrNull {
         it.className.startsWith("zrx.zeroxware.") &&
             it.className.substringAfterLast('.').substringBefore('$') !in
-            setOf("HookDiagnostics", "HookDiagnosticsKt", "HookBridge", "HookHelpers", "DiagnosticHook", "ClassWatcher")
+            setOf("HookDiagnostics", "HookDiagnosticsKt", "HookBridge", "DiagnosticHook", "ClassWatcher")
     }?.className?.substringAfterLast('.')?.substringBefore('$') ?: "entry"
 
     fun applied(feature: String, detail: String) = event(feature, "APPLIED", detail)
@@ -209,9 +209,6 @@ abstract class DiagnosticHook(priority: Int = 50) : XC_MethodHook(priority) {
     final override fun afterHookedMethod(param: MethodHookParam) {
         if (!noAfter) invokeSafe(param, false)
     }
-    fun invokeAfter(param: MethodHookParam) {
-        if (!noAfter) invokeSafe(param, false)
-    }
 
     private fun invokeSafe(param: MethodHookParam, before: Boolean) {
         val running = active.get()!!
@@ -279,25 +276,6 @@ object HookBridge {
         type.declaredConstructors.mapNotNull { constructor ->
             runCatching { hookMethod(constructor, callback) }.onFailure { log(it) }.getOrNull()
         }.toSet()
-}
-
-object HookHelpers {
-    fun findAndHookMethod(type: Class<*>, name: String, vararg parameters: Any?): XC_MethodHook.Unhook {
-        val callback = parameters.last() as XC_MethodHook
-        val types = parameters.dropLast(1).map { it as Class<*> }.toTypedArray()
-        val member = try { type.getDeclaredMethod(name, *types) } catch (e: NoSuchMethodException) {
-            HookDiagnostics.event(HookDiagnostics.feature(), "METHOD_MISSING", "${type.name}#$name(${types.joinToString { it.name }})", e)
-            throw e
-        }
-        member.isAccessible = true
-        return HookBridge.hookMethod(member, callback)
-    }
-    fun findAndHookConstructor(type: Class<*>, vararg parameters: Any?): XC_MethodHook.Unhook {
-        val callback = parameters.last() as XC_MethodHook
-        val types = parameters.dropLast(1).map { it as Class<*> }.toTypedArray()
-        val constructor = type.getDeclaredConstructor(*types).apply { isAccessible = true }
-        return HookBridge.hookMethod(constructor, callback)
-    }
 }
 
 /**
