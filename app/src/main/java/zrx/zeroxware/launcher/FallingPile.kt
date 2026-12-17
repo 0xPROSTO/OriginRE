@@ -123,7 +123,7 @@ internal class PileView(context: Context, private val shaker: Shaker) : View(con
         /**
          * Mass from the parts' area, but only its square root: a 4×2 widget weighs about four
          * icons, not seventeen. Sequential impulses cannot hold up large mass ratios, and a widget
-         * lying on icons used to press them into each other.
+         * lying on icons would press them into each other.
          */
         fun weigh(density: Float) {
             val area = parts.sumOf { (it.width * it.height).toDouble() }.toFloat()

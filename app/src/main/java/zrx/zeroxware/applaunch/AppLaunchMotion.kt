@@ -125,7 +125,7 @@ internal object AppLaunchMotion {
     const val THROW_DEFAULT = 100
     val THROWS = 0..200
     /**
-     * Which close: [STYLE_V1] is 2.4.0's (build 456): the card keeps its tilt to the last frames and
+     * Which close: [STYLE_V1], the first one, keeps the card's tilt to the last frames and
      * the icon comes in at its own proportions in the card's middle as the card fades around it;
      * [STYLE_V2] flies into the icon more softly and turns into it in its own outline. Opens are the same.
      */

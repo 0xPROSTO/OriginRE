@@ -2041,8 +2041,8 @@ internal object CoverSheet {
         /**
          * The cards on this sheet wear the home screen's glass under Like Apple ([GlassStyleHook.shellPane]).
          * Not in the lock screen look: those masks tone the glass by what lies behind it alone, and
-         * the expanded list over the light top of the wallpaper came out lighter than the stack (the
-         * user, build 542); the cards keep vivo's lock screen glass, as on its lock screen.
+         * the expanded list over the light top of the wallpaper comes out lighter than the stack; the
+         * cards keep vivo's lock screen glass, as on its lock screen.
          */
         private var shell = true
         /** The shade's cards (vivo set them up for it), and whether they have the lock screen look now. */

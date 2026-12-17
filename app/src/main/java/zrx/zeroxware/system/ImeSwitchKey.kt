@@ -168,8 +168,8 @@ object ImeSwitchKey {
      * (`mLastNavColor`, light from 194) when it has one, else a flag the system sends with the button
      * flags (16, `mIconUseBlackColor`) for the app below. Neither need be what lies under the buttons
      * when the keyboard draws its own background there: a keyboard drawn edge to edge may keep a
-     * bar colour in its window that is never shown. Build 509 read the background only with a clear
-     * bar colour, and the user still saw a dark globe. With [SETTING] on, the buttons follow the
+     * bar colour in its window that is never shown, and reading the background only when that
+     * colour is clear still leaves a dark globe there. With [SETTING] on, the buttons follow the
      * keyboard's background under the bar ([BarSample]) whatever the window's colour; where that is
      * translucent, or not read yet, vivo's choice stays. The background is read when vivo works the
      * tint out and each time the keyboard is shown (`onWindowShown`). The AOSP path follows the keyboard's own
@@ -217,9 +217,9 @@ object ImeSwitchKey {
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#calculateTargetDarkIntensity")
         // vivo works the tint out when it installs the bar, before the keyboard is ever on screen, at
-        // each input start, and when the bar colour or the app's bars change: build 510 read the
-        // background at the first, found nothing drawn and did not read again for a while. Read it
-        // each time the keyboard is shown too.
+        // each input start, and when the bar colour or the app's bars change. At the first nothing
+        // is drawn yet, and the next may not come for a while, so the background is read each time
+        // the keyboard is shown too.
         val shown = HookBridge.hookAllMethods(controller, "onWindowShown", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val self = param.thisObject

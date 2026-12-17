@@ -810,7 +810,7 @@ object ThemedIcons {
                 0f, 0f, 0f, 0f, 0f,
                 0f, 0f, 0f, 0f, 0f,
                 // Hard edge at half coverage: vivo's soft shadow around the plate (alpha up to
-                // ~120) used to pass and drew the glass rim as a frame around the whole bitmap.
+                // ~120) would pass and draw the glass rim as a frame around the whole bitmap.
                 0f, 0f, 0f, 8f, -960f
             )))
         }

@@ -258,8 +258,8 @@ internal object SheetLock {
             // a pull moves the stack with the finger, lays the rows out on the way and lands in the
             // state the first row was pulled to (switchStateByUserMoveUp). It takes it only with the
             // keyguard showing; over an unlocked phone the list picks its state at the let-go by the
-            // rows laid out in the stack, a couple: a pull led to the plain list and the expanded
-            // one took another (the user, build 542). The sheet's list follows.
+            // couple of rows laid out in the stack, so the plain and the expanded list end up in
+            // different states after the same pull. The sheet's list follows the finger too.
             HookBridge.hookMethod(controller.diagnosticMethod("diffScreensOnDeviceEnableFollow"), object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     if (active && lockedList?.get() != null) param.result = true
@@ -284,7 +284,7 @@ internal object SheetLock {
      * The keyguard plugin's dimen [name], px; null when it has none. Its id is looked up once for
      * the plugin's resources: by name it is a string search through the whole package, and vivo
      * asks for the stack's bottom ([bottom]) many times a frame while the stack follows the finger
-     * (a third of SystemUI's main thread on that pull, build 543).
+     * (a third of SystemUI's main thread on that pull).
      */
     private fun pluginDimen(name: String): Float? {
         val plugin = view(TIME)?.resources ?: return null
@@ -328,7 +328,7 @@ internal object SheetLock {
      * the list does not clip it there (`clipChildren` false). With few rows under the first plain
      * notification vivo leaves it to the shade's own check, which lets it show at that place, opaque,
      * its old text on it: for a moment while a card is dismissed, or until the next layout after an
-     * unlock (the user, build 544). Right after vivo shows or hides it (`updateAppearance`) the sheet
+     * unlock. Right after vivo shows or hides it (`updateAppearance`) the sheet
      * keeps it hidden while it is bound there; on its way to its place in the stack it shows as
      * vivo has it. Not before the draw: vivo lays the list out in a pre-draw listener of its own,
      * after the sheet's.

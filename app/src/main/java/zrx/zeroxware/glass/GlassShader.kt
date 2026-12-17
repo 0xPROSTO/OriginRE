@@ -401,15 +401,14 @@ internal object GlassShader {
      * The helpers put before vivo's function in the plain and the glowing glass: the corner the
      * point belongs to (radius, exponent), the real normal, and the tone.
      *
-     * The tone is iOS's shell glass (home screen, dock, control centre), measured on the user's
-     * own pictures right inside the edge against the backdrop right outside it: over a dark
+     * The tone is iOS's shell glass (home screen, dock, control centre), measured on iOS
+     * screenshots right inside the edge against the backdrop right outside it: over a dark
      * backdrop it lifts it by about 25 of 255 (13 becomes 37, 80 becomes 103), over a light one it
      * takes off 20 to 40 (198 becomes 160, 210 becomes 191), one rule for every size. Under Like
      * Apple the launcher's glass all wears the light masks of its big folders ([GlassStyleHook]),
      * which already lift a dark backdrop by about 20, so the pull goes to 0.27 at 0.26: on the
-     * phone 30 becomes about 55 and 200 about 168. Build 490 pulled to 0.58 at 0.35, after the
-     * user's pastel pictures (81 became 143): over dark trees 30 became 85, and the user found
-     * icons, folders and the dock white (build 491).
+     * phone 30 becomes about 55 and 200 about 168. A stronger pull (0.58 at 0.35, fitted on pastel
+     * backdrops) turns 30 into 85 over a dark wallpaper: icons, folders and the dock read as white.
      * Half of the pull follows the pixel, half the element's mean [m] (two points across it), so
      * detail stays and the whole element moves together.
      */

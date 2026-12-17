@@ -95,7 +95,7 @@ internal object GlassStyleHook {
     /**
      * The shell glass of each theme ([shell]): the grey of its one plain mask, the percent of the
      * backdrop it lets through by default, and the share of the backdrop's colour it keeps.
-     * iOS 26 at the edges of its icons (the user's samples): Clear Light 20 lighter than an even
+     * iOS 26 at the edges of its icons (measured on screenshots): Clear Light 20 lighter than an even
      * backdrop of 162 with the colour at 0.86-0.9 (a fit over its darker parts, 0.61 x + 85, takes in
      * their lighter blur and comes out milky), Clear Dark 0.29 x + 30 with the colour at 0.68.
      */
@@ -667,8 +667,8 @@ internal object GlassStyleHook {
      * those as children of a batch (MaterialEffectManager.S): the page's ShortcutAndWidgetContainer
      * draws all their shapes with its own material (no edge light) through its batch shader
      * (`uLiquidGlass_Params`), which [GlassShader] does not replace: vivo's lens, no fringes, no
-     * tone but the masks' ([shell]). Icons drawn with Like Apple's glass looked another material
-     * beside them (the user, builds 489 to 493); the batch itself cannot take an icon, whose glass
+     * tone but the masks' ([shell]). Icons drawn with Like Apple's glass look like another material
+     * beside them; the batch itself cannot take an icon, whose glass
      * is a region of the view (the plate without the label), so [GlassShader] draws that glass for
      * them instead.
      *
@@ -737,10 +737,10 @@ internal object GlassStyleHook {
      * (black at 0.35: 0.6 x + 15), so the home screen and the shade had three tones. vivo's
      * material shader mixes a plain mask linearly (fusionCompute, fusion 0: mix(backdrop, mask,
      * opacity)) for the batch and every glass alike, so one mask gives one tone everywhere (grey
-     * 150 at 0.4 gave 0.6 x + 60 on the bench to the level). Its grey and opacity are the user's
-     * theme and transparency ([Apple]): the clear theme lifts the dark a little and lowers the
-     * light (grey 150 at 0.4 and grey 136 at 0.28 still read as white over the dark trees of the
-     * user's wallpaper, builds 497 and 498), the light and dark ones are iOS 26's Clear Light and
+     * 150 at 0.4 gave 0.6 x + 60 on the bench to the level). Its grey and opacity come from the
+     * chosen theme and transparency ([Apple]): the clear theme lifts the dark a little and lowers the
+     * light (grey 150 at 0.4 and grey 136 at 0.28 still read as white over a dark wallpaper), the
+     * light and dark ones are iOS 26's Clear Light and
      * Clear Dark. The saturation (HSL, before the masks) gives the colour back. The home screen's
      * glass takes the icon tint over the tint of all of it.
      *
@@ -911,11 +911,10 @@ internal object GlassStyleHook {
      * cards' own recipe ([cardGlass]) with the shell masks, drawn by [GlassShader]'s own body with
      * its fringes ([toneless]). vivo gives them presets of its materialsdk (413 / 414: F2F2F2 at
      * 0.16 in max and 262626 at 0.16 in colour dodge, blur 0.04, lens 160 / 56, `BlurMaterial`),
-     * which the framework resolves inside and which stayed milky and frosted (the user, build 526).
-     * Neither the shell masks over the preset (`setMaterialMaskFusion`, drawn as vivo's folders,
-     * build 527) nor a customized look at the lock screen's blur 0.4 over it (build 528, eight
-     * times the cards' blur) was the cards' glass (the user): a trace of both showed the cards with
-     * style 0, not a preset. Kept as vivo has them: the control center's blurred background, plain
+     * which the framework resolves inside and which stay milky and frosted. Neither the shell masks
+     * over the preset (`setMaterialMaskFusion`, drawn as vivo's folders) nor a customized look at the
+     * lock screen's blur 0.4 over it (eight times the cards' blur) gives the cards' glass: a trace of
+     * both showed the cards with style 0, not a preset. Kept as vivo has them: the control center's blurred background, plain
      * blurs (no masks), state fills (an active tile, a slider's level) and glass SurfaceFlinger draws.
      */
     private val systemShell = Collections.newSetFromMap(Collections.synchronizedMap(WeakHashMap<View, Boolean>()))

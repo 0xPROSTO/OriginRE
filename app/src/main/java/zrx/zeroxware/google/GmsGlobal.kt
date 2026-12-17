@@ -105,7 +105,7 @@ object GmsGlobal {
     /**
      * On system_server's main thread: the first value is the boot's, later ones restart Play services.
      * At boot the two keys arrive one after the other; until both are read the state is not known yet
-     * (build 519 took the second read for a change).
+     * (otherwise the second read would look like a change and restart Play services).
      */
     private fun changed() {
         if (!ServerSettings.loaded(SETTING) || !ServerSettings.loaded(HookDiagnostics.killSwitch(FEATURE))) return

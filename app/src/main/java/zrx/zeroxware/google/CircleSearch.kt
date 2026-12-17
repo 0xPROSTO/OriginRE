@@ -319,7 +319,7 @@ object CircleSearch {
     /**
      * ART on Android 17 refuses to set a static final field even when it is accessible, as the JDK
      * does ("Cannot set public static final field … Build.MANUFACTURER"), and clearing `final` on
-     * the [Field] object does not help: build 512 and before never showed Google a Pixel. A static
+     * the [Field] object does not help either. A static
      * field lives in its [Class] object at the field's offset, which ART's Unsafe writes as is.
      */
     private fun setStatic(field: Field, value: Any?) {

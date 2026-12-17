@@ -317,7 +317,7 @@ object OriginOs7IconHook {
 
     /**
      * The icon settings, read once and kept until one of them changes: binds come by the dozen
-     * on every launcher start and each used to query ~13 settings.
+     * on every launcher start, and each would query ~13 settings otherwise.
      */
     internal object IconOptions {
         private val keys = listOf(LiveIconPack.SETTING_PACK, Keys.THEMED_ICONS, Keys.MONET_SCALE, Keys.GLASS_KEEP_ICONS, Keys.GLASS_DOCK_DIM, Keys.GLASS_WIDGETS,

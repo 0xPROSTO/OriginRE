@@ -34,8 +34,7 @@ import zrx.zeroxware.core.SettingCache
  *
  * The rest of a row is switched part by part: system apps' own icons, avatars (conversation and
  * sender pictures, and the large icon vivo shows in the app icon's place) and media previews (big
- * pictures, thumbnails, images in messages). They turn monochrome and see-through. vivo's own
- * glass material under them (a liquid glass switch) was tried and removed at the user's request.
+ * pictures, thumbnails, images in messages). They turn monochrome and see-through.
  * A row is decorated whenever it is set up or updated: an update reuses its views (messaging rows
  * even recycle their message groups), which came back in colour otherwise.
  * The settings ask for a SystemUI restart, so they are read once.
