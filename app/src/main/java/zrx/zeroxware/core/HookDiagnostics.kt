@@ -179,14 +179,18 @@ fun Class<*>.diagnosticMethod(name: String, vararg types: Class<*>?): java.lang.
  * The per-call path is allocation-light: keys are built once per hooked member, CALLBACK and
  * VALUE_CHANGED are recorded once, and nothing is read from Settings here.
  */
-abstract class DiagnosticHook(priority: Int = 50) : XC_MethodHook(priority) {
+/**
+ * [owner] names the feature the hook belongs to (its kill switch and its group on the hook status
+ * screen); left out, it is the class that creates the hook.
+ */
+abstract class DiagnosticHook(priority: Int = 50, owner: String? = null) : XC_MethodHook(priority) {
     companion object {
         private val active = ThreadLocal.withInitial { HashSet<DiagnosticHook>(4) }
         private val earlyField by lazy {
             runCatching { MethodHookParam::class.java.getDeclaredField("returnEarly").apply { isAccessible = true } }.getOrNull()
         }
     }
-    internal val feature = HookDiagnostics.feature()
+    internal val feature = owner ?: HookDiagnostics.feature()
     private class State(val key: String) {
         @Volatile var failures = 0
         @Volatile var called = false
