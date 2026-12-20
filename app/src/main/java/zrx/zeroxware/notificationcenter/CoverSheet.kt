@@ -643,12 +643,16 @@ internal object CoverSheet {
             it.invalidate() // the clock it draws may have been switched for the anime one
         }
         hideVivoTitles(panelView, search = true)
-        lockLook = SheetLock.on() && SheetLock.prepare(panelView, holder, stack?.get())
+        // vivo lays its lock screen out upright only: in landscape its views would stand where they
+        // stand upright (the clock and widgets in a corner, the list below the screen), so the sheet is its own.
+        lockLook = SheetLock.on() && !landscape(panelView) && SheetLock.prepare(panelView, holder, stack?.get())
         if (!glassOnly()) SheetWallpaper.load(holder.context)
         prepareClock(holder, height)
         guardTitles(panelView)
         return true
     }
+
+    private fun landscape(view: View) = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     /** No wallpaper on the sheet: the lock screen look always has one. */
     private fun glassOnly() = !lockLook && SettingCache.on(GLASS_ONLY)
