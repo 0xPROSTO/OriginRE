@@ -614,7 +614,9 @@ internal object CoverSheet {
                     // The other half: its first row level with the clock's top, the clock not over it.
                     val width = screenWidth(panelView)
                     SheetList.beside(it, width / 2, width * (if (side == CLOCK_LEFT) 0.75f else 0.25f))
-                    SheetList.show(it, (CLOCK_TOP_DP * density).toInt(), exact = true, middle = true)
+                    // Its rows' middle level with the clock's and the widgets' ([clockY]).
+                    val bottom = panelView.resources.displayMetrics.heightPixels - ASIDE_BOTTOM_DP * density
+                    SheetList.show(it, (CLOCK_TOP_DP * density).toInt(), exact = true, middle = (CLOCK_TOP_DP * density + bottom) / 2f)
                 }
                 else -> SheetList.show(it, (FIRST_ROW_DP * density).toInt() + clockGrowth(density))
             }

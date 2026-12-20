@@ -93,8 +93,8 @@ internal object SheetList {
     private var padding: (() -> Float?)? = null
     /** [top] is the padding itself, also below vivo's (beside the clock: vivo's landscape padding is for a list under its header). */
     private var exact = false
-    /** The rows stand in the middle of the list's height, not at its bottom (beside the clock, [show]). */
-    private var middle = false
+    /** The rows' middle stands this far down the list, not at its bottom (beside the clock, [show]); NaN: at its bottom. */
+    private var middle = Float.NaN
     /** The room above the first row and how far the list scrolls with it, px. */
     private var spacer = 0
     private var range = 0
@@ -182,10 +182,10 @@ internal object SheetList {
     /**
      * The sheet comes: [stack]'s first row goes [top] px down (at least, unless [exact]), its
      * heading makes way. In the lock screen look [padding] gives the top padding, and the list is
-     * vivo's lock screen list. [middle]: a list shorter than its height stands in its middle,
-     * whatever [BOTTOM] says.
+     * vivo's lock screen list. [middle]: a list shorter than its height has its middle this far
+     * down it (as near as it fits), whatever [BOTTOM] says.
      */
-    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null, exact: Boolean = false, middle: Boolean = false) {
+    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null, exact: Boolean = false, middle: Float = Float.NaN) {
         if (list?.get() !== stack) {
             list = WeakReference(stack)
             baseBottom = -1
@@ -194,8 +194,8 @@ internal object SheetList {
         on = true
         this.padding = padding
         this.exact = exact
-        bottom = fields != null && padding == null && (middle || SettingCache.on(BOTTOM))
-        this.middle = middle && bottom
+        bottom = fields != null && padding == null && (!middle.isNaN() || SettingCache.on(BOTTOM))
+        this.middle = if (bottom) middle else Float.NaN
         this.top = top
         hideHeading(stack)
         pad()
@@ -246,7 +246,7 @@ internal object SheetList {
         bottom = false
         padding = null
         exact = false
-        middle = false
+        middle = Float.NaN
         spacer = 0
         range = 0
         val stack = list?.get()
@@ -326,7 +326,7 @@ internal object SheetList {
         val below = max(baseBottom, below(stack, f.clearAll.get(stack) as? View, height))
         val above = when {
             area <= 0 -> 0
-            middle -> max(0, (area - rows - below) / 2)
+            !middle.isNaN() -> (middle - (height - area) - rows / 2f).toInt().coerceIn(0, max(0, area - rows - below))
             else -> above(area, area - rows - below)
         }
         val scroll = max(0, rows + above + below - area)
