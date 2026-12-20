@@ -220,6 +220,9 @@ internal object CoverSheet {
     /** Beside the list ([LANDSCAPE]) vivo's widgets keep this far from the bottom edge and from their half's sides, dp. */
     private const val ASIDE_BOTTOM_DP = 16f
     private const val ASIDE_SIDE_DP = 8f
+    /** Between the clock and vivo's widgets under it, dp; smaller than this share of their size, the widgets are left out. */
+    private const val WIDGETS_GAP_DP = 12f
+    private const val WIDGETS_LEAST = 0.4f
     /** The big clock's date and time keep this far from the screen's sides (or their half's), dp. */
     private const val CLOCK_SIDE_DP = 12f
     /**
@@ -289,6 +292,8 @@ internal object CoverSheet {
     private var side = CLOCK_MIDDLE
     /** The middle of the clock across the holder (and the pane), px; NaN: the middle of the screen. */
     private var clockX = Float.NaN
+    /** Beside the list ([side]) the clock and the widgets under it come down this far to stand in the middle of the screen's height, px. */
+    private var clockY = 0f
     /** A press on the lock screen look's torch or camera button ([lockSwipe]): where it went down, null for none. */
     private var toolFrom: Pair<Float, Float>? = null
     /** That button: 1 the left one, 2 the right one. */
@@ -609,7 +614,7 @@ internal object CoverSheet {
                     // The other half: its first row level with the clock's top, the clock not over it.
                     val width = screenWidth(panelView)
                     SheetList.beside(it, width / 2, width * (if (side == CLOCK_LEFT) 0.75f else 0.25f))
-                    SheetList.show(it, (CLOCK_TOP_DP * density).toInt(), exact = true)
+                    SheetList.show(it, (CLOCK_TOP_DP * density).toInt(), exact = true, middle = true)
                 }
                 else -> SheetList.show(it, (FIRST_ROW_DP * density).toInt() + clockGrowth(density))
             }
@@ -678,16 +683,27 @@ internal object CoverSheet {
         side = if (lockLook || !landscape(panelView)) CLOCK_MIDDLE
             else SettingCache.int(LANDSCAPE, CLOCK_MIDDLE).takeIf { it == CLOCK_LEFT || it == CLOCK_RIGHT } ?: CLOCK_MIDDLE
         clockX = if (side == CLOCK_MIDDLE) Float.NaN else screenWidth(holder) * (if (side == CLOCK_LEFT) 0.25f else 0.75f)
+        clockY = 0f
         if (!glassOnly()) SheetWallpaper.load(holder.context)
-        prepareClock(holder, height)
+        // vivo's lock screen widgets under the clock, as on an iPad's lock screen held sideways;
+        // the clock with them stands in the middle of the screen's height.
+        val widgets = if (side != CLOCK_MIDDLE) SheetLock.widgets(panelView) else null
+        var fit = 0f
+        var widgetsTop = 0f
         if (side != CLOCK_MIDDLE) {
-            // vivo's lock screen widgets under the clock, as on an iPad's lock screen held sideways.
             val metrics = holder.resources.displayMetrics
             val density = metrics.density
-            val top = LIST_TOP_DP * density + clockGrowth(density)
-            SheetLock.aside(panelView, holder, clockX, top, metrics.heightPixels - top - ASIDE_BOTTOM_DP * density,
-                metrics.widthPixels / 2f - 2f * ASIDE_SIDE_DP * density)
+            val clockEnd = LIST_TOP_DP * density + clockGrowth(density)
+            widgetsTop = clockEnd + WIDGETS_GAP_DP * density
+            val bottom = metrics.heightPixels - ASIDE_BOTTOM_DP * density
+            fit = widgets?.let {
+                min(1f, min((bottom - widgetsTop) / it.height(), (metrics.widthPixels / 2f - 2f * ASIDE_SIDE_DP * density) / it.width()))
+            }?.takeIf { it >= WIDGETS_LEAST } ?: 0f
+            val end = if (widgets != null && fit > 0f) widgetsTop + widgets.height() * fit else clockEnd
+            clockY = max(0f, (bottom - end) / 2f)
         }
+        prepareClock(holder, height)
+        if (widgets != null && fit > 0f) SheetLock.aside(panelView, holder, clockX, widgetsTop + clockY, fit, widgets)
         guardTitles(panelView)
         return true
     }
@@ -797,7 +813,7 @@ internal object CoverSheet {
             }
         }
         fitClock(clock)
-        clock.translationY = CLOCK_TOP_DP * density - height
+        clock.translationY = CLOCK_TOP_DP * density + clockY - height
         clock.visibility = View.VISIBLE
         holder.place(clock, 1)
     }
@@ -1152,7 +1168,7 @@ internal object CoverSheet {
         }
         SheetLock.apply(panelView, offset, fade)
         clockView?.get()?.takeIf { it.visibility == View.VISIBLE }?.let {
-            val top = CLOCK_TOP_DP * it.resources.displayMetrics.density
+            val top = CLOCK_TOP_DP * it.resources.displayMetrics.density + clockY
             it.translationY = top + offset - lift
             it.follow(top)
             it.alpha = fade * clockAlpha(it)
@@ -1174,7 +1190,7 @@ internal object CoverSheet {
         pane?.get()?.let { it.lift(up, clockAlpha(it)) }
         val panelView = panel?.get() ?: return
         clockView?.get()?.takeIf { it.visibility == View.VISIBLE }?.let {
-            it.translationY = CLOCK_TOP_DP * it.resources.displayMetrics.density - (1f - s.coerceIn(0f, 1.02f)) * panelView.height - up
+            it.translationY = CLOCK_TOP_DP * it.resources.displayMetrics.density + clockY - (1f - s.coerceIn(0f, 1.02f)) * panelView.height - up
             it.alpha = fade(panelView) * clockAlpha(it)
         }
     }
@@ -1422,7 +1438,7 @@ internal object CoverSheet {
         pane.getLocationOnScreen(at)
         // The pane draws shifted down by its reach above the screen.
         val px = x - at[0]
-        val py = y - at[1] - pane.extra + lift
+        val py = y - at[1] - pane.extra + lift - clockY
         fun RectF.near() = !isEmpty && px >= left - pad && px <= right + pad && py >= top - pad && py <= bottom + pad
         return when {
             pane.dateBox.near() -> Tap.DATE
@@ -1594,6 +1610,7 @@ internal object CoverSheet {
         lockLook = false
         side = CLOCK_MIDDLE
         clockX = Float.NaN
+        clockY = 0f
         toolFrom = null
         toolTracker?.recycle()
         toolTracker = null
@@ -2028,7 +2045,7 @@ internal object CoverSheet {
                 return
             }
             if (clockAlpha <= 0f) return
-            canvas.translate(0f, extra - lift)
+            canvas.translate(0f, extra - lift + clockY)
             drawClock(canvas, width.toFloat(), 1f - wall.coerceIn(0f, 1f))
         }
 

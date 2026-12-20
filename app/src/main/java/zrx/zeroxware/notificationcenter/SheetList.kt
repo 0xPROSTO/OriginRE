@@ -93,6 +93,8 @@ internal object SheetList {
     private var padding: (() -> Float?)? = null
     /** [top] is the padding itself, also below vivo's (beside the clock: vivo's landscape padding is for a list under its header). */
     private var exact = false
+    /** The rows stand in the middle of the list's height, not at its bottom (beside the clock, [show]). */
+    private var middle = false
     /** The room above the first row and how far the list scrolls with it, px. */
     private var spacer = 0
     private var range = 0
@@ -180,9 +182,10 @@ internal object SheetList {
     /**
      * The sheet comes: [stack]'s first row goes [top] px down (at least, unless [exact]), its
      * heading makes way. In the lock screen look [padding] gives the top padding, and the list is
-     * vivo's lock screen list.
+     * vivo's lock screen list. [middle]: a list shorter than its height stands in its middle,
+     * whatever [BOTTOM] says.
      */
-    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null, exact: Boolean = false) {
+    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null, exact: Boolean = false, middle: Boolean = false) {
         if (list?.get() !== stack) {
             list = WeakReference(stack)
             baseBottom = -1
@@ -191,7 +194,8 @@ internal object SheetList {
         on = true
         this.padding = padding
         this.exact = exact
-        bottom = fields != null && padding == null && SettingCache.on(BOTTOM)
+        bottom = fields != null && padding == null && (middle || SettingCache.on(BOTTOM))
+        this.middle = middle && bottom
         this.top = top
         hideHeading(stack)
         pad()
@@ -242,6 +246,7 @@ internal object SheetList {
         bottom = false
         padding = null
         exact = false
+        middle = false
         spacer = 0
         range = 0
         val stack = list?.get()
@@ -319,7 +324,11 @@ internal object SheetList {
         val area = height - max(f.introPadding.getInt(stack), f.topPadding.getInt(ambient))
         val rows = ceil(f.content.getFloat(stack)).toInt()
         val below = max(baseBottom, below(stack, f.clearAll.get(stack) as? View, height))
-        val above = if (area > 0) above(area, area - rows - below) else 0
+        val above = when {
+            area <= 0 -> 0
+            middle -> max(0, (area - rows - below) / 2)
+            else -> above(area, area - rows - below)
+        }
         val scroll = max(0, rows + above + below - area)
         val padding = max(0, area - rows + if (scroll > 0) scroll else -1)
         if (above == spacer && scroll == range && padding == set) return

@@ -95,6 +95,8 @@ internal object SheetLock {
     private const val FLING_PX_S = 5000f
     private const val LIFT_BACK_MS = 380L
     private const val BOTTOM_INFO = "bottom_info_container"
+    /** The widgets' glass in their container: the container, its group, a widget's frame, its glass. */
+    private const val WIDGET_DEPTH = 3
     private const val CARRIER = "keyguard_carrier_container"
     private val NAMES = setOf(HOST, TIME, WIDGETS, TOOLS, LEFT_TOOL, RIGHT_TOOL, BOTTOM_INFO, CARRIER)
 
@@ -394,12 +396,40 @@ internal object SheetLock {
     }
 
     /**
-     * The landscape sheet with its clock to one side ([CoverSheet.LANDSCAPE]): vivo's lock screen
-     * widgets under the clock, their top middle at ([x], [top]) in [holderView], made smaller to
-     * fit [room] px down and [width] px across. vivo lays them out upright only, as the lock
-     * screen stands; they are drawn as laid out there. False when there are none.
+     * vivo's lock screen widgets for the landscape sheet with its clock to one side
+     * ([CoverSheet.LANDSCAPE]): where they lie in their container, px, or null when none is shown.
+     * vivo lays them out upright only, as the lock screen stands, in a container with room for
+     * more rows than it holds: the sheet places them by the widgets themselves.
      */
-    fun aside(panelView: View, holderView: ViewGroup, x: Float, top: Float, room: Float, width: Float): Boolean {
+    fun widgets(panelView: View): RectF? {
+        if (active || !find(panelView)) return null
+        val source = view(WIDGETS)?.takeIf { it.width > 0 && it.height > 0 && it.visibility == View.VISIBLE } ?: return null
+        val bounds = RectF()
+        union(source as? ViewGroup ?: return null, 0f, 0f, WIDGET_DEPTH, bounds)
+        return bounds.takeUnless { it.isEmpty }
+    }
+
+    /**
+     * Adds the shown views [depth] levels under [group] (or the ones without children above
+     * that) to [out], in [group]'s coordinates moved by ([x], [y]).
+     */
+    private fun union(group: ViewGroup, x: Float, y: Float, depth: Int, out: RectF) {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child.visibility != View.VISIBLE || child.width <= 0 || child.height <= 0) continue
+            val left = x + child.left - group.scrollX
+            val top = y + child.top - group.scrollY
+            if (depth <= 1 || child !is ViewGroup || child.childCount == 0) out.union(left, top, left + child.width, top + child.height)
+            else union(child, left, top, depth - 1, out)
+        }
+    }
+
+    /**
+     * Draws the widgets ([widgets]: [bounds] in their container) under the landscape sheet's
+     * clock: their top middle at ([x], [top]) in [holderView], [fit] of their size. False when
+     * there are none.
+     */
+    fun aside(panelView: View, holderView: ViewGroup, x: Float, top: Float, fit: Float, bounds: RectF): Boolean {
         if (active || !find(panelView)) return false
         val source = view(WIDGETS)?.takeIf { it.width > 0 && it.height > 0 && it.visibility == View.VISIBLE } ?: run {
             HookDiagnostics.event(TAG, "NOT_FOUND", "widgets beside the list")
@@ -411,12 +441,11 @@ internal object SheetLock {
             widgetMirror = WeakReference(it)
         }
         mirror.set(panelView, view(HOST), listOf(source))
-        val fit = min(1f, min(room / source.height, width / source.width)).coerceAtLeast(0f)
-        mirror.anchor(x, top, fit)
+        mirror.anchor(x, top, fit, bounds)
         below(holderView, mirror, panelView)
         mirror.visibility = View.VISIBLE
         aside = true
-        HookDiagnostics.applied(TAG, "widgets beside the list: ${source.width}x${source.height} fit=$fit")
+        HookDiagnostics.applied(TAG, "widgets beside the list: $bounds in ${source.width}x${source.height} fit=$fit top=$top")
         return true
     }
 
@@ -887,10 +916,11 @@ internal object SheetLock {
         private var host: WeakReference<View>? = null
         private val at = FloatArray(2)
         private var stamp = 0
-        /** Drawn with its top middle here, [fit] of its size, in place of where vivo lays it out ([anchor]); NaN: where vivo has it. */
+        /** Drawn with the top middle of [focus] here, [fit] of its size, in place of where vivo lays it out ([anchor]); NaN: where vivo has it. */
         private var anchorX = Float.NaN
         private var anchorY = 0f
         private var fit = 1f
+        private val focus = RectF()
 
         init {
             CoverSheet.keepColors(this)
@@ -910,11 +940,15 @@ internal object SheetLock {
             invalidate()
         }
 
-        /** The source is drawn with its top middle at ([x], [y]), [fit] of its size, whatever vivo's own place and moves. */
-        fun anchor(x: Float, y: Float, fit: Float) {
+        /**
+         * The source is drawn with the top middle of [part] (in the source) at ([x], [y]), [fit]
+         * of its size, whatever vivo's own place and moves.
+         */
+        fun anchor(x: Float, y: Float, fit: Float, part: RectF) {
             anchorX = x
             anchorY = y
             this.fit = fit
+            focus.set(part)
             invalidate()
         }
 
@@ -997,7 +1031,7 @@ internal object SheetLock {
                     canvas.translate(at[0] + panel.left - left + dx, at[1] + panel.top - top + dy)
                     canvas.concat(view.matrix)
                 } else {
-                    canvas.translate(anchorX - view.width * fit / 2f, anchorY)
+                    canvas.translate(anchorX - focus.centerX() * fit, anchorY - focus.top * fit)
                     canvas.scale(fit, fit)
                 }
                 if (alpha < 1f) canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), (255 * alpha).toInt())
