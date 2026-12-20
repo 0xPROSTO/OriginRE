@@ -220,6 +220,8 @@ internal object CoverSheet {
     /** Beside the list ([LANDSCAPE]) vivo's widgets keep this far from the bottom edge and from their half's sides, dp. */
     private const val ASIDE_BOTTOM_DP = 16f
     private const val ASIDE_SIDE_DP = 8f
+    /** The big clock's date and time keep this far from the screen's sides (or their half's), dp. */
+    private const val CLOCK_SIDE_DP = 12f
     /**
      * The bottom edge: windows over the shade's take touches there (vivo's gesture bar, gesture
      * apps' strips), so a swipe up from it is caught by an input monitor of the sheet's ([Edge]), dp.
@@ -605,7 +607,7 @@ internal object CoverSheet {
                 lockLook -> SheetList.show(it, 0, SheetLock::listPadding)
                 side != CLOCK_MIDDLE -> {
                     // The other half: its first row level with the clock's top, the clock not over it.
-                    val width = (panelView.parent as? View)?.width ?: panelView.width
+                    val width = screenWidth(panelView)
                     SheetList.beside(it, width / 2, width * (if (side == CLOCK_LEFT) 0.75f else 0.25f))
                     SheetList.show(it, (CLOCK_TOP_DP * density).toInt(), exact = true)
                 }
@@ -673,22 +675,30 @@ internal object CoverSheet {
         // vivo lays its lock screen out upright only: in landscape its views would stand where they
         // stand upright (the clock and widgets in a corner, the list below the screen), so the sheet is its own.
         lockLook = SheetLock.on() && !landscape(panelView) && SheetLock.prepare(panelView, holder, stack?.get())
-        side = if (lockLook || !landscape(panelView) || holder.width <= 0) CLOCK_MIDDLE
+        side = if (lockLook || !landscape(panelView)) CLOCK_MIDDLE
             else SettingCache.int(LANDSCAPE, CLOCK_MIDDLE).takeIf { it == CLOCK_LEFT || it == CLOCK_RIGHT } ?: CLOCK_MIDDLE
-        clockX = if (side == CLOCK_MIDDLE) Float.NaN else holder.width * (if (side == CLOCK_LEFT) 0.25f else 0.75f)
+        clockX = if (side == CLOCK_MIDDLE) Float.NaN else screenWidth(holder) * (if (side == CLOCK_LEFT) 0.25f else 0.75f)
         if (!glassOnly()) SheetWallpaper.load(holder.context)
         prepareClock(holder, height)
         if (side != CLOCK_MIDDLE) {
             // vivo's lock screen widgets under the clock, as on an iPad's lock screen held sideways.
-            val density = holder.resources.displayMetrics.density
+            val metrics = holder.resources.displayMetrics
+            val density = metrics.density
             val top = LIST_TOP_DP * density + clockGrowth(density)
-            SheetLock.aside(panelView, holder, clockX, top, holder.height - top - ASIDE_BOTTOM_DP * density, holder.width / 2f - 2f * ASIDE_SIDE_DP * density)
+            SheetLock.aside(panelView, holder, clockX, top, metrics.heightPixels - top - ASIDE_BOTTOM_DP * density,
+                metrics.widthPixels / 2f - 2f * ASIDE_SIDE_DP * density)
         }
         guardTitles(panelView)
         return true
     }
 
     private fun landscape(view: View) = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /**
+     * The screen's width as it stands now, px. Turned sideways while the shade was away, its
+     * window is still laid out upright as the sheet comes ([prepare]): its views' sizes are the old ones.
+     */
+    private fun screenWidth(view: View) = view.resources.displayMetrics.widthPixels
 
     /** No wallpaper on the sheet: the lock screen look always has one. */
     private fun glassOnly() = !lockLook && SettingCache.on(GLASS_ONLY)
@@ -776,8 +786,8 @@ internal object CoverSheet {
         // The panel cuts the clock off at its view's bottom: past the slider's end the girls reach below it.
         val tall = if (clockScale() * 100f > CLOCK_SCALES.last) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
         // Sideways with the clock to one side ([LANDSCAPE]): the girls stand in the middle of its half.
-        val wide = if (side == CLOCK_MIDDLE) ViewGroup.LayoutParams.MATCH_PARENT else holder.width / 2
-        val start = if (side == CLOCK_RIGHT) holder.width / 2 else 0
+        val wide = if (side == CLOCK_MIDDLE) ViewGroup.LayoutParams.MATCH_PARENT else screenWidth(holder) / 2
+        val start = if (side == CLOCK_RIGHT) screenWidth(holder) / 2 else 0
         (clock.layoutParams as? FrameLayout.LayoutParams)?.let {
             if (it.height != tall || it.width != wide || it.leftMargin != start) {
                 it.height = tall
@@ -814,7 +824,8 @@ internal object CoverSheet {
         val scale = clockScale()
         if (scale <= 1f) return 0
         val span = if (SettingCache.on(ANIME)) animeRoom() else DATE_DP * DATE_CAP + TIME_GAP_DP + TIME_DP * DIGIT_HEIGHT
-        val most = (panel?.get()?.height ?: 0) * CLOCK_GROWTH_MOST
+        // The screen's height, not the panel's: turned sideways the panel is still laid out upright as the sheet comes.
+        val most = (panel?.get()?.resources?.displayMetrics?.heightPixels ?: 0) * CLOCK_GROWTH_MOST
         return ((scale - 1f) * span * density).let { if (most > 0f) min(it, most) else it }.toInt()
     }
 
@@ -2044,6 +2055,10 @@ internal object CoverSheet {
             datePaint.textSize = DATE_DP * scale * density
             timePaint.textSize = TIME_DP * scale * density
             timePaint.letterSpacing = -0.02f
+            // A long date or a big clock keeps within the screen, or within its half of it ([LANDSCAPE]).
+            val room = screenWidth(this) * (if (clockX.isNaN()) 1f else 0.5f) - 2f * CLOCK_SIDE_DP * density
+            datePaint.measureText(date).let { if (it > room) datePaint.textSize *= room / it }
+            timePaint.measureText(time).let { if (it > room) timePaint.textSize *= room / it }
             val dateBaseline = (DATE_BASELINE_DP - DATE_DP * DATE_CAP * (1f - scale)) * density
             val timeBaseline = dateBaseline + TIME_GAP_DP * scale * density + timePaint.textSize * DIGIT_HEIGHT
             // Sideways the clock may stand in a half of the screen ([LANDSCAPE]).
