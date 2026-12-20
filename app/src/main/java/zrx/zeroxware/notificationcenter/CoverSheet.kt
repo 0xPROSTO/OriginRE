@@ -250,6 +250,8 @@ internal object CoverSheet {
     private var tapOn: Tap? = null
     /** The down time of the last touch the shade window got: the edge monitor leaves that one to [swipe]. */
     private var windowDown = 0L
+    /** The touch went down beside the cards: the x shift that brings it into the list's side ([besideShift]); 0 otherwise. */
+    private var beside = 0f
 
     private enum class Tap { CLOCK, DATE }
 
@@ -428,6 +430,7 @@ internal object CoverSheet {
                     val event = param.args[0] as? MotionEvent ?: return
                     // The cancel sent from swipe() comes back here: this hook skips its own reentry.
                     if (swipe(view, event)) param.result = true
+                    else if (beside != 0f) shifted(view, event, beside)?.let { param.result = it }
                 }
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "shade window touches", it) }
@@ -1148,6 +1151,7 @@ internal object CoverSheet {
             MotionEvent.ACTION_DOWN -> {
                 own = Float.NaN
                 swallow = false
+                beside = 0f
                 tapOn = null
                 toolFrom = null
                 windowDown = event.downTime
@@ -1168,7 +1172,8 @@ internal object CoverSheet {
                     return true
                 }
                 lockSwipe(window, event)?.let { return it }
-                swipeFrom = if (openOrOpening() && offCards(event.rawX, event.rawY)) event.rawX to event.rawY else null
+                if (openOrOpening()) beside = besideShift(event.rawX, event.rawY)
+                swipeFrom = if (beside == 0f && openOrOpening() && offCards(event.rawX, event.rawY)) event.rawX to event.rawY else null
                 if (swipeFrom != null) tapOn = tapTarget(event.rawX, event.rawY)
                 return false
             }
@@ -1433,12 +1438,21 @@ internal object CoverSheet {
         val at = IntArray(2)
         list.getLocationOnScreen(at)
         if (x < at[0] || x >= at[0] + list.width) return true
+        val cards = shownCards(list) ?: return true
+        return y < cards[1] || y >= cards[3]
+    }
+
+    /**
+     * Where the cards [list] shows are on screen: the left and right of the widest, the top of the
+     * first shown and the bottom of the last; null with none shown.
+     */
+    private fun shownCards(list: ViewGroup): IntArray? {
+        val at = IntArray(2)
+        list.getLocationOnScreen(at)
         val clip = list.clipBounds
         val shownTop = at[1] + (clip?.top ?: 0)
         val shownBottom = at[1] + (clip?.bottom ?: list.height)
-        // From the top of the first card shown to the bottom of the last one.
-        var first = Int.MAX_VALUE
-        var last = Int.MIN_VALUE
+        val span = intArrayOf(Int.MAX_VALUE, Int.MAX_VALUE, Int.MIN_VALUE, Int.MIN_VALUE)
         for (i in 0 until list.childCount) {
             val row = list.getChildAt(i)
             // A row vivo hides (alpha 0: the lock screen list folded into its pill) is no card.
@@ -1449,10 +1463,49 @@ internal object CoverSheet {
             val top = max(at[1], shownTop)
             val bottom = min(at[1] + height, shownBottom)
             if (top >= bottom) continue
-            first = min(first, top)
-            last = max(last, bottom)
+            span[0] = min(span[0], at[0])
+            span[1] = min(span[1], top)
+            span[2] = max(span[2], at[0] + row.width)
+            span[3] = max(span[3], bottom)
         }
-        return y < first || y >= last
+        return span.takeIf { it[1] < it[3] }
+    }
+
+    /**
+     * A touch beside the cards, past the list's own side and level with them (the wide margins of
+     * a landscape screen, where vivo's list stands in the middle), is the list's, as the margins
+     * inside the list are ([offCards]): the x shift that brings it to the middle of the list's side
+     * padding. There vivo scrolls the list as from a card and touches no card: a tap is nothing,
+     * a sideways swipe dismisses nothing. 0 for any other touch, and when the cards reach the
+     * list's side.
+     */
+    private fun besideShift(x: Float, y: Float): Float {
+        if (qsCenter?.get()?.visibility == View.VISIBLE) return 0f
+        val panelView = panel?.get() ?: return 0f
+        if (panelView.translationX != 0f) return 0f
+        val density = panelView.resources.displayMetrics.density
+        if (y >= panelView.rootView.height - BOTTOM_ZONE_DP * density) return 0f
+        val list = stack?.get() ?: return 0f
+        val at = IntArray(2)
+        list.getLocationOnScreen(at)
+        val left = at[0]
+        val right = at[0] + list.width
+        if (x >= left && x < right) return 0f
+        val cards = shownCards(list) ?: return 0f
+        if (y < cards[1] || y >= cards[3]) return 0f
+        val room = if (x < left) cards[0] - left else right - cards[2]
+        if (room < 2) return 0f
+        return (if (x < left) (left + cards[0]) / 2f else (cards[2] + right) / 2f) - x
+    }
+
+    /** [event] goes to the shade window's own handling [dx] px further right ([besideShift]); null when it could not. */
+    private fun shifted(window: View, event: MotionEvent, dx: Float): Boolean? {
+        val moved = MotionEvent.obtain(event).apply { offsetLocation(dx, 0f) }
+        // This hook skips its own reentry: the moved copy goes to vivo as it is.
+        return runCatching { window.dispatchTouchEvent(moved) }
+            .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "touch beside the cards", it) }
+            .getOrNull()
+            .also { moved.recycle() }
     }
 
     /** Back to vivo's own look: matrix off, the sheet's views hidden, vivo's titles shown. */
