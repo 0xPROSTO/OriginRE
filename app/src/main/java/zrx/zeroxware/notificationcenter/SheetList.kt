@@ -54,6 +54,8 @@ internal object SheetList {
     private const val BUTTON_ROOM_DP = 78f
     /** Without the button ([ClearAllButton]) the last row stands above the navigation handle. */
     private const val NO_BUTTON_DP = 32f
+    /** No layout width of the sheet's own: the list has vivo's ([beside]). */
+    private const val NO_WIDTH = Int.MIN_VALUE
 
     /** What [BOTTOM] reads and writes in vivo's list; null on a firmware without it, the switch does nothing there. */
     private class Fields(stack: Class<*>, algorithm: Class<*>, ambientState: Class<*>) {
@@ -89,12 +91,19 @@ internal object SheetList {
     private var bottom = false
     /** The lock screen look ([SheetLock]): the lock screen's top padding of vivo's list, in place of [top]. */
     private var padding: (() -> Float?)? = null
+    /** [top] is the padding itself, also below vivo's (beside the clock: vivo's landscape padding is for a list under its header). */
+    private var exact = false
     /** The room above the first row and how far the list scrolls with it, px. */
     private var spacer = 0
     private var range = 0
     /** The content's bottom padding: vivo's own (-1: not known) and the one put in its place. */
     private var baseBottom = -1
     private var putBottom = -1
+    /** The list's layout width and x shift as vivo had them before [beside]; [NO_WIDTH] while they are vivo's. */
+    private var baseWidth = NO_WIDTH
+    private var baseShift = 0f
+    private var sideWidth = 0
+    private var sideCenter = 0f
 
     fun install(loader: ClassLoader, barState: () -> Int) {
         this.barState = barState
@@ -108,7 +117,7 @@ internal object SheetList {
                     if (list?.get()?.let { it !== param.thisObject } == true) return
                     // Over the lock screen vivo puts its own padding in place of this value.
                     if (barState() == SHADE) basePadding = wanted
-                    if (on) param.args[0] = padding?.invoke() ?: max(wanted, top.toFloat())
+                    if (on) param.args[0] = padding?.invoke() ?: if (exact) top.toFloat() else max(wanted, top.toFloat())
                 }
             })
         }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "list top padding", it) }
@@ -169,10 +178,11 @@ internal object SheetList {
     private fun isList(view: Any?) = view != null && list?.get() === view
 
     /**
-     * The sheet comes: [stack]'s first row goes [top] px down, its heading makes way. In the lock
-     * screen look [padding] gives the top padding, and the list is vivo's lock screen list.
+     * The sheet comes: [stack]'s first row goes [top] px down (at least, unless [exact]), its
+     * heading makes way. In the lock screen look [padding] gives the top padding, and the list is
+     * vivo's lock screen list.
      */
-    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null) {
+    fun show(stack: ViewGroup, top: Int, padding: (() -> Float?)? = null, exact: Boolean = false) {
         if (list?.get() !== stack) {
             list = WeakReference(stack)
             baseBottom = -1
@@ -180,6 +190,7 @@ internal object SheetList {
         }
         on = true
         this.padding = padding
+        this.exact = exact
         bottom = fields != null && padding == null && SettingCache.on(BOTTOM)
         this.top = top
         hideHeading(stack)
@@ -189,12 +200,48 @@ internal object SheetList {
             .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "list at the bottom", it) }
     }
 
+    /**
+     * The landscape sheet with its clock to one side ([CoverSheet.LANDSCAPE]): [stack] stands in
+     * the other half, [width] px wide (its cards that less vivo's side paddings), its middle
+     * [center] px from the screen's left. vivo's parent (a `ConstraintLayout`) keeps the list in
+     * the middle between its constraints at any width, so it is moved from there ([beforeDraw]).
+     */
+    fun beside(stack: ViewGroup, width: Int, center: Float) {
+        val params = stack.layoutParams ?: return
+        if (baseWidth == NO_WIDTH) {
+            baseWidth = params.width
+            baseShift = stack.translationX
+        }
+        sideWidth = width
+        sideCenter = center
+        moveBeside(stack)
+    }
+
+    private fun moveBeside(stack: View) {
+        val params = stack.layoutParams ?: return
+        if (params.width != sideWidth) {
+            params.width = sideWidth
+            stack.layoutParams = params
+        }
+        // Until the new layout runs the list is still as wide as before, its middle where it will stay.
+        stack.translationX = sideCenter - (stack.left + stack.right) / 2f
+    }
+
     /** The sheet is gone: the list stands where vivo has it. Its heading comes back with [showHeading]. */
     fun hide() {
         if (!on) return
         on = false
+        list?.get()?.takeIf { baseWidth != NO_WIDTH }?.let { stack ->
+            stack.layoutParams?.let {
+                it.width = baseWidth
+                stack.layoutParams = it
+            }
+            stack.translationX = baseShift
+        }
+        baseWidth = NO_WIDTH
         bottom = false
         padding = null
+        exact = false
         spacer = 0
         range = 0
         val stack = list?.get()
@@ -222,6 +269,8 @@ internal object SheetList {
     fun beforeDraw() {
         val stack = list?.get()?.takeIf { on } ?: return
         hideHeading(stack)
+        // vivo may set its own width again (its constraints are applied anew on a resources change).
+        if (baseWidth != NO_WIDTH) moveBeside(stack)
         if (bottom) {
             // The clear all button is laid out after the list.
             runCatching { place(stack) }

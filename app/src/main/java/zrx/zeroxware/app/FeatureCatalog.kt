@@ -425,7 +425,16 @@ object FeatureCatalog {
                     default = true, visible = { sheet(it) && (it.on(SheetLock.SETTING) || !it.on(CoverSheet.GLASS_ONLY)) },
                     help = Txt("На рабочем столе значки влетают в стиле анимации разблокировки из настроек vivo, приложение приближается на место.",
                         "On the home screen the icons fly in the style of vivo's unlock animation setting, an app zooms into place.")),
-                SwitchOption(SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"), Txt("Список прижат к низу листа", "The list stands at the bottom"), visible = ::sheetOwn)
+                SwitchOption(SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"), Txt("Список прижат к низу листа", "The list stands at the bottom"), visible = ::sheetOwn),
+                ChoiceOption(CoverSheet.LANDSCAPE, Txt("Часы в альбомной ориентации", "Clock in landscape"), null, CoverSheet.CLOCK_MIDDLE.toString(), listOf(
+                    Choice(CoverSheet.CLOCK_MIDDLE.toString(), Txt("Над списком", "Above the list")),
+                    Choice(CoverSheet.CLOCK_LEFT.toString(), Txt("Слева", "On the left")),
+                    Choice(CoverSheet.CLOCK_RIGHT.toString(), Txt("Справа", "On the right"))
+                ), visible = ::sheet,
+                    help = Txt("Слева или справа экран делится пополам: в одной половине часы и виджеты экрана блокировки под ними, в другой уведомления. " +
+                        "В альбомной ориентации лист всегда свой, и с видом экрана блокировки.",
+                        "On the left or on the right the screen is split in two: the clock with the lock screen's widgets under it in one half, the notifications in the other. " +
+                        "In landscape the sheet is always its own, also with the lock screen look."))
             )),
             Group(Txt("Часы", "Clock"), listOf(
                 SwitchOption(CoverSheet.ANIME, Txt("Аниме-часы", "Anime clock"), Txt("Вместо крупных цифр", "Instead of the big digits"), visible = ::sheetOwn),

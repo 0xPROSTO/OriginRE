@@ -22,6 +22,7 @@ import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import kotlin.math.abs
+import kotlin.math.min
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
@@ -122,6 +123,8 @@ internal object SheetLock {
     private var clockMirror: WeakReference<Mirror>? = null
     private var widgetMirror: WeakReference<Mirror>? = null
     private var bottomMirror: WeakReference<Mirror>? = null
+    /** Only the widgets are drawn, under the landscape sheet's clock ([aside]). */
+    private var aside = false
     private val position = FloatArray(2)
 
     private var torch: Torch? = null
@@ -390,6 +393,39 @@ internal object SheetLock {
         return true
     }
 
+    /**
+     * The landscape sheet with its clock to one side ([CoverSheet.LANDSCAPE]): vivo's lock screen
+     * widgets under the clock, their top middle at ([x], [top]) in [holderView], made smaller to
+     * fit [room] px down and [width] px across. vivo lays them out upright only, as the lock
+     * screen stands; they are drawn as laid out there. False when there are none.
+     */
+    fun aside(panelView: View, holderView: ViewGroup, x: Float, top: Float, room: Float, width: Float): Boolean {
+        if (active || !find(panelView)) return false
+        val source = view(WIDGETS)?.takeIf { it.width > 0 && it.height > 0 && it.visibility == View.VISIBLE } ?: run {
+            HookDiagnostics.event(TAG, "NOT_FOUND", "widgets beside the list")
+            return false
+        }
+        panel = WeakReference(panelView)
+        val mirror = widgetMirror?.get() ?: Mirror(holderView.context).also {
+            it.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            widgetMirror = WeakReference(it)
+        }
+        mirror.set(panelView, view(HOST), listOf(source))
+        val fit = min(1f, min(room / source.height, width / source.width)).coerceAtLeast(0f)
+        mirror.anchor(x, top, fit)
+        below(holderView, mirror, panelView)
+        mirror.visibility = View.VISIBLE
+        aside = true
+        HookDiagnostics.applied(TAG, "widgets beside the list: ${source.width}x${source.height} fit=$fit")
+        return true
+    }
+
+    private fun mirrors(): Array<WeakReference<Mirror>?> = when {
+        active -> arrayOf(clockMirror, widgetMirror, bottomMirror)
+        aside -> arrayOf(widgetMirror)
+        else -> emptyArray()
+    }
+
     private fun below(holder: ViewGroup, view: View, anchor: View) {
         if (view.parent === holder && holder.indexOfChild(view) == holder.indexOfChild(anchor) - 1) return
         (view.parent as? ViewGroup)?.removeView(view)
@@ -542,8 +578,7 @@ internal object SheetLock {
 
     /** Places the copies for the sheet [offset] px from its place (above the screen while it comes down), [fade] of it left as vivo goes to its control center. */
     fun apply(panelView: View, offset: Float, fade: Float) {
-        if (!active) return
-        for (ref in arrayOf(clockMirror, widgetMirror, bottomMirror)) {
+        for (ref in mirrors()) {
             val mirror = ref?.get() ?: continue
             mirror.translationY = offset
             mirror.translationX = panelView.translationX
@@ -563,8 +598,7 @@ internal object SheetLock {
      * out in place.
      */
     fun beforeDraw() {
-        if (!active) return
-        for (ref in arrayOf(clockMirror, widgetMirror, bottomMirror)) {
+        for (ref in mirrors()) {
             val mirror = ref?.get() ?: continue
             var changed = mirror.moved()
             for (source in mirror.sources) {
@@ -827,6 +861,10 @@ internal object SheetLock {
 
     /** The sheet is gone: the copies are hidden, the list is the shade's again ([barState]: SystemUI's state). */
     fun reset(barState: Int) {
+        if (aside) {
+            aside = false
+            widgetMirror?.get()?.visibility = View.GONE
+        }
         if (!active) return
         active = false
         cancelPress()
@@ -849,6 +887,10 @@ internal object SheetLock {
         private var host: WeakReference<View>? = null
         private val at = FloatArray(2)
         private var stamp = 0
+        /** Drawn with its top middle here, [fit] of its size, in place of where vivo lays it out ([anchor]); NaN: where vivo has it. */
+        private var anchorX = Float.NaN
+        private var anchorY = 0f
+        private var fit = 1f
 
         init {
             CoverSheet.keepColors(this)
@@ -864,6 +906,15 @@ internal object SheetLock {
             sources.clear()
             views.mapTo(sources, ::WeakReference)
             stamp = 0
+            anchorX = Float.NaN
+            invalidate()
+        }
+
+        /** The source is drawn with its top middle at ([x], [y]), [fit] of its size, whatever vivo's own place and moves. */
+        fun anchor(x: Float, y: Float, fit: Float) {
+            anchorX = x
+            anchorY = y
+            this.fit = fit
             invalidate()
         }
 
@@ -875,6 +926,7 @@ internal object SheetLock {
          * [onDraw] places it; false when [target] is not drawn here.
          */
         fun onScreen(target: View, out: RectF): Boolean {
+            if (!anchorX.isNaN()) return false
             val panel = root?.get() ?: return false
             val stop = host?.get()
             out.set(0f, 0f, target.width.toFloat(), target.height.toFloat())
@@ -941,8 +993,13 @@ internal object SheetLock {
                     parent = parent.parent as? View
                 }
                 val saved = canvas.save()
-                canvas.translate(at[0] + panel.left - left + dx, at[1] + panel.top - top + dy)
-                canvas.concat(view.matrix)
+                if (anchorX.isNaN()) {
+                    canvas.translate(at[0] + panel.left - left + dx, at[1] + panel.top - top + dy)
+                    canvas.concat(view.matrix)
+                } else {
+                    canvas.translate(anchorX - view.width * fit / 2f, anchorY)
+                    canvas.scale(fit, fit)
+                }
                 if (alpha < 1f) canvas.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), (255 * alpha).toInt())
                 view.draw(canvas)
                 canvas.restoreToCount(saved)
