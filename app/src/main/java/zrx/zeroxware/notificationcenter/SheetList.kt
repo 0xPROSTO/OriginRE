@@ -101,7 +101,7 @@ internal object SheetList {
     /** The content's bottom padding: vivo's own (-1: not known) and the one put in its place. */
     private var baseBottom = -1
     private var putBottom = -1
-    /** The list's layout width and x shift as vivo had them before [beside]; [NO_WIDTH] while they are vivo's. */
+    /** The list's layout width as vivo set it last and its x shift before [beside]; [NO_WIDTH] while they are vivo's. */
     private var baseWidth = NO_WIDTH
     private var baseShift = 0f
     private var sideWidth = 0
@@ -224,6 +224,8 @@ internal object SheetList {
     private fun moveBeside(stack: View) {
         val params = stack.layoutParams ?: return
         if (params.width != sideWidth) {
+            // vivo's own: as it stood before the sheet, or set anew under it (the phone was turned).
+            baseWidth = params.width
             params.width = sideWidth
             stack.layoutParams = params
         }
@@ -236,7 +238,8 @@ internal object SheetList {
         if (!on) return
         on = false
         list?.get()?.takeIf { baseWidth != NO_WIDTH }?.let { stack ->
-            stack.layoutParams?.let {
+            // Another width than the sheet's is vivo's already, set since the last draw.
+            stack.layoutParams?.takeIf { it.width == sideWidth }?.let {
                 it.width = baseWidth
                 stack.layoutParams = it
             }
