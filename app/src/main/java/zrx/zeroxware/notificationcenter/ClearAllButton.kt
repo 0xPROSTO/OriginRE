@@ -47,7 +47,11 @@ internal object ClearAllButton {
 
     private var refresh: () -> Unit = {}
 
-    /** The cover sheet in its lock screen look is on: the lock screen has no cross ([SheetLock]). */
+    /**
+     * The cover sheet is on with no place for the cross: in its lock screen look (the lock screen has
+     * none, [SheetLock]), or in landscape with its clock beside the list ([CoverSheet.LANDSCAPE]):
+     * vivo stands the cross at the screen's right edge there, over the cards or the clock.
+     */
     @Volatile private var sheet = false
 
     fun sheet(on: Boolean) {

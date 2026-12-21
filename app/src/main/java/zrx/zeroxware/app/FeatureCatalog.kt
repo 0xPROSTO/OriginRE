@@ -431,9 +431,9 @@ object FeatureCatalog {
                     Choice(CoverSheet.CLOCK_LEFT.toString(), Txt("Слева", "On the left")),
                     Choice(CoverSheet.CLOCK_RIGHT.toString(), Txt("Справа", "On the right"))
                 ), visible = ::sheet,
-                    help = Txt("Слева или справа экран делится пополам: в одной половине часы и виджеты экрана блокировки под ними, в другой уведомления. " +
+                    help = Txt("Слева или справа экран делится пополам: в одной половине часы и виджеты экрана блокировки под ними, в другой уведомления. Кнопки очистки там нет. " +
                         "В альбомной ориентации лист всегда свой, и с видом экрана блокировки.",
-                        "On the left or on the right the screen is split in two: the clock with the lock screen's widgets under it in one half, the notifications in the other. " +
+                        "On the left or on the right the screen is split in two: the clock with the lock screen's widgets under it in one half, the notifications in the other. There is no clear button there. " +
                         "In landscape the sheet is always its own, also with the lock screen look."))
             )),
             Group(Txt("Часы", "Clock"), listOf(

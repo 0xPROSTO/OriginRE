@@ -611,6 +611,8 @@ internal object CoverSheet {
             when {
                 lockLook -> SheetList.show(it, 0, SheetLock::listPadding)
                 side != CLOCK_MIDDLE -> {
+                    // vivo's clear all cross stands in the way of either half; before the list, which keeps room for it.
+                    ClearAllButton.sheet(true)
                     // The other half: its first row level with the clock's top, the clock not over it.
                     val width = screenWidth(panelView)
                     SheetList.beside(it, width / 2, width * (if (side == CLOCK_LEFT) 0.75f else 0.25f))
@@ -1602,6 +1604,7 @@ internal object CoverSheet {
         BarClock.release()
         // The list is the shade's again before its padding goes back.
         SheetLock.reset(barState())
+        if (side != CLOCK_MIDDLE) ClearAllButton.sheet(false)
         SheetList.hide()
         liftClock()
         panel?.get()?.setAnimationMatrix(null)
