@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
+import java.lang.reflect.Field
 import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
@@ -26,11 +27,14 @@ internal object ClearAllButton {
 
     @Volatile private var on: Boolean? = null
     private var stack: WeakReference<View>? = null
+    /** `mClearAllButton` of vivo's list. */
+    private var button: Field? = null
 
     fun install(loader: ClassLoader) {
         val type = HookDiagnostics.findClass(STACK, false, loader)
         val update = type.diagnosticMethod("setClearAllButtonVisibility").apply { isAccessible = true }
         val button = type.getDeclaredField("mClearAllButton").apply { isAccessible = true }
+        this.button = button
         HookBridge.hookMethod(update, object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val list = param.thisObject as? View ?: return
@@ -58,6 +62,16 @@ internal object ClearAllButton {
         if (sheet == on) return
         sheet = on
         runCatching(refresh).onFailure { HookDiagnostics.event(TAG, "REFRESH_ERROR", it.toString(), it) }
+    }
+
+    /** Whether the raw point is on the cross, while it shows. In landscape vivo stands it in the margin beside the list. */
+    fun covers(x: Float, y: Float): Boolean {
+        val list = stack?.get() ?: return false
+        val cross = runCatching { button?.get(list) as? View }.getOrNull() ?: return false
+        if (!cross.isShown || cross.alpha <= 0.01f) return false
+        val at = IntArray(2)
+        cross.getLocationOnScreen(at)
+        return x >= at[0] && x < at[0] + cross.width && y >= at[1] && y < at[1] + cross.height
     }
 
     /** Whether the cross is taken away. */

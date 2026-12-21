@@ -1551,8 +1551,8 @@ internal object CoverSheet {
      * a landscape screen, where vivo's list stands in the middle), is the list's, as the margins
      * inside the list are ([offCards]): the x shift that brings it to the middle of the list's side
      * padding. There vivo scrolls the list as from a card and touches no card: a tap is nothing,
-     * a sideways swipe dismisses nothing. 0 for any other touch, and when the cards reach the
-     * list's side.
+     * a sideways swipe dismisses nothing. 0 for any other touch, on vivo's clear all button too,
+     * and when the cards reach the list's side.
      */
     private fun besideShift(x: Float, y: Float): Float {
         // Beside the clock the list reaches the screen's edge: the clock's half is the sheet's own.
@@ -1567,6 +1567,8 @@ internal object CoverSheet {
         val left = at[0]
         val right = at[0] + list.width
         if (x >= left && x < right) return 0f
+        // vivo's clear all cross stands in that margin, level with the cards: its touches are its own.
+        if (ClearAllButton.covers(x, y)) return 0f
         val cards = shownCards(list) ?: return 0f
         if (y < cards[1] || y >= cards[3]) return 0f
         val room = if (x < left) cards[0] - left else right - cards[2]
