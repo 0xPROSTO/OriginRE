@@ -404,6 +404,8 @@ internal object SheetLock {
     fun widgets(panelView: View): RectF? {
         if (active || !find(panelView)) return null
         val source = view(WIDGETS)?.takeIf { it.width > 0 && it.height > 0 && it.visibility == View.VISIBLE } ?: return null
+        // Hidden through a parent or by alpha the copy draws nothing: no room is kept for it.
+        if (Mirror.alphaBelow(source, view(HOST), panelView) <= 0f) return null
         // Changed since the lock screen showed last, they wait for a layout the gone host never gives ([beforeDraw]).
         if (source.isAttachedToWindow && source.isLayoutRequested) relayout(source, force = false)
         val bounds = RectF()
