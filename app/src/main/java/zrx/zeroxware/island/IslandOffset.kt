@@ -41,7 +41,7 @@ object IslandOffset {
 
     fun install(loader: ClassLoader) {
         if (watching.compareAndSet(false, true)) ClassWatcher.watch(CONTROLLER, loader) { type ->
-            runCatching { hook(type) }.onFailure { HookDiagnostics.event(TAG, "HOOK_ERROR", "island window", it) }
+            HookDiagnostics.guarded(TAG, "island window") { hook(type) }
         }
     }
 

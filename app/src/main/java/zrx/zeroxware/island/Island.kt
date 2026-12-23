@@ -66,7 +66,7 @@ object Island {
             return
         }
         attach(loader)
-        runCatching { IslandOffset.install(loader) }.onFailure { HookDiagnostics.event(TAG, "HOOK_ERROR", "offset", it) }
+        HookDiagnostics.guarded(TAG, "offset") { IslandOffset.install(loader) }
         // The plugin comes with its own class loader, created after SystemUI starts.
         if (watching.compareAndSet(false, true)) for (name in listOf(
             LISTENER, POLICY, CAPSULE,
@@ -78,17 +78,13 @@ object Island {
 
     private fun attach(loader: ClassLoader) {
         if (attached.putIfAbsent(loader, Unit) != null) return
-        step("gate") { openGate(loader) }
-        step("policy") { followPolicy(loader) }
-        step("capsule") { hookCapsule(loader) }
-        step("left text") { leftText(loader) }
-        step("yandex maps") { YandexMapsIsland.install(loader) }
-        step("vivo torch") { quietVivoTorch(loader) }
+        HookDiagnostics.guarded(TAG, "gate") { openGate(loader) }
+        HookDiagnostics.guarded(TAG, "policy") { followPolicy(loader) }
+        HookDiagnostics.guarded(TAG, "capsule") { hookCapsule(loader) }
+        HookDiagnostics.guarded(TAG, "left text") { leftText(loader) }
+        HookDiagnostics.guarded(TAG, "yandex maps") { YandexMapsIsland.install(loader) }
+        HookDiagnostics.guarded(TAG, "vivo torch") { quietVivoTorch(loader) }
         IslandCards.start(loader)
-    }
-
-    private inline fun step(what: String, block: () -> Unit) {
-        runCatching(block).onFailure { HookDiagnostics.event(TAG, "HOOK_ERROR", what, it) }
     }
 
     /** True the first time [type] is seen, so a class shared by two loaders is hooked once. */
