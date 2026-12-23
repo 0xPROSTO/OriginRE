@@ -153,8 +153,9 @@ object HookDiagnostics {
     }
 
     fun findClass(name: String): Class<*> = findClass(name, true, HookDiagnostics::class.java.classLoader)
-    fun findClass(name: String, initialize: Boolean, loader: ClassLoader?): Class<*> {
-        val feature = feature()
+
+    /** [feature]: whose class it is in the log; left out, the class that asks. */
+    fun findClass(name: String, initialize: Boolean, loader: ClassLoader?, feature: String = feature()): Class<*> {
         return try {
             Class.forName(name, initialize, loader).also { event(feature, "CLASS_FOUND", name) }
         } catch (e: Throwable) {
@@ -178,8 +179,7 @@ fun Class<*>.diagnosticMethod(name: String, vararg types: Class<*>?): java.lang.
  * Every module callback is isolated; repeated failures disable that callback in this process.
  * The per-call path is allocation-light: keys are built once per hooked member, CALLBACK and
  * VALUE_CHANGED are recorded once, and nothing is read from Settings here.
- */
-/**
+ *
  * [owner] names the feature the hook belongs to (its kill switch and its group on the hook status
  * screen); left out, it is the class that creates the hook.
  */
@@ -257,7 +257,7 @@ abstract class DiagnosticHook(priority: Int = 50, owner: String? = null) : XC_Me
     }
 }
 
-/** Same signatures as legacy helpers; actual hooks still belong to Vector. */
+/** The Xposed bridge with every hook's registration written to [HookDiagnostics]. */
 object HookBridge {
     fun log(text: String) = XposedBridge.log(text)
     fun log(error: Throwable) { XposedBridge.log(error); Log.e("ZeroXWare", "hook error", error) }

@@ -213,7 +213,7 @@ internal class GenieLayer {
             EGL14.eglDestroySurface(display, pbuffer)
             true
         }.getOrElse {
-            HookDiagnostics.event("AppLaunchMotion", "CALLBACK_ERROR", "OpenGL: $it", it)
+            HookDiagnostics.event(AppLaunchMotion.FEATURE, "CALLBACK_ERROR", "OpenGL: $it", it)
             destroy()
             false
         }
@@ -242,7 +242,7 @@ internal class GenieLayer {
             else EGL14.EGL_NO_SURFACE
             out = if (egl != EGL14.EGL_NO_SURFACE) DISPLAY_P3 else SRGB
             if (p3 && egl == EGL14.EGL_NO_SURFACE) {
-                HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "Display P3 genie layer: EGL error ${EGL14.eglGetError()}")
+                HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "Display P3 genie layer: EGL error ${EGL14.eglGetError()}")
                 wideSupported = false
             }
             if (egl == EGL14.EGL_NO_SURFACE) egl = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
@@ -287,7 +287,7 @@ internal class GenieLayer {
         attachAndQueue!!.invoke(picture.surface, buffer, space ?: ColorSpace.get(ColorSpace.Named.SRGB))
         true
     }.getOrElse {
-        HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "window picture: $it")
+        HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "window picture: $it")
         false
     }
 
@@ -310,7 +310,7 @@ internal class GenieLayer {
             current = next
             true
         }.getOrElse {
-            HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "window texture: $it")
+            HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "window texture: $it")
             false
         }
     }
@@ -326,7 +326,7 @@ internal class GenieLayer {
             GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
             iconSpace = bitmap.colorSpace ?: SRGB
             hasIcon = true
-        }.onFailure { HookDiagnostics.event("AppLaunchMotion", "NOT_APPLIED", "icon texture: $it") }
+        }.onFailure { HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "icon texture: $it") }
     }
 
     /** Draws [f] and sends it to SurfaceFlinger. */
@@ -410,7 +410,7 @@ internal class GenieLayer {
         check(EGL14.eglSwapBuffers(display, window)) { "eglSwapBuffers ${EGL14.eglGetError()}" }
         true
     }.getOrElse {
-        HookDiagnostics.event("AppLaunchMotion", "CALLBACK_ERROR", "genie frame: $it", it)
+        HookDiagnostics.event(AppLaunchMotion.FEATURE, "CALLBACK_ERROR", "genie frame: $it", it)
         false
     }
 
@@ -572,7 +572,7 @@ internal class GenieLayer {
         /** Surface.attachAndQueueBufferWithColorSpace: a hardware buffer straight into a queue, no copy. */
         val attachAndQueue: Method? by lazy {
             runCatching { Surface::class.java.getMethod("attachAndQueueBufferWithColorSpace", HardwareBuffer::class.java, ColorSpace::class.java) }
-                .onFailure { HookDiagnostics.event("AppLaunchMotion", "UNSUPPORTED_SIGNATURE", "Surface.attachAndQueueBufferWithColorSpace: $it") }
+                .onFailure { HookDiagnostics.event(AppLaunchMotion.FEATURE, "UNSUPPORTED_SIGNATURE", "Surface.attachAndQueueBufferWithColorSpace: $it") }
                 .getOrNull()
         }
 

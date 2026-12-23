@@ -11,10 +11,16 @@ import java.util.concurrent.ConcurrentHashMap
 
 private val fieldCache = ConcurrentHashMap<Pair<Class<*>, String>, Optional<Field>>()
 
+/** This class and its superclasses, nearest first. */
+fun Class<*>.hierarchy(): Sequence<Class<*>> = generateSequence(this) { it.superclass }
+
+/** Every field of this class and its superclasses, the nearest class's first; not made accessible. */
+fun Class<*>.allFields(): Sequence<Field> = hierarchy().flatMap { it.declaredFields.asSequence() }
+
 /** The field [name] declared by this class or its nearest superclass that has one; null if none does. */
 fun Class<*>.findField(name: String): Field? = fieldCache.getOrPut(this to name) {
     Optional.ofNullable(
-        generateSequence(this) { it.superclass }
+        hierarchy()
             .firstNotNullOfOrNull { type -> runCatching { type.getDeclaredField(name) }.getOrNull() }
             ?.apply { isAccessible = true }
     )

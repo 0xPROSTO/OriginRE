@@ -158,6 +158,9 @@ internal class Channel(var spring: Spring, var curve: Curve?, start: Float) {
         curve = nextCurve
     }
 
+    override fun toString() = "$spring $curve"
+
+    /** Moves on to [ms] after the leg's start, on the way to [goal]. */
     fun at(goal: Float, ms: Float) {
         val t = (ms - if (delayed) spring.delayMs else 0f) / 1000f
         if (t <= 0f) {

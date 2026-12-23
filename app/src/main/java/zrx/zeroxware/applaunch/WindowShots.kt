@@ -23,7 +23,7 @@ internal object WindowShots {
                 builder.methods.first { it.name == "build" && args.isAssignableFrom(it.returnType) },
                 owner.getMethod("captureLayers", args)
             )
-        }.onFailure { HookDiagnostics.event("AppLaunchMotion", "UNSUPPORTED_SIGNATURE", "layer capture: $it") }.getOrNull()
+        }.onFailure { HookDiagnostics.event(AppLaunchMotion.FEATURE, "UNSUPPORTED_SIGNATURE", "layer capture: $it") }.getOrNull()
     }
 
     private class Api(
