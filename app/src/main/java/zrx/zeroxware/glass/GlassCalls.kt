@@ -52,7 +52,7 @@ internal object GlassCalls {
 
     private fun repeat(view: View, method: Method, args: Array<Any?>) {
         runCatching { method.invoke(view, *copied(args)) }
-            .onFailure { HookDiagnostics.event(TAG, "RESTYLE_FAILED", method.toString(), it) }
+            .onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", method.toString(), it) }
     }
 
     private fun copied(args: Array<Any?>): Array<Any?> = Array(args.size) { (args[it] as? Bundle)?.let(::Bundle) ?: args[it] }

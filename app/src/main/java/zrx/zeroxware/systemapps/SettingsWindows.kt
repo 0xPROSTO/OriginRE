@@ -73,7 +73,7 @@ object SettingsWindows {
                     HookDiagnostics.event(FEATURE, "INSTALLED", "ActivityLifecycleCallbacks attempt=$attempt")
                 }
                 attempt < 100 -> registerLifecycle(attempt + 1)
-                else -> HookDiagnostics.event(FEATURE, "HOOK_FAILED", "no Application for lifecycle callbacks")
+                else -> HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "no Application for lifecycle callbacks")
             }
         }, if (attempt == 0) 0L else 100L)
     }

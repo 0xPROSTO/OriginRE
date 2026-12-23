@@ -193,7 +193,7 @@ internal object SystemGlass {
         // The shell glass takes its tone from Like Apple's settings alone.
         val opacity = if (view in shell) 0f else (0.45f * abs(style.tone)).coerceAtMost(1f)
         runCatching { add.invoke(view, 0, 0f, 0, tone, opacity, 0, 0, 0f, 0) }
-            .onFailure { HookDiagnostics.event(TAG, "OVERLAY_FAILED", view.javaClass.name, it) }
+            .onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", view.javaClass.name, it) }
     }
 
     /** The control center's window view, its blurred background (a preset with its masks off), and the shade list's player. */

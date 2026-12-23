@@ -86,7 +86,7 @@ object AboutBannerHook {
         val logo = res.getIdentifier("origin_logo_image", "id", HookRouter.SETTINGS)
         val background = res.getIdentifier("origin_logo_image_bg", "id", HookRouter.SETTINGS)
         if (logo == 0 || background == 0) {
-            HookDiagnostics.event(FEATURE, "RESOURCE_MISSING", "origin_logo_image=$logo origin_logo_image_bg=$background")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "origin_logo_image=$logo origin_logo_image_bg=$background")
             return null
         }
         return Config(logo, background, stamp).also { config = it }
@@ -115,7 +115,7 @@ object AboutBannerHook {
             }
         }.getOrNull()
         if (bitmap == null) {
-            HookDiagnostics.event(FEATURE, "FILE_MISSING", "${file.path} exists=${file.exists()} readable=${file.canRead()}")
+            HookDiagnostics.event(FEATURE, "NOT_APPLIED", "${file.path} exists=${file.exists()} readable=${file.canRead()}")
             return null
         }
         val glow = glow(bitmap)
@@ -130,7 +130,7 @@ object AboutBannerHook {
     private fun animation(): AnimatedImageDrawable? {
         val drawable = runCatching {
             ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(FILE))) { decoder, info, _ -> AboutBannerPicture.fit(decoder, info.size) }
-        }.onFailure { HookDiagnostics.event(FEATURE, "ANIMATION_FAILED", it.toString()) }.getOrNull()
+        }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "animated banner", it) }.getOrNull()
         return (drawable as? AnimatedImageDrawable)?.apply { repeatCount = AnimatedImageDrawable.REPEAT_INFINITE }
     }
 

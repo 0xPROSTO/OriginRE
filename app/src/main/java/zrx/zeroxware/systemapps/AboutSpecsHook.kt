@@ -35,7 +35,7 @@ object AboutSpecsHook {
             val text = AboutSpecs.decode(Settings.Global.getString(activity.contentResolver, row.key)) ?: return@mapNotNull null
             val ids = row.ids.mapNotNull { name ->
                 res.getIdentifier(name, "id", HookRouter.SETTINGS).takeIf { it != 0 }
-                    ?: null.also { HookDiagnostics.event(FEATURE, "RESOURCE_MISSING", name) }
+                    ?: null.also { HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "no view id $name") }
             }
             if (ids.isEmpty()) null else Spec(ids, text)
         }
@@ -43,7 +43,7 @@ object AboutSpecsHook {
         val info = res.getIdentifier("about_phone_device_info", "id", HookRouter.SETTINGS)
         val summary = res.getIdentifier("summary", "id", HookRouter.SETTINGS)
         if (info == 0 || summary == 0) {
-            HookDiagnostics.event(FEATURE, "RESOURCE_MISSING", "about_phone_device_info=$info summary=$summary")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "about_phone_device_info=$info summary=$summary")
             return null
         }
         HookDiagnostics.event(FEATURE, "INSTALLED", "specs=${specs.size}")
@@ -83,7 +83,7 @@ object AboutSpecsHook {
                     break
                 }
                 if (found[i] == null && logged.add(i)) {
-                    HookDiagnostics.event(FEATURE, "ROW_MISSING", entry(root, spec.ids[0]))
+                    HookDiagnostics.event(FEATURE, "NOT_APPLIED", entry(root, spec.ids[0]))
                 }
             }
         }

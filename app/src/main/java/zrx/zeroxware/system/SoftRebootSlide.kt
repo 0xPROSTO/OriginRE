@@ -198,7 +198,7 @@ object SoftRebootSlide {
                 val power = Class.forName("android.os.IPowerManager\$Stub")
                     .getMethod("asInterface", IBinder::class.java).invoke(null, binder)
                 power.javaClass.getMethod("crash", String::class.java).invoke(power, "ZeroXWare soft restart")
-            }?.let { HookDiagnostics.event(FEATURE, "RESTART_ERROR", it.toString(), it, once = false) }
+            }?.let { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", it.toString(), it, once = false) }
         }, "zeroxware-soft-restart").start()
     }
 

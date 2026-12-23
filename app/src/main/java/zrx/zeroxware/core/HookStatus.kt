@@ -19,7 +19,7 @@ data class HookStatus(val processes: List<ProcessStatus>, val error: String? = n
     companion object {
         private val PROBLEMS = setOf(
             "CLASS_MISSING", "METHOD_MISSING", "UNSUPPORTED_SIGNATURE", "CALLBACK_ERROR", "REGISTER_ERROR",
-            "INSTALL_ERROR", "HOOK_FAILED"
+            "INSTALL_ERROR"
         )
         private val NOTES = setOf("NOT_APPLIED", "NOT_FOUND", "ERROR")
         /** CLASS_FOUND clears an earlier CLASS_MISSING: hooks probe a class in more than one loader. */
