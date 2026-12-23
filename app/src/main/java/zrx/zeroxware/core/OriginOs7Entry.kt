@@ -20,7 +20,9 @@ class OriginOs7Entry : XposedModule() {
         if (param.packageName !in ScopeTargets.allowed) {
             // Any other package in the scope is a keyboard asked for by the AOSP switch key ([ScopeTargets.required]), or a new app
             // until the app takes it off the scope ([ScopeTargets.unused]): the keyboard hooks only, which act in an input method's bar alone.
-            if (param.isFirstPackage && installed.add(param.classLoader)) HookDiagnostics.guarded("entry", param.packageName) { ImeSwitchKey.install() }
+            if (param.isFirstPackage && installed.add(param.classLoader)) {
+                HookDiagnostics.guarded("entry", param.packageName) { ImeSwitchKey.install() }
+            }
             return
         }
         if (!installed.add(param.classLoader)) return

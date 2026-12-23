@@ -206,7 +206,8 @@ object NotificationGlassHook {
         val component = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull()
         val appIcon = if (component == null) AppIcons.of(context, pkg) else null
         if (mode == Mode.GLYPH) {
-            val scale = (Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
+            val percent = Settings.Global.getString(context.contentResolver, Keys.MONET_SCALE)?.toIntOrNull() ?: 100
+            val scale = percent.coerceIn(ThemedIcons.SCALES_TYPED) / 100f
             if (style != null && component != null) {
                 ThemedIcons.renderGlassFlux(context, original, component, scale, style)?.let { return it }
             }

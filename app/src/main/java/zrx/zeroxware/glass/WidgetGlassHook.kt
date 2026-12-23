@@ -87,7 +87,9 @@ object WidgetGlassHook {
             }
             child.background?.let { background ->
                 if (background is ColorDrawable) {
-                    if (saturation(background.color) > SATURATED) child.setBackgroundColor(Color.argb(Color.alpha(background.color) * 6 / 10, 255, 255, 255))
+                    if (saturation(background.color) > SATURATED) {
+                        child.setBackgroundColor(Color.argb(Color.alpha(background.color) * 6 / 10, 255, 255, 255))
+                    }
                 } else if (child !is ViewGroup && saturated(background)) {
                     background.mutate().colorFilter = grey
                 }

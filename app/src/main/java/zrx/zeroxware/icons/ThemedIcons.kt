@@ -166,7 +166,8 @@ object ThemedIcons {
         val canvas = Canvas(result)
         plate.tint(canvas, ThemedIconColors.isDark(context), tint)
         plate.clip(canvas) {
-            canvas.drawBitmap(glyph, 0f, shadowDrop(min(original.width, original.height)).toFloat(), Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = solidFilter(GLASS_SHADOW) })
+            val shadow = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = solidFilter(GLASS_SHADOW) }
+            canvas.drawBitmap(glyph, 0f, shadowDrop(min(original.width, original.height)).toFloat(), shadow)
             // iOS glyphs have their opacities already.
             val opacity = if (style == FluxIcons.GlassStyle.IOS) 255 else Color.alpha(GLASS_GLYPH)
             canvas.drawBitmap(glyph, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = opacity })

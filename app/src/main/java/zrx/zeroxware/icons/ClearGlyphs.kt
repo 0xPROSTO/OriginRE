@@ -64,13 +64,18 @@ internal object ClearGlyphs {
             custom != null -> "${custom.name}@${custom.lastModified()}"
             // No icon of its own (a pinned shortcut to a component that is not there, or has no
             // icon): the glyph is made from vivo's picture and must change with it.
-            activity == null || activity.iconResource == 0 -> HookDiagnostics.attempt("ClearGlyphs", "vivo's picture of ${component.flattenToShortString()}") { "vivo's ${fingerprint(original, square)}" }
+            activity == null || activity.iconResource == 0 ->
+                HookDiagnostics.attempt("ClearGlyphs", "vivo's picture of ${component.flattenToShortString()}") {
+                    "vivo's ${fingerprint(original, square)}"
+                }
             else -> null
         }
         val glyph = GlyphStore.glyph(context, component, size, picture) {
             custom?.let { file -> noted(component, size) { notes -> runCatching { customTones(file, size, notes) }.getOrNull() } }
                 ?: noted(component, size) { notes ->
-                    val own = activity?.let { runCatching { AppIcons.load(context, it.applicationInfo, it.iconResource, byDay = true) }.getOrNull() }
+                    val own = activity?.let {
+                        runCatching { AppIcons.load(context, it.applicationInfo, it.iconResource, byDay = true) }.getOrNull()
+                    }
                     val tones = if (own != null) tonesOf(own, size, notes)
                     else platedTones(drawn(original, square, size), size, notes.append("vivo's picture: "))
                     tones ?: twinOf(context, component)?.let { tonesOf(it, size, notes.append("| twin: ")) }
@@ -132,7 +137,9 @@ internal object ClearGlyphs {
 
     /** The icon of the installed Google counterpart of [component]; the package manager's is vivo's themed one. */
     private fun twinOf(context: Context, component: ComponentName): Drawable? =
-        SystemGlyphs.twinOf(SystemGlyphs.keyOf(component))?.let { AppIcons.application(context, it) }?.let { AppIcons.load(context, it, it.icon, byDay = true) }
+        SystemGlyphs.twinOf(SystemGlyphs.keyOf(component))
+            ?.let { AppIcons.application(context, it) }
+            ?.let { AppIcons.load(context, it, it.icon, byDay = true) }
 
     /** [icon]'s tones: from its layers when it has them, else from the plate it is drawn on. */
     private fun tonesOf(icon: Drawable, size: Int, notes: StringBuilder): ByteArray? {

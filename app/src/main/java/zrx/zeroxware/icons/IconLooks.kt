@@ -216,7 +216,9 @@ private fun LookTile(look: String, chosen: Boolean, used: Boolean, state: UiStat
 private fun sampleKey(look: String, state: UiState): String = when (look) {
     IconLook.THEMED -> state.values[Keys.MONET_SCALE].orEmpty()
     IconLook.GLASS -> "${IconLook.glassGlyph(state.values)} ${state.values[Keys.MONET_SCALE]} ${state.values[ThemedIcons.SETTING_GLASS_GLYPH]}"
-    IconLook.FLUX -> listOf(FluxIcons.SETTING_COLOR, FluxIcons.SETTING_SHAPE, FluxIcons.SETTING_RADIUS, FluxIcons.SETTING_SIZE).joinToString { state.values[it].orEmpty() }
+    IconLook.FLUX ->
+        listOf(FluxIcons.SETTING_COLOR, FluxIcons.SETTING_SHAPE, FluxIcons.SETTING_RADIUS, FluxIcons.SETTING_SIZE)
+            .joinToString { state.values[it].orEmpty() }
     IconLook.AOSP -> with(state.icons) { "$aospTint $aospInverted $aospScale" }
     else -> ""
 }

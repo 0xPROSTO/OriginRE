@@ -74,7 +74,8 @@ internal object NotificationRowGlass {
             }
         }
         listOf("setContractedChild", "setExpandedChild", "setHeadsUpChild").forEach { HookBridge.hookAllMethods(content, it, set) }
-        val children = listOf("getContractedChild", "getExpandedChild", "getHeadsUpChild").mapNotNull { runCatching { content.getMethod(it) }.getOrNull() }
+        val children = listOf("getContractedChild", "getExpandedChild", "getHeadsUpChild")
+            .mapNotNull { runCatching { content.getMethod(it) }.getOrNull() }
         val row = HookDiagnostics.findClass(ROW, false, loader, NotificationGlassHook.FEATURE)
         val layouts = listOf("mPrivateLayout", "mPublicLayout").mapNotNull { runCatching { row.getField(it) }.getOrNull() }
         if (children.size != 3 || layouts.isEmpty()) {
@@ -105,7 +106,8 @@ internal object NotificationRowGlass {
     private fun decorate(view: View, parts: Parts, system: Boolean, picture: Boolean) {
         if (view is ImageView) {
             // Ids of 0x7f belong to the posting app's own layout.
-            val name = if (view.id != View.NO_ID && view.id ushr 24 != 0x7f) runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull() else null
+            val foreign = view.id != View.NO_ID && view.id ushr 24 != 0x7f
+            val name = if (foreign) runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull() else null
             when {
                 name == "icon" && system && parts.system -> systemIcon(view)
                 (name in AVATARS || (name == "icon" && picture)) && parts.avatars -> seeThrough(view)
@@ -139,7 +141,9 @@ internal object NotificationRowGlass {
     private fun pictureOf(drawable: Drawable, width: Int, height: Int): Bitmap? {
         // A hardware bitmap cannot be drawn on a software canvas: it is copied out first.
         val hardware = (drawable as? BitmapDrawable)?.bitmap?.takeIf { it.config == Bitmap.Config.HARDWARE }
-        if (hardware != null) return hardware.readable()?.let { if (it.width == width && it.height == height) it else Bitmap.createScaledBitmap(it, width, height, true) }
+        if (hardware != null) return hardware.readable()?.let {
+            if (it.width == width && it.height == height) it else Bitmap.createScaledBitmap(it, width, height, true)
+        }
         val bounds = drawable.copyBounds()
         return IconArt.rasterize(drawable, width, height).also { drawable.bounds = bounds }
     }

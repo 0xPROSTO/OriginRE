@@ -110,7 +110,8 @@ internal object GlassStyleHook {
             val material = method.name == "setMaterial"
             // The lens may have come first: once the glass turns out to be SurfaceFlinger's, it is
             // given again and made shallow.
-            if (material) (args.getOrNull(1) as? Int)?.let { if (GlassCalls.drawnAs(view, it) && GlassCalls.flingerGlass(view)) GlassCalls.relens(view) }
+            val type = if (material) args.getOrNull(1) as? Int else null
+            if (type != null && GlassCalls.drawnAs(view, type) && GlassCalls.flingerGlass(view)) GlassCalls.relens(view)
             // Plates made to measure (0) and plain blurs (-1) have no lens yet.
             if (!material || (args[0] as? Int ?: 0) > 0) GlassCalls.tune(view)
             ShellGlass.placeInWidget(view)

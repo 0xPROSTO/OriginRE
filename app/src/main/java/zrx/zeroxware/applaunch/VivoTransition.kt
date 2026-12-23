@@ -195,7 +195,8 @@ internal class VivoTransition private constructor(private val transition: Any, p
                 } ?: return null
             fun get(name: String) = runCatching { holder.javaClass.requireField(name).get(holder) }.getOrNull()
             val channels = listOf(CENTRE_X, CENTRE_Y, WIDTH, HEIGHT).map { get(it) }
-            return Leg(channels.map { it?.let { channel -> Spring.of(channel) } }, channels.map { Curve.of(it) }, get("a") as? RectF, get("b") as? RectF)
+            val springs = channels.map { it?.let { channel -> Spring.of(channel) } }
+            return Leg(springs, channels.map { Curve.of(it) }, get("a") as? RectF, get("b") as? RectF)
         }
 
         /** Zeroes the alpha a reverse call sends, before it goes to SurfaceFlinger. */

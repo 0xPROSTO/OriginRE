@@ -20,7 +20,9 @@ internal object GlassPress {
     fun install() {
         hook("setPressed", BOOLEAN) { view, args -> (args[0] as? Boolean)?.let { down -> glassUnder(view).forEach { press(it, down) } } }
         // Android hands a pressed view the finger's point for its ripple.
-        hook("drawableHotspotChanged", FLOAT, FLOAT) { view, args -> hotspot(view, args[0] as? Float ?: return@hook, args[1] as? Float ?: return@hook) }
+        hook("drawableHotspotChanged", FLOAT, FLOAT) { view, args ->
+            hotspot(view, args[0] as? Float ?: return@hook, args[1] as? Float ?: return@hook)
+        }
     }
 
     private fun hook(name: String, vararg types: Class<*>, after: (View, Array<Any?>) -> Unit) {

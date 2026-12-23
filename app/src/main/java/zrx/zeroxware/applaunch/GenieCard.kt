@@ -162,7 +162,10 @@ internal object GenieCard {
             cardStarts(run, rect, now)
         }
         run.cardTo?.let { last ->
-            run.cardStep = maxOf(abs(rect.left - last.left), abs(rect.top - last.top), abs(rect.right - last.right), abs(rect.bottom - last.bottom))
+            run.cardStep = maxOf(
+                abs(rect.left - last.left), abs(rect.top - last.top),
+                abs(rect.right - last.right), abs(rect.bottom - last.bottom),
+            )
         }
         run.cardTo = RectF(rect)
     }

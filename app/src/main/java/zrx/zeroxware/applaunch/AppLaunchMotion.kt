@@ -228,7 +228,7 @@ internal object AppLaunchMotion {
         hookEvents(event)
         hookInterrupt(interrupt)
         server.offset?.let(::hookOffset)
-            ?: HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "${server.type.name}: no updateOffset, the genie stays put while the page scrolls")
+            ?: HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "${server.type.name}: no updateOffset, the genie ignores page scrolls")
         server.retarget?.let(::hookRetarget)
         server.swaps.forEach(::hookSwap)
         server.reverses.forEach(::hookReverse)
@@ -664,7 +664,10 @@ internal object AppLaunchMotion {
     /** The display's smallest corner radius (px), 0 if it has none. */
     private fun displayCorner(activity: Activity): Float = runCatching {
         val display = activity.display ?: return 0f
-        listOf(RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT, RoundedCorner.POSITION_BOTTOM_LEFT, RoundedCorner.POSITION_BOTTOM_RIGHT)
+        listOf(
+            RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT,
+            RoundedCorner.POSITION_BOTTOM_LEFT, RoundedCorner.POSITION_BOTTOM_RIGHT,
+        )
             .mapNotNull { display.getRoundedCorner(it)?.radius?.takeIf { r -> r > 0 } }
             .minOrNull()?.toFloat() ?: 0f
     }.getOrDefault(0f)

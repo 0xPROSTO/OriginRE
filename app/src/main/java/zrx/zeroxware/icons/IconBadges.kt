@@ -37,7 +37,8 @@ internal object IconBadges {
 
             override fun afterSafe(param: MethodHookParam) = owner.remove()
         })
-        val compose = composer.declaredMethods.filter { it.name == "a" && it.parameterTypes.contentEquals(arrayOf(Drawable::class.java, Drawable::class.java)) }
+        val twoPictures = arrayOf(Drawable::class.java, Drawable::class.java)
+        val compose = composer.declaredMethods.filter { it.name == "a" && it.parameterTypes.contentEquals(twoPictures) }
         compose.forEach { method ->
             HookBridge.hookMethod(method, object : DiagnosticHook(owner = OriginOs7IconHook.FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {

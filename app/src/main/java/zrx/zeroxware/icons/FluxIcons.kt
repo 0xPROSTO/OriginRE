@@ -235,10 +235,16 @@ internal object FluxIcons {
         val squareArt = abs(art.width.toFloat() / art.height - 1f) < 0.1f
         val fillX = box.width() / art.width
         val fillY = box.height() / art.height
-        val scale = if (!squareArt || isSquare(box.width(), box.height())) max(fillX, fillY) else if (box.width() < box.height()) fillX else fillY
+        val scale = when {
+            !squareArt || isSquare(box.width(), box.height()) -> max(fillX, fillY)
+            box.width() < box.height() -> fillX
+            else -> fillY
+        }
         val halfW = art.width * scale / 2f
         val halfH = art.height * scale / 2f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+        }
         canvas.drawBitmap(art, null, RectF(box.centerX() - halfW, box.centerY() - halfH, box.centerX() + halfW, box.centerY() + halfH), paint)
     }
 
@@ -280,7 +286,10 @@ internal object FluxIcons {
     private fun fullBleed(box: RectF): Rect {
         val extraX = box.width() / 4f
         val extraY = box.height() / 4f
-        return Rect((box.left - extraX).roundToInt(), (box.top - extraY).roundToInt(), (box.right + extraX).roundToInt(), (box.bottom + extraY).roundToInt())
+        return Rect(
+            (box.left - extraX).roundToInt(), (box.top - extraY).roundToInt(),
+            (box.right + extraX).roundToInt(), (box.bottom + extraY).roundToInt(),
+        )
     }
 
     private fun Drawable.drawOver(canvas: Canvas, place: Rect) {

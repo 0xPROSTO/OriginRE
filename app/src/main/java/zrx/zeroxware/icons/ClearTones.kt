@@ -145,7 +145,8 @@ internal class ClearTones(private val logo: Logo, private val notes: StringBuild
         val strengths = FloatArray(count) { ((light(it) - low) / spread).coerceIn(0f, 1f) }
         val blend = share(BLEND)
         val inner = erode(levels, size, blend)
-        val nextInside = erode(IntArray(count) { if (inner[it] >= 128 && colour[it] < 0.5f) (strengths[it] * 255f).toInt() else 255 }, size, blend + 1)
+        val plain = IntArray(count) { if (inner[it] >= 128 && colour[it] < 0.5f) (strengths[it] * 255f).toInt() else 255 }
+        val nextInside = erode(plain, size, blend + 1)
         for (i in 0 until count) if (visible[i] > 0f && inner[i] < 128) strengths[i] = min(strengths[i], nextInside[i] / 255f)
         return strengths
     }

@@ -67,7 +67,8 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        bandPaint.shader = LinearGradient(0f, 0f, w, h, intArrayOf(0xFF2B2160.toInt(), 0xFF7A4C9A.toInt(), 0xFFF0A27A.toInt()), null, Shader.TileMode.CLAMP)
+        val dusk = intArrayOf(0xFF2B2160.toInt(), 0xFF7A4C9A.toInt(), 0xFFF0A27A.toInt())
+        bandPaint.shader = LinearGradient(0f, 0f, w, h, dusk, null, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, bandPaint)
         // Diagonal stripes: refraction bends them at the plates' edges.
         var x = -h

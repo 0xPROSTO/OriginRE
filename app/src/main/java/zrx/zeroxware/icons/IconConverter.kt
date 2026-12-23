@@ -104,7 +104,10 @@ class IconConverter(private val context: Context) {
                         }
                     }
                     IconLook.FLUX -> FluxIcons.render(context, IconArt.rasterize(icon, SAMPLE_SIZE), app, FluxIcons.Look.of(values))
-                    IconLook.AOSP -> aospIcon(app.packageName, pm.getApplicationIcon(app.packageName), icons.aospTint, icons.aospInverted, icons.aospScale, SAMPLE_SIZE)
+                    IconLook.AOSP -> {
+                        val own = pm.getApplicationIcon(app.packageName)
+                        aospIcon(app.packageName, own, icons.aospTint, icons.aospInverted, icons.aospScale, SAMPLE_SIZE)
+                    }
                     else -> {
                         val name = filter?.let { it.byComponent[app.flattenToString()] ?: it.byPackage[app.packageName] }
                         IconArt.rasterize(name?.let { IconPackFilter.drawable(pack, pack.packageName, it) } ?: icon, SAMPLE_SIZE)

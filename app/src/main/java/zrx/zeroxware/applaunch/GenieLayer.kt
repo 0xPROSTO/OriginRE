@@ -193,7 +193,8 @@ internal class GenieLayer {
             )
             check(EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) && count[0] > 0) { "eglChooseConfig" }
             config = configs[0]
-            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            val gles2 = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+            context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, gles2, 0)
             check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext" }
             // A tiny pbuffer to make the program and the textures before there is a layer.
             val pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
@@ -236,8 +237,9 @@ internal class GenieLayer {
             val surface = Surface(sc)
             // Passthrough: the shader's values go to the buffer as they are (no sRGB encoding by
             // the GPU, blending as before), the buffer is only tagged Display P3.
-            var egl = if (p3) EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_DISPLAY_P3_PASSTHROUGH_EXT, EGL14.EGL_NONE), 0)
-            else EGL14.EGL_NO_SURFACE
+            val passthrough = intArrayOf(EGL_GL_COLORSPACE_KHR, EGL_GL_COLORSPACE_DISPLAY_P3_PASSTHROUGH_EXT, EGL14.EGL_NONE)
+            var egl =
+                if (p3) EGL14.eglCreateWindowSurface(display, config, surface, passthrough, 0) else EGL14.EGL_NO_SURFACE
             out = if (egl != EGL14.EGL_NO_SURFACE) DISPLAY_P3 else SRGB
             if (p3 && egl == EGL14.EGL_NO_SURFACE) {
                 HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "Display P3 genie layer: EGL error ${EGL14.eglGetError()}")
@@ -490,7 +492,8 @@ internal class GenieLayer {
 
     private fun texture(target: Int, name: Int) {
         GLES20.glBindTexture(target, name)
-        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, if (target == GLES20.GL_TEXTURE_2D) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR)
+        val shrink = if (target == GLES20.GL_TEXTURE_2D) GLES20.GL_LINEAR_MIPMAP_LINEAR else GLES20.GL_LINEAR
+        GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MIN_FILTER, shrink)
         GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
