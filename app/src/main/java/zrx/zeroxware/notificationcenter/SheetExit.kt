@@ -48,7 +48,7 @@ internal object SheetExit {
     /**
      * The zoom's spring, critically damped, as an overshoot below 1 would show the screen's edge
      * around the app: in place in about half a second. vivo's own (0.8 s) dragged on; the sheet's
-     * wallpaper gives way within its first sixth ([CoverSheet] `WALL_GONE_S`), so most of it shows.
+     * wallpaper gives way within its first sixth ([WallFade]), so most of it shows.
      */
     private const val ZOOM_RESPONSE_S = 0.45f
 

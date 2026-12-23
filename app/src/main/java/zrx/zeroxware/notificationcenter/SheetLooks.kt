@@ -4,9 +4,6 @@ import android.graphics.RectF
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Method
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.row
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
@@ -64,7 +61,7 @@ internal object SheetCards {
             lockLook = look(card, Float::class.javaPrimitiveType)
             backgroundType = runCatching { card.getMethod("getBackgroundType") }.getOrNull()
             shadeLook = shade
-            HookBridge.hookMethod(shade, object : DiagnosticHook(owner = "CoverSheet") {
+            HookBridge.hookMethod(shade, object : DiagnosticHook(owner = CoverSheet.FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: param.args[0] as? View ?: return
                     cards[view] = onSheet
@@ -76,8 +73,8 @@ internal object SheetCards {
             val content = runCatching {
                 Class.forName("com.vivo.blur.VivoNotificationBlurController", false, loader).getMethod("getContentType").invoke(null)
             }.getOrNull()
-            HookDiagnostics.event("CoverSheet", "REGISTERED", "card looks in ${shade.declaringClass.name}/${lockLook?.declaringClass?.name} (lock screen content type $content)")
-        }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "card looks", it) }
+            HookDiagnostics.event(CoverSheet.FEATURE, "REGISTERED", "card looks in ${shade.declaringClass.name}/${lockLook?.declaringClass?.name} (lock screen content type $content)")
+        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "card looks", it) }
     }
 
     fun onSheet(on: Boolean, shellGlass: Boolean = true) {
@@ -94,7 +91,7 @@ internal object SheetCards {
                 if (on) lockLook?.invoke(null, card, AWAKE) else shadeLook?.invoke(null, card)
                 cards[card] = on
                 card.invalidate()
-            }.onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "card look", it) }
+            }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "card look", it) }
         }
     }
 }
@@ -131,7 +128,7 @@ internal object SheetClearAll {
             val material = builder.getMethod("setMaterial", int, int)
             val force = delegator.getMethod("setMaterialForce", View::class.java, int, int)
             val underlay = delegator.getMethod("setMaterialDrawOnHwUnderlay", View::class.java, Boolean::class.javaPrimitiveType)
-            HookBridge.hookMethod(update, object : DiagnosticHook(owner = "CoverSheet") {
+            HookBridge.hookMethod(update, object : DiagnosticHook(owner = CoverSheet.FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     (param.thisObject as? View)?.let { buttons[it] = onSheet }
                     behind = onSheet
@@ -142,23 +139,23 @@ internal object SheetClearAll {
                 }
             })
             // Glass mode (Builder.setMaterial(style, 1)) and plain blur (setMaterialForce(view, 0, 1)).
-            HookBridge.hookMethod(material, object : DiagnosticHook(owner = "CoverSheet") {
+            HookBridge.hookMethod(material, object : DiagnosticHook(owner = CoverSheet.FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (behind && param.args[1] == IN_WINDOW) param.args[1] = BEHIND_WINDOW
                 }
             })
-            HookBridge.hookMethod(force, object : DiagnosticHook(owner = "CoverSheet") {
+            HookBridge.hookMethod(force, object : DiagnosticHook(owner = CoverSheet.FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (behind && param.args[2] == IN_WINDOW) param.args[2] = BEHIND_WINDOW
                 }
             })
-            HookBridge.hookMethod(underlay, object : DiagnosticHook(owner = "CoverSheet") {
+            HookBridge.hookMethod(underlay, object : DiagnosticHook(owner = CoverSheet.FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (behind && param.args[1] == true) param.args[1] = false
                 }
             })
             setUp = update
-        }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "clear all button look", it) }
+        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "clear all button look", it) }
     }
 
     fun onSheet(on: Boolean) {
@@ -170,7 +167,7 @@ internal object SheetClearAll {
             runCatching {
                 update.invoke(button)
                 button.invalidate()
-            }.onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "clear all button look", it) }
+            }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "clear all button look", it) }
         }
     }
 }
@@ -197,7 +194,7 @@ internal object PaneGlass {
         GlassStyleHook.shellPane(view)
         View::class.java.getMethod("setMaterial", i, i).invoke(view, 0, 2)
         runCatching { call("setMaterialFPS", 120) }
-            .onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "View.setMaterialFPS", it) }
+            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "View.setMaterialFPS", it) }
         runCatching { call("chooseMaterialBlurIteration", 4) }
         call("setGlassEffectCustomized", 140f, 60f)
         call("setGlassEffectInnerStrokeLight", -1, 0.45f, 0f, 1f, 1f, 4, 0.4f)
@@ -210,12 +207,12 @@ internal object PaneGlass {
         View::class.java.getMethod("setMaterialRegion", RectF::class.java, f)
             .invoke(view, RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), radius)
         view.invalidate()
-    }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "pane glass material", it) }.isSuccess
+    }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "pane glass material", it) }.isSuccess
 
     /** Drops the material: unseen it would still sample and blur on every frame. */
     fun clear(view: View) {
         runCatching { View::class.java.getMethod("clearMaterial").invoke(view) }
-            .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "pane glass off", it) }
+            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "pane glass off", it) }
     }
 
     /** The material is drawn past View.alpha and has an alpha of its own; the view's own drawing keeps its alpha. */

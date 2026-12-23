@@ -27,7 +27,6 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 import org.json.JSONObject
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 
@@ -105,7 +104,7 @@ internal object SheetWallpaper {
         val app = context.applicationContext
         worker.execute {
             runCatching { look(app) }
-                .onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "lock wallpaper", it) }
+                .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "lock wallpaper", it) }
             loading = false
         }
     }
@@ -141,7 +140,7 @@ internal object SheetWallpaper {
             override fun onReceive(context: Context, intent: Intent) = lockShot(app)
         }
         runCatching { app.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON), null, main, Context.RECEIVER_NOT_EXPORTED) }
-            .onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "wallpaper watch", it) }
+            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "wallpaper watch", it) }
         lockShot(app)
     }
 
@@ -157,7 +156,7 @@ internal object SheetWallpaper {
                     val id = currentId(manager)
                     val fresh = id == loadedId && kind == Kind.LOCK && SystemClock.uptimeMillis() - loadedAt < LOCK_FRESH_MS
                     if (!fresh) take(app, id, Kind.LOCK)
-                }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "lock wallpaper frame", it) }
+                }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "lock wallpaper frame", it) }
             }
         }, LOCK_SHOT_MS)
     }
@@ -180,22 +179,22 @@ internal object SheetWallpaper {
             val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, Context.WINDOW_SERVICE)
             val service = Class.forName("android.view.IWindowManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)!!
             service to Class.forName("android.view.IWindowManager").getMethod("screenshotWallpaper")
-        }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_FOUND", "wallpaper screenshot", it) }.getOrNull()
+        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "wallpaper screenshot", it) }.getOrNull()
     }
 
     /** Takes the live wallpaper's frame as it is on screen; false while it is not (an app covers it). */
     private fun take(app: Context, id: Int, from: Kind): Boolean {
         val (service, method) = screenshot ?: return false
         val frame = runCatching { method.invoke(service) as? Bitmap }
-            .onFailure { HookDiagnostics.event("CoverSheet", "CALLBACK_ERROR", "wallpaper screenshot", it) }.getOrNull() ?: return false
+            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "wallpaper screenshot", it) }.getOrNull() ?: return false
         // In landscape the wallpaper is cropped for it: the sheet's picture is upright.
         if (frame.width > frame.height) return false
         val picture = frame.copy(Bitmap.Config.ARGB_8888, true) ?: return false
         if (frame !== picture) frame.recycle()
         runCatching { keep(app, picture, id, from) }
-            .onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "wallpaper frame file", it) }
+            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "wallpaper frame file", it) }
         show(picture, id, from)
-        HookDiagnostics.applied("CoverSheet", "live wallpaper frame (${from.name.lowercase()})")
+        HookDiagnostics.applied(CoverSheet.FEATURE, "live wallpaper frame (${from.name.lowercase()})")
         return true
     }
 
@@ -227,7 +226,7 @@ internal object SheetWallpaper {
             // As old as its file: a frame from before the restart does not count as fresh.
             val age = System.currentTimeMillis() - file.lastModified()
             if (age in 0..STALE_MS) loadedAt -= age else loadedAt = SystemClock.uptimeMillis() - STALE_MS - 1L
-            HookDiagnostics.applied("CoverSheet", "live wallpaper frame kept from before (${from.name.lowercase()})")
+            HookDiagnostics.applied(CoverSheet.FEATURE, "live wallpaper frame kept from before (${from.name.lowercase()})")
             return true
         }
         return false
@@ -247,7 +246,7 @@ internal object SheetWallpaper {
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { decode(app, it) }
         }
         null
-    }.onFailure { HookDiagnostics.event("CoverSheet", "NOT_APPLIED", "undecorated wallpaper", it) }.getOrNull()
+    }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "undecorated wallpaper", it) }.getOrNull()
 
     /** The part of a wallpaper file the screen shows. */
     private fun decode(app: Context, file: ParcelFileDescriptor): Bitmap {

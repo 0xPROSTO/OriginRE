@@ -8,12 +8,12 @@ import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import java.io.File
 import java.lang.reflect.Member
+import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import zrx.zeroxware.app.text
 
 /**
  * Bounded diagnostics: no notification content, app names or arguments are logged.
@@ -165,8 +165,12 @@ object HookDiagnostics {
     }
 }
 
-fun Class<*>.diagnosticMethod(name: String, vararg types: Class<*>?): java.lang.reflect.Method {
-    val feature = HookDiagnostics.feature()
+/** The method declared by this class; found or missing, it goes to the log under the class that asks. */
+fun Class<*>.diagnosticMethod(name: String, vararg types: Class<*>?): Method =
+    diagnosticMethodOf(HookDiagnostics.feature(), name, *types)
+
+/** [diagnosticMethod] for a class that is a part of another one's [feature]. */
+fun Class<*>.diagnosticMethodOf(feature: String, name: String, vararg types: Class<*>?): Method {
     return try {
         getDeclaredMethod(name, *types).also { HookDiagnostics.event(feature, "METHOD_FOUND", it.toString()) }
     } catch (error: Throwable) {
