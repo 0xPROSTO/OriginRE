@@ -270,8 +270,8 @@ internal class LockListOverlap private constructor(private val loader: ClassLoad
         fun install(loader: ClassLoader) = with(LockListOverlap(loader)) {
             moveClipLine()
             hookLayout()
-            HookDiagnostics.guarded(FEATURE, "expanded list clip") { keepFramesUnclipped() }
-            HookDiagnostics.guarded(FEATURE, "list fade under the clock") { keepFadeOff() }
+            HookDiagnostics.optional(FEATURE, "expanded list clip") { keepFramesUnclipped() }
+            HookDiagnostics.optional(FEATURE, "list fade under the clock") { keepFadeOff() }
         }
     }
 }
