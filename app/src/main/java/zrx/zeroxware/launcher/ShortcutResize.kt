@@ -11,8 +11,6 @@ import java.lang.reflect.Method
 import kotlin.math.min
 import kotlin.math.sqrt
 import zrx.zeroxware.app.inset
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

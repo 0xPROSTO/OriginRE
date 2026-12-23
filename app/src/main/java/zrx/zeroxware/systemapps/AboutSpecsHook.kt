@@ -6,8 +6,6 @@ import android.view.View
 import android.widget.TextView
 import java.lang.ref.WeakReference
 import zrx.zeroxware.app.Txt
-import zrx.zeroxware.app.row
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.HookDiagnostics
 
 /**

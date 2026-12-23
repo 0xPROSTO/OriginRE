@@ -1,6 +1,5 @@
 package zrx.zeroxware.core
 
-import zrx.zeroxware.app.text
 
 /**
  * What the hooked processes wrote to their diagnostics (`files/zeroxware-diagnostics/hooks-<pid>.log`

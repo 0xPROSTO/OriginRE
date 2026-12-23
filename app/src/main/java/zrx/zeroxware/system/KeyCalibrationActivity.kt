@@ -52,7 +52,6 @@ import zrx.zeroxware.app.MainViewModel
 import zrx.zeroxware.app.ZeroXTheme
 import zrx.zeroxware.app.dark
 import zrx.zeroxware.app.t
-import zrx.zeroxware.app.text
 
 /**
  * Lines the Pop Out dents up with the physical keys. While it is open SystemUI keeps every dent

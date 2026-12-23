@@ -22,7 +22,6 @@ import kotlin.math.max
 import kotlin.math.sign
 import kotlin.math.tanh
 import zrx.zeroxware.app.TYPED_MAX
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.HookDiagnostics
 
 /** What a shifting view is; its owner gives each kind its share of the shift. */

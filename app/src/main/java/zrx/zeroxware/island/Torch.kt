@@ -4,7 +4,6 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import java.lang.reflect.Method
-import zrx.zeroxware.app.on
 
 /** The rear torch through Camera2: which camera has it, how many brightness levels it really has, switching it. */
 internal class Torch(context: Context) {

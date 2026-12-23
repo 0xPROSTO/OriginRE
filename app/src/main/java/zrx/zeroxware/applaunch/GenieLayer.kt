@@ -25,8 +25,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import zrx.zeroxware.app.Frame
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.row
 import zrx.zeroxware.core.HookDiagnostics
 
 /**

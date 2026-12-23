@@ -35,9 +35,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.R
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.icons.IconArt

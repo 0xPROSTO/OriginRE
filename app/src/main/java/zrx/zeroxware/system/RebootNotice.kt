@@ -16,7 +16,6 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import zrx.zeroxware.app.Txt
 import zrx.zeroxware.app.t
-import zrx.zeroxware.app.text
 
 /** What system_server runs, by its [ServerSettings.MARK]. */
 enum class ServerModule { CURRENT, OLD, ABSENT }

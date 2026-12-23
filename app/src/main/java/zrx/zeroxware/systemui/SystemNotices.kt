@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

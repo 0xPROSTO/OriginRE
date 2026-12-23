@@ -4,7 +4,6 @@ import android.app.Notification
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
-import zrx.zeroxware.app.text
 
 /** Which notifications count as running progress or live updates, and their SuperX progress card. */
 internal object IslandProgress {

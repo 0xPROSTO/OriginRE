@@ -14,9 +14,6 @@ import android.widget.ImageView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import zrx.zeroxware.app.Keys
 import zrx.zeroxware.app.glassStyle
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.row
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

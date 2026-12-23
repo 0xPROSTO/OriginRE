@@ -18,8 +18,6 @@ import java.util.Collections
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 import zrx.zeroxware.BuildConfig
-import zrx.zeroxware.app.row
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

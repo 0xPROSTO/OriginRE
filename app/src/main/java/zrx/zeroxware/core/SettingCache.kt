@@ -4,9 +4,6 @@ import android.content.ContentResolver
 import android.database.ContentObserver
 import android.provider.Settings
 import java.util.concurrent.ConcurrentHashMap
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.text
 
 /**
  * `Settings.Global` values for callbacks that run on every notification or list pass: read once,

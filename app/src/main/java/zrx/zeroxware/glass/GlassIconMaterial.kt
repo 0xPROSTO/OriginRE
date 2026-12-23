@@ -29,8 +29,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import zrx.zeroxware.app.blurBehind
 import zrx.zeroxware.app.dark
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

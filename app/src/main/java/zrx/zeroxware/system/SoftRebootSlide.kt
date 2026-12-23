@@ -7,8 +7,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.InvocationTargetException
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.ClassWatcher
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge

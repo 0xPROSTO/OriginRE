@@ -8,8 +8,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import kotlin.math.abs
-import zrx.zeroxware.app.row
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

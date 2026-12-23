@@ -37,11 +37,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import zrx.zeroxware.app.inset
-import zrx.zeroxware.app.int
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.row
 import zrx.zeroxware.app.t
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

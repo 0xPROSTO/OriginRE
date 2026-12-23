@@ -5,7 +5,6 @@ import android.content.res.ColorStateList
 import android.widget.ProgressBar
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Modifier
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

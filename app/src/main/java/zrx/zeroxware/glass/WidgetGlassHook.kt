@@ -19,7 +19,6 @@ import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Field
 import zrx.zeroxware.app.Keys
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

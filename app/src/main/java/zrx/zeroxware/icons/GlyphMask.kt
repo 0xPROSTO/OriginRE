@@ -13,7 +13,6 @@ import android.graphics.drawable.Drawable
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import zrx.zeroxware.app.row
 
 /**
  * A made-up monochrome layer for adaptive icons that ship none, drawn as a white alpha mask that

@@ -18,7 +18,6 @@ import android.view.inputmethod.InputMethodManager
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

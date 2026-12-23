@@ -21,8 +21,6 @@ import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import zrx.zeroxware.app.Keys
-import zrx.zeroxware.app.on
-import zrx.zeroxware.app.text
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
