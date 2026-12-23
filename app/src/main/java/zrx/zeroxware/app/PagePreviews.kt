@@ -46,7 +46,10 @@ private fun ClockPreview(values: Values) {
             .background(Brush.linearGradient(listOf(Color(0xFF2B2160), Color(0xFF7A4C9A), Color(0xFFF0A27A)))),
         contentAlignment = Alignment.Center
     ) {
-        if (!on) Text(t("Системные часы OriginOS", "OriginOS clock"), color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium)
+        if (!on) Text(
+            t("Системные часы OriginOS", "OriginOS clock"),
+            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.titleMedium
+        )
         else AndroidView(
             factory = { LockClockView(it).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> centre() } } },
             update = { it.configure(scale * CLOCK_PREVIEW, date); it.tag = shift; it.centre() },

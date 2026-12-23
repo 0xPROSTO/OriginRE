@@ -75,20 +75,15 @@ private fun lines(page: Page, groups: List<Group>, values: Values, header: Boole
 @Composable
 internal fun PageScreen(page: Page, focus: String?, state: UiState, model: MainViewModel, onBack: () -> Unit, open: (String) -> Unit) {
     // On a low screen the preview goes with the list instead of standing over it.
-    val header: (@Composable () -> Unit)? = page.header?.takeIf { !lowScreen() }?.let { { PageHeader(it, state.values, Modifier.padding(horizontal = sideRoom()).padding(bottom = 12.dp)) } }
-    if (page.tabs) TabsScreen(page, focus, state, model, header, onBack, open)
-    else {
-        val list = rememberLazyListState()
-        ListScreenLines(page, page.groups, focus, list, state, model, header, onBack, open)
+    val header: (@Composable () -> Unit)? = page.header?.takeIf { !lowScreen() }?.let { id ->
+        { PageHeader(id, state.values, Modifier.padding(horizontal = sideRoom()).padding(bottom = 12.dp)) }
     }
-}
-
-@Composable
-private fun ListScreenLines(
-    page: Page, groups: List<Group>, focus: String?, list: LazyListState, state: UiState, model: MainViewModel,
-    header: (@Composable () -> Unit)?, onBack: () -> Unit, open: (String) -> Unit
-) = Frame(page.title.toString(), { BarTitle(page.title.toString()) }, onBack, below = header, strength = list::under) { padding ->
-    Lines(page, groups, focus, list, padding, state, model, open)
+    if (page.tabs) return TabsScreen(page, focus, state, model, header, onBack, open)
+    val title = page.title.toString()
+    val list = rememberLazyListState()
+    Frame(title, { BarTitle(title) }, onBack, below = header, strength = list::under) { padding ->
+        Lines(page, page.groups, focus, list, padding, state, model, open)
+    }
 }
 
 /** A page whose groups are tabs, a list each. */
@@ -108,10 +103,14 @@ private fun TabsScreen(
             header?.invoke()
             PrimaryTabRow(pager.targetPage, Modifier.padding(horizontal = sideRoom() - 16.dp), containerColor = Color.Transparent, divider = {}) {
                 page.groups.forEachIndexed { i, group ->
-                    Tab(pager.targetPage == i, { scope.launch { pager.animateScrollToPage(i) } }, unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+                    Tab(
+                        pager.targetPage == i, { scope.launch { pager.animateScrollToPage(i) } },
+                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
                         // Four names share the width at any scale: less padding than Material's 16 dp, and smaller letters before a cut-off word.
                         Box(Modifier.height(48.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                            Text(group.title.toString(), maxLines = 1, style = MaterialTheme.typography.titleSmall, autoSize = TextAutoSize.StepBased(10.sp, MaterialTheme.typography.titleSmall.fontSize))
+                            val style = MaterialTheme.typography.titleSmall
+                            Text(group.title.toString(), maxLines = 1, style = style, autoSize = TextAutoSize.StepBased(10.sp, style.fontSize))
                         }
                     }
                 }
@@ -131,7 +130,8 @@ private fun PaddingValues.lower(by: Dp): PaddingValues = with(LayoutDirection.Lt
 
 @Composable
 private fun Lines(
-    page: Page, groups: List<Group>, focus: String?, list: LazyListState, padding: PaddingValues, state: UiState, model: MainViewModel, open: (String) -> Unit
+    page: Page, groups: List<Group>, focus: String?, list: LazyListState, padding: PaddingValues,
+    state: UiState, model: MainViewModel, open: (String) -> Unit
 ) {
     val low = lowScreen()
     val lines = lines(page, groups, state.values, low)
@@ -171,8 +171,10 @@ private fun Lines(
                     is Line.Setting -> {
                         // A list keeps its distance from the big switch, and from the list before it where no name stands between them.
                         val before = lines.getOrNull(i - 1)
-                        val apart = line.place.first && (before is Line.Master || before is Line.Setting || before is Line.Text && before.kind == Line.Kind.FOOTER)
-                        Box(if (apart) Modifier.padding(top = 16.dp) else Modifier) { SettingRow(line.option, line.place, flash == line.key, state, model, open) }
+                        val list = before is Line.Master || before is Line.Setting || before is Line.Text && before.kind == Line.Kind.FOOTER
+                        Box(if (line.place.first && list) Modifier.padding(top = 16.dp) else Modifier) {
+                            SettingRow(line.option, line.place, flash == line.key, state, model, open)
+                        }
                     }
                 }
             }
@@ -187,19 +189,25 @@ private fun SettingRow(option: Option, place: Place, flash: Boolean, state: UiSt
     val summary = option.summary?.toString()
     val help = option.help?.toString()
     when (option) {
-        is SwitchOption -> SwitchRow(title, summary, values.on(option.key, option.default), place, help, flash) { model.set(option, option.value(it)) }
-        is SliderOption -> SliderRow(title, values.int(option.key, option.default), option.default, option.range, option.typed, option.unit, place, help,
-            option.ends?.let { it.first.toString() to it.second.toString() }, flash) { model.set(option, it.toString()) }
+        is SwitchOption -> SwitchRow(title, summary, values.on(option.key, option.default), place, help, flash) {
+            model.set(option, option.value(it))
+        }
+        is SliderOption -> SliderRow(
+            title, values.int(option.key, option.default), option.default, option.range, option.typed, option.unit, place, help,
+            option.ends?.let { it.first.toString() to it.second.toString() }, flash
+        ) { model.set(option, it.toString()) }
         is ChoiceOption -> {
             val current = values.text(option.key, option.default)
-            ChoiceRow(title, summary, option.choices.map { it.title.toString() }, option.choices.indexOfFirst { it.value == current }, place, help, flash) {
+            val chosen = option.choices.indexOfFirst { it.value == current }
+            ChoiceRow(title, summary, option.choices.map { it.title.toString() }, chosen, place, help, flash) {
                 model.set(option, option.choices[it].value)
             }
         }
         is TintOption -> Segment(place, flash) { TintBlock(title, values.int(option.key, 0)) { model.set(option, it.toString()) } }
         is PageOption -> {
             val master = option.page.master
-            val now = if (option.page.id == FeatureCatalog.ICONS) t("Сейчас: ", "Now: ") + IconLook.title(IconLook.used(values), state.icons.packs) else summary
+            val now = if (option.page.id != FeatureCatalog.ICONS) summary
+            else t("Сейчас: ", "Now: ") + IconLook.title(IconLook.used(values), state.icons.packs)
             LinkRow(title, now, place, checked = master?.let { values.on(it.key, it.default) }, flash = flash,
                 trailing = if (master == null) ({ Chevron() }) else null,
                 onChange = { on -> master?.let { model.set(it, it.value(on)) } }) { open(Routes.page(option.page.id)) }

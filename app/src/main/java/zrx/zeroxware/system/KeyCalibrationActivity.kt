@@ -52,6 +52,7 @@ import zrx.zeroxware.app.MainViewModel
 import zrx.zeroxware.app.ZeroXTheme
 import zrx.zeroxware.app.dark
 import zrx.zeroxware.app.t
+import zrx.zeroxware.core.RootShell
 
 /**
  * Lines the Pop Out dents up with the physical keys. While it is open SystemUI keeps every dent
@@ -83,7 +84,7 @@ class KeyCalibrationActivity : ComponentActivity() {
                     spots = spots,
                     start = before,
                     displayHeight = longSide,
-                    depth = (Settings.Global.getString(contentResolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(1f, MARKER_DEPTH_MOST),
+                    depth = depth(),
                     onMove = { i, px -> writer.put(spots[i].position, text(px)) },
                     onSide = { i, left -> writer.put(spots[i].leftSide, flag(left)) },
                     onDone = { keep -> leave(keep) },
@@ -107,6 +108,11 @@ class KeyCalibrationActivity : ComponentActivity() {
         writer.finish(restore + (EdgeKeys.SETTING_EDIT to "0"))
         setResult(RESULT_OK)
         finish()
+    }
+
+    private fun depth(): Float {
+        val set = Settings.Global.getString(contentResolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull()
+        return (set ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(1f, MARKER_DEPTH_MOST)
     }
 
     private fun text(px: Float) = px.roundToInt().toString()
@@ -135,13 +141,13 @@ private class GlobalWriter(private val resolver: ContentResolver, private val pa
     @Volatile private var direct = false
 
     fun start(key: String, value: String) = queue.execute {
-        su("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; settings put global $key $value")
+        RootShell.run("pm grant $packageName android.permission.WRITE_SECURE_SETTINGS 2>/dev/null; settings put global $key $value")
         direct = tryPut(key, value)
     }
 
     fun put(key: String, value: String) {
         if (queue.isShutdown) return
-        queue.execute { if (!(direct && tryPut(key, value))) su("settings put global $key $value") }
+        queue.execute { if (!(direct && tryPut(key, value))) RootShell.run("settings put global $key $value") }
     }
 
     /** Writes [last] and stops taking writes. */
@@ -149,16 +155,13 @@ private class GlobalWriter(private val resolver: ContentResolver, private val pa
         if (queue.isShutdown) return
         queue.execute {
             val left = if (direct) last.filterNot { (k, v) -> tryPut(k, v) } else last
-            if (left.isNotEmpty()) su(left.joinToString("; ") { (k, v) -> "settings put global $k $v" })
+            if (left.isNotEmpty()) RootShell.run(left.joinToString("; ") { (k, v) -> "settings put global $k $v" })
         }
         queue.shutdown()
     }
 
     private fun tryPut(key: String, value: String) = runCatching { Settings.Global.putString(resolver, key, value) }.getOrDefault(false)
 
-    private fun su(command: String) {
-        runCatching { ProcessBuilder("su", "-c", command).redirectErrorStream(true).start().waitFor() }
-    }
 }
 
 /** The markers stop this far in from the edge, however deep a dent was typed, dp. */
@@ -188,8 +191,12 @@ private fun Calibration(
         Column(Modifier.align(Alignment.Center).padding(horizontal = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(t("Прогиб у кнопок", "Pop Out buttons"), style = MaterialTheme.typography.headlineMedium, color = c.onSurface)
             Text(
-                t("Ведите метку вдоль края, пока серый прогиб не встанет напротив своей кнопки: её длина — длина кнопки. Кнопка на другом крае — перетащите метку туда.",
-                    "Slide each marker along the edge until its grey dent sits opposite its key: the dent is as long as the key. A key on the other edge: drag its marker across."),
+                t(
+                    "Ведите метку вдоль края, пока серый прогиб не встанет напротив своей кнопки: её длина — длина кнопки. " +
+                        "Кнопка на другом крае — перетащите метку туда.",
+                    "Slide each marker along the edge until its grey dent sits opposite its key: the dent is as long as the key. " +
+                        "A key on the other edge: drag its marker across."
+                ),
                 Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center
             )
         }

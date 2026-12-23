@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.icons.IconLook
 import zrx.zeroxware.system.RebootNoticeDialog
 
@@ -124,12 +125,17 @@ fun ZrxApp(state: UiState, model: MainViewModel) {
         Column(Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding()) {
             val c = MaterialTheme.colorScheme
             SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally)) { data ->
-                if ((data.visuals as? Notice)?.failed == true) Snackbar(data, containerColor = c.errorContainer, contentColor = c.onErrorContainer, dismissActionContentColor = c.onErrorContainer)
+                if ((data.visuals as? Notice)?.failed == true) Snackbar(
+                    data, containerColor = c.errorContainer, contentColor = c.onErrorContainer, dismissActionContentColor = c.onErrorContainer
+                )
                 else Snackbar(data)
             }
             RestartBar(asking, state, model) { restartBar = with(density) { it.toDp() } }
         }
-        state.rebootNotice?.let { RebootNoticeDialog(it, state.moduleActive == true && "android" !in state.scope.granted, model::dismissRebootNotice) }
+        state.rebootNotice?.let {
+            val untrusted = state.moduleActive == true && HookRouter.SYSTEM !in state.scope.granted
+            RebootNoticeDialog(it, untrusted, model::dismissRebootNotice)
+        }
     }
 }
 
@@ -150,7 +156,10 @@ private fun RestartBar(asking: Boolean, state: UiState, model: MainViewModel, on
             Modifier.fillMaxWidth().padding(horizontal = sideRoom(), vertical = 12.dp).onSizeChanged { onHeight(it.height) },
             shape = RoundedCornerShape(28.dp), color = c.secondaryContainer, contentColor = c.onSecondaryContainer, shadowElevation = 6.dp
         ) {
-            Row(Modifier.heightIn(min = 72.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.heightIn(min = 72.dp).padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(t("Нужен перезапуск", "Restart needed"), style = MaterialTheme.typography.titleSmall)
                     Text(shown.sortedBy { it.ordinal }.joinToString { it.title.toString() }, style = MaterialTheme.typography.bodyMedium)

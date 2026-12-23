@@ -56,7 +56,8 @@ internal fun AboutScreen(onBack: () -> Unit) {
         val links = listOf(
             Triple(t("Тред на форуме", "Forum thread"), "forum.zeroxware.cc", Icons.Rounded.Forum) to FORUM_THREAD,
             Triple("Telegram", "@ProjectEVA02", Icons.AutoMirrored.Rounded.Send) to "https://t.me/ProjectEVA02",
-            Triple("GitHub", t("0xPROSTO, исходный код под GPLv3", "0xPROSTO, source code under GPLv3"), Icons.Rounded.Code) to "https://github.com/0xPROSTO"
+            Triple("GitHub", t("0xPROSTO, исходный код под GPLv3", "0xPROSTO, source code under GPLv3"), Icons.Rounded.Code) to
+                "https://github.com/0xPROSTO"
         )
         links.forEachIndexed { i, (texts, url) ->
             item {

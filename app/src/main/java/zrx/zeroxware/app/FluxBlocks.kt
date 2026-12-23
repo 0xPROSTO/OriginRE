@@ -39,7 +39,8 @@ internal fun FluxColors(value: Int, onSelect: (Int) -> Unit) {
     val context = LocalContext.current
     val dark = ThemedIconColors.isDark(context)
     val swatches = remember(dark) {
-        (0 until FluxPalette.COUNT).map { runCatching { FluxPalette.colors(context, it, dark) }.getOrDefault(0xFF888888.toInt() to 0xFF444444.toInt()) }
+        val unread = 0xFF888888.toInt() to 0xFF444444.toInt()
+        (0 until FluxPalette.COUNT).map { runCatching { FluxPalette.colors(context, it, dark) }.getOrDefault(unread) }
     }
     BlockFrame(t("Цвет", "Colour"), t("Под цвет обоев", "Match wallpaper colour")) {
         swatches.forEachIndexed { i, (plate, glyph) ->
@@ -87,7 +88,13 @@ internal fun FluxShapes(value: String, radius: Int, onSelect: (String) -> Unit) 
 @Composable
 private fun BlockFrame(title: String, summary: String, content: @Composable () -> Unit) = Column(Modifier.padding(vertical = 16.dp)) {
     Text(title, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
-    Text(summary, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        summary, Modifier.padding(horizontal = 20.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     // Six of them fill a phone's width; at a bigger scale they scroll.
-    Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+    Row(
+        Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) { content() }
 }

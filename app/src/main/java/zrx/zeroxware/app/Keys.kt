@@ -29,10 +29,4 @@ object Keys {
     const val POWER_VOLUME_UP_MENU = "2"
     /** Stamp of the own About phone banner; 0 or missing keeps vivo's. */
     const val ABOUT_BANNER = "zeroxware_about_banner"
-
-    // Workspace icons are stored as bitmaps in launcher.db; with this flag the launcher
-    // re-renders them on its next start. Must run while the launcher is stopped.
-    const val MARK_LAUNCHER_ICONS_DIRTY =
-        "sed -i 's/name=\"icon_in_db_dirty\" value=\"false\"/name=\"icon_in_db_dirty\" value=\"true\"/' " +
-            "/data/user_de/0/com.bbk.launcher2/shared_prefs/com.bbk.launcher2.prefs.xml 2>/dev/null;"
 }

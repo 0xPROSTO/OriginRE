@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.roundToInt
+import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.icons.FluxIcons
 import zrx.zeroxware.icons.FluxOutline
 import zrx.zeroxware.icons.IconLook
@@ -28,18 +29,29 @@ internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, sta
         "vivo_icon_style" -> VivoIconStyleRow(option.title.toString(), place, flash)
         "glass_art" -> ChoiceRow(option.title.toString(), null, listOf(t("Исходные", "Original"), t("Тематические", "Themed")),
             if (IconLook.glassGlyph(values)) 1 else 0, place, flash = flash) { model.setGlassGlyph(it == 1) }
-        "aosp_colour" -> Segment(place, flash) { TintBlock(t("Цвет", "Colour"), state.icons.aospTint ?: 0) { model.setAospTint(it.takeIf { c -> c != 0 }) } }
-        "aosp_size" -> SliderRow(t("Размер глифа", "Glyph size"), (state.icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%", place, flash = flash) {
-            model.setAospScale(it / 100f)
+        "aosp_colour" -> Segment(place, flash) {
+            TintBlock(t("Цвет", "Colour"), state.icons.aospTint ?: 0) { colour -> model.setAospTint(colour.takeIf { it != 0 }) }
         }
-        "aosp_invert" -> SwitchRow(t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"), state.icons.aospInverted, place, flash = flash,
-            onChange = model::setAospInverted)
-        "pack_recolor" -> SwitchRow(option.title.toString(), t("Средним цветом набора", "In the pack's average colour"), state.icons.autoRecolor, place, flash = flash,
-            onChange = model::setAutoRecolor)
-        "pack_background" -> SwitchRow(option.title.toString(), t("На iconmask.png набора", "With the pack's iconmask.png"), state.icons.replaceIconBackground, place, flash = flash,
-            onChange = model::setReplaceIconBackground)
-        "predictive_back" -> SwitchRow(option.title.toString(), t("Видно, куда вернётесь", "You see where you will return"), state.predictiveBack, place,
-            flash = flash, onChange = model::setPredictiveBack)
+        "aosp_size" -> SliderRow(
+            t("Размер глифа", "Glyph size"), (state.icons.aospScale * 100).roundToInt(), 100, ThemedIcons.SCALES, ThemedIcons.SCALES_TYPED, "%",
+            place, flash = flash
+        ) { model.setAospScale(it / 100f) }
+        "aosp_invert" -> SwitchRow(
+            t("Инверсия", "Invert"), t("Тёмная подложка и светлый глиф", "Dark plate and light glyph"),
+            state.icons.aospInverted, place, flash = flash, onChange = model::setAospInverted
+        )
+        "pack_recolor" -> SwitchRow(
+            option.title.toString(), t("Средним цветом набора", "In the pack's average colour"),
+            state.icons.autoRecolor, place, flash = flash, onChange = model::setAutoRecolor
+        )
+        "pack_background" -> SwitchRow(
+            option.title.toString(), t("На iconmask.png набора", "With the pack's iconmask.png"),
+            state.icons.replaceIconBackground, place, flash = flash, onChange = model::setReplaceIconBackground
+        )
+        "predictive_back" -> SwitchRow(
+            option.title.toString(), t("Видно, куда вернётесь", "You see where you will return"),
+            state.predictiveBack, place, flash = flash, onChange = model::setPredictiveBack
+        )
         "pop_out_editor" -> PopOutEditorRow(place, flash, model)
         "about_banner" -> Segment(place, flash) { AboutBannerBlock(values, model) }
         "about_specs" -> Segment(place, flash) { AboutSpecsBlock(values, model) }
@@ -59,8 +71,12 @@ internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, sta
 @Composable
 private fun VivoIconStyleRow(title: String, place: Place, flash: Boolean) {
     val context = LocalContext.current
-    LinkRow(title, t("Форма и размер, настройки рабочего стола", "Shape and size, home screen settings"), place, flash = flash, trailing = { RowMark(Icons.AutoMirrored.Rounded.OpenInNew) }) {
-        runCatching { context.startActivity(Intent().setClassName("com.bbk.launcher2", "com.bbk.launcher2.settings.iconstyle.IconStyleDeformSetting")) }
+    LinkRow(
+        title, t("Форма и размер, настройки рабочего стола", "Shape and size, home screen settings"), place, flash = flash,
+        trailing = { RowMark(Icons.AutoMirrored.Rounded.OpenInNew) }
+    ) {
+        val settings = Intent().setClassName(HookRouter.LAUNCHER, "${HookRouter.LAUNCHER}.settings.iconstyle.IconStyleDeformSetting")
+        runCatching { context.startActivity(settings) }
     }
 }
 

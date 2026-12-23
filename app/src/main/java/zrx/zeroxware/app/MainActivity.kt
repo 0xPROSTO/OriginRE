@@ -62,7 +62,8 @@ class MainActivity : ComponentActivity() {
         }
         // The in-app scale setting multiplies the system density.
         val system = LocalDensity.current
-        val scaled = Density(system.density * (ui.uiScale / 100f).coerceIn(UI_SCALES_TYPED.first / 100f, UI_SCALES_TYPED.last / 100f), system.fontScale)
+        val scale = ui.uiScale.coerceIn(UI_SCALES_TYPED.first.toFloat(), UI_SCALES_TYPED.last.toFloat()) / 100f
+        val scaled = Density(system.density * scale, system.fontScale)
         CompositionLocalProvider(LocalDensity provides scaled) {
             ZeroXTheme(dark, ui.monetColors) {
                 Box(Modifier.fillMaxSize()) {

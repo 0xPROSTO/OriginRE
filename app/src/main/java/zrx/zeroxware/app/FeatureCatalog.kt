@@ -45,7 +45,8 @@ object FeatureCatalog {
     fun page(id: String): Page? = pages[id]
 
     val keys: List<String> = all.map { it.option }.filter { it !is BlockOption }.map { it.key } +
-        LiveIconPack.SETTING_PACK + FluxIcons.SETTING + ThemedIcons.SETTING_THEMED_GLASS + Keys.THEMED_ICONS + Keys.GLASS_KEEP_ICONS + Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
+        LiveIconPack.SETTING_PACK + FluxIcons.SETTING + ThemedIcons.SETTING_THEMED_GLASS + Keys.THEMED_ICONS + Keys.GLASS_KEEP_ICONS +
+        Keys.ABOUT_BANNER + AboutSpecs.rows.map { it.key } +
         ProgressExclusions.SETTING + BluetoothIsland.SETTING_EXCLUDED + BluetoothIsland.SETTING_SEEN
 
     /** Settings of one look of the icons. */

@@ -165,13 +165,15 @@ private fun HelpButton(title: String, help: String) {
             Modifier.padding(start = 2.dp).size(24.dp).clip(CircleShape)
                 .clickable(role = Role.Button) { scope.launch { tooltip.show() } },
             contentAlignment = Alignment.Center
-        ) { Icon(Icons.Outlined.Info, t("Подробнее: $title", "More on $title"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        ) { Icon(Icons.Outlined.Info, t("Подробнее: $title", "More on $title"), Modifier.size(18.dp), tint = c.onSurfaceVariant) }
     }
 }
 
 @Composable
-internal fun RowSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)? = null, modifier: Modifier = Modifier) =
-    Switch(checked, onChange, modifier, thumbContent = if (checked) ({ Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) }) else null)
+internal fun RowSwitch(checked: Boolean) {
+    val mark: (@Composable () -> Unit)? = if (checked) ({ Icon(Icons.Rounded.Check, null, Modifier.size(SwitchDefaults.IconSize)) }) else null
+    Switch(checked, null, thumbContent = mark)
+}
 
 @Composable
 fun SwitchRow(
@@ -211,17 +213,28 @@ fun LinkRow(
     Segment(place, flash, pressed) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).fillMaxHeight().heightIn(min = rowHeight(summary)).clickable(touch, ripple(), role = Role.Button, onClick = onClick).padding(ROW_PADDING),
+                Modifier.weight(1f).fillMaxHeight().heightIn(min = rowHeight(summary))
+                    .clickable(touch, ripple(), role = Role.Button, onClick = onClick).padding(ROW_PADDING),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (icon != null) { IconBadge(icon); Spacer(Modifier.width(16.dp)) }
+                if (icon != null) {
+                    IconBadge(icon)
+                    Spacer(Modifier.width(16.dp))
+                }
                 RowTexts(title, summary, Modifier.weight(1f))
-                if (trailing != null) { Spacer(Modifier.width(12.dp)); trailing() }
+                if (trailing != null) {
+                    Spacer(Modifier.width(12.dp))
+                    trailing()
+                }
             }
             if (checked != null) {
                 VerticalDivider(Modifier.padding(vertical = 16.dp))
                 Box(
-                    Modifier.fillMaxHeight().semantics { contentDescription = title }.toggleable(checked, remember { MutableInteractionSource() }, ripple(), role = Role.Switch) { haptics.toggle(it); onChange(it) }
+                    Modifier.fillMaxHeight().semantics { contentDescription = title }
+                        .toggleable(checked, remember { MutableInteractionSource() }, ripple(), role = Role.Switch) {
+                            haptics.toggle(it)
+                            onChange(it)
+                        }
                         .padding(start = 16.dp, end = 20.dp),
                     contentAlignment = Alignment.Center
                 ) { RowSwitch(checked) }
@@ -240,10 +253,12 @@ fun RowMark(icon: ImageVector) = Icon(icon, null, Modifier.size(20.dp), tint = M
 
 /** A section's icon: one shape and one colour for all of them. */
 @Composable
-fun IconBadge(icon: ImageVector, container: Color = MaterialTheme.colorScheme.secondaryContainer, content: Color = MaterialTheme.colorScheme.onSecondaryContainer) =
-    Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(22.dp), tint = content)
+fun IconBadge(icon: ImageVector) {
+    val c = MaterialTheme.colorScheme
+    Box(Modifier.size(40.dp).clip(CircleShape).background(c.secondaryContainer), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(22.dp), tint = c.onSecondaryContainer)
     }
+}
 
 /** The switch at the top of a page, the only thing there is to a page that is off. */
 @Composable
@@ -273,13 +288,19 @@ fun MainSwitch(title: String, checked: Boolean, flash: Boolean = false, onChange
 }
 
 @Composable
-fun SectionLabel(text: String, first: Boolean = false) =
-    Text(text, Modifier.padding(start = 20.dp, end = 20.dp, top = if (first) 8.dp else 20.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+fun SectionLabel(text: String, first: Boolean = false) = Text(
+    text, Modifier.padding(start = 20.dp, end = 20.dp, top = if (first) 8.dp else 20.dp, bottom = 8.dp).semantics { heading() },
+    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary
+)
 
 @Composable
-fun Footer(text: String) =
-    Text(text, Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Footer(text: String) = Text(
+    text, Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+)
 
 @Composable
-fun Intro(text: String) =
-    Text(text, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Intro(text: String) = Text(
+    text, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+)

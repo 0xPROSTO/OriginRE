@@ -188,7 +188,8 @@ fun NavigationHost(navigator: Navigator, screen: @Composable (String) -> Unit) {
                             else if (navigator.progress < 1f || navigator.pull > 0f) {
                                 drawContent()
                                 // Wider than the screen by what it has moved, so no bright strip is left at the right edge.
-                                drawRect(Color.Black, size = size.copy(width = size.width * (1f + UNDER_SHIFT)), alpha = UNDER_DIM * navigator.progress * (1f - navigator.pull * 0.5f))
+                                val dim = UNDER_DIM * navigator.progress * (1f - navigator.pull * 0.5f)
+                                drawRect(Color.Black, size = size.copy(width = size.width * (1f + UNDER_SHIFT)), alpha = dim)
                             }
                         }
                         .background(page)

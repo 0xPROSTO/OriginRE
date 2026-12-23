@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
+import zrx.zeroxware.core.RootShell
 
 /**
  * Real press / release of the physical keys for the Pop Out bulges and the power-hold assistant.
@@ -65,11 +66,11 @@ object PopOutKeyDaemon {
         fi
         settings put global $HOLD_SETTING 450
     """
-    private val HOLD_OFF = """
-        if [ "$(settings get global $HOLD_SAVED)" = 1 ]; then
-            prev=$(settings get global $HOLD_PREV)
-            if [ "${'$'}prev" = null ]; then settings delete global $HOLD_SETTING; else settings put global $HOLD_SETTING "${'$'}prev"; fi
-            settings delete global $HOLD_PREV; settings delete global $HOLD_SAVED
+    private val HOLD_OFF = $$"""
+        if [ "$(settings get global $$HOLD_SAVED)" = 1 ]; then
+            prev=$(settings get global $$HOLD_PREV)
+            if [ "$prev" = null ]; then settings delete global $$HOLD_SETTING; else settings put global $$HOLD_SETTING "$prev"; fi
+            settings delete global $$HOLD_PREV; settings delete global $$HOLD_SAVED
         fi
     """
 
@@ -80,13 +81,8 @@ object PopOutKeyDaemon {
     /** Runs [script] as root in init's mount namespace (an app's own hides /data/adb's real contents). */
     private fun root(script: String) {
         Thread {
-            runCatching {
-                val process = ProcessBuilder("su", "-c", "nsenter -t 1 -m sh").redirectErrorStream(true).start()
-                process.outputStream.bufferedWriter().use { it.write(script); it.newLine() }
-                val output = process.inputStream.bufferedReader().readText().trim()
-                val code = process.waitFor()
-                if (code != 0 || output.isNotEmpty()) Log.i(TAG, "exit=$code $output")
-            }.onFailure { Log.w(TAG, "root shell failed", it) }
+            val result = RootShell.run(script, initNamespace = true)
+            if (!result.success || result.message.isNotEmpty()) Log.i(TAG, "success=${result.success} ${result.message}")
         }.start()
     }
 
@@ -103,11 +99,11 @@ object PopOutKeyDaemon {
      */
     private const val SCRIPT_MARK = "zeroxware_keys_v2"
 
-    private val STOP = """
-        if [ -f $PID_FILE ]; then
-            pg=$(cat $PID_FILE)
-            if grep -q zeroxware_popout /proc/${'$'}pg/cmdline 2>/dev/null; then kill -TERM -${'$'}pg 2>/dev/null || kill -TERM ${'$'}pg 2>/dev/null; fi
-            rm -f $PID_FILE
+    private val STOP = $$"""
+        if [ -f $$PID_FILE ]; then
+            pg=$(cat $$PID_FILE)
+            if grep -q zeroxware_popout /proc/$pg/cmdline 2>/dev/null; then kill -TERM -$pg 2>/dev/null || kill -TERM $pg 2>/dev/null; fi
+            rm -f $$PID_FILE
         fi
     """
 
@@ -116,19 +112,19 @@ object PopOutKeyDaemon {
     // 0x50000000 = FLAG_RECEIVER_FOREGROUND | FLAG_RECEIVER_REGISTERED_ONLY.
     // Each edge is sent before the next is read (~20 ms a broadcast): sent in the background, a
     // short tap's release could reach SystemUI before its press, and the dent stayed in.
-    private val START = """
+    private val START = $$"""
         devs=""
-        for d in /dev/input/event*; do getevent -pl ${'$'}d 2>/dev/null | grep -qE 'KEY_VOLUME(UP|DOWN)' && devs="${'$'}devs ${'$'}d"; done
-        [ -n "${'$'}devs" ] || { echo "no key devices"; exit 1; }
+        for d in /dev/input/event*; do getevent -pl $d 2>/dev/null | grep -qE 'KEY_VOLUME(UP|DOWN)' && devs="$devs $d"; done
+        [ -n "$devs" ] || { echo "no key devices"; exit 1; }
         setsid sh -c '
-            : $SCRIPT_MARK
-            echo ${'$'}${'$'} > $PID_FILE
-            for dev in '"${'$'}devs"'; do
-                getevent -q ${'$'}dev | while read -r t c v; do
-                    [ "${'$'}t" = 0001 ] || continue
-                    case "${'$'}c" in 0073) k=0;; 0072) k=1;; 0074) k=2;; *) continue;; esac
-                    case "${'$'}v" in 00000001) d=true;; 00000000) d=false;; *) continue;; esac
-                    cmd activity broadcast -a ${EdgeKeys.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key ${'$'}k --ez down ${'$'}d >/dev/null 2>&1
+            : $$SCRIPT_MARK
+            echo $$ > $$PID_FILE
+            for dev in '"$devs"'; do
+                getevent -q $dev | while read -r t c v; do
+                    [ "$t" = 0001 ] || continue
+                    case "$c" in 0073) k=0;; 0072) k=1;; 0074) k=2;; *) continue;; esac
+                    case "$v" in 00000001) d=true;; 00000000) d=false;; *) continue;; esac
+                    cmd activity broadcast -a $${EdgeKeys.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key $k --ez down $d >/dev/null 2>&1
                 done &
             done
             wait

@@ -50,7 +50,8 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun ChoiceRow(
-    title: String, summary: String?, options: List<String>, selected: Int, place: Place, help: String? = null, flash: Boolean = false, onSelect: (Int) -> Unit
+    title: String, summary: String?, options: List<String>, selected: Int, place: Place,
+    help: String? = null, flash: Boolean = false, onSelect: (Int) -> Unit
 ) = Segment(place, flash) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
         RowTexts(title, summary, help = help)

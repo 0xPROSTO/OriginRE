@@ -27,22 +27,28 @@ data class HookStatus(val processes: List<ProcessStatus>, val error: String? = n
         private val LINE = Regex("""pid=(\d+) feature=(\S+) stage=(\S+) ?(.*)""")
 
         /** The shell command: the newest log of every package, marked with its path and pid state. */
-        val COMMAND = """
+        val COMMAND = $$"""
 for f in /data/user_de/0/*/files/zeroxware-diagnostics /data/data/*/files/zeroxware-diagnostics; do
-  [ -d "${'$'}f" ] || continue
-  log=${'$'}(ls -t "${'$'}f"/hooks-*.log 2>/dev/null | head -n 1)
-  [ -n "${'$'}log" ] || continue
-  pid=${'$'}{log##*hooks-}; pid=${'$'}{pid%.log}
-  if [ -d /proc/${'$'}pid ]; then alive=1; else alive=0; fi
-  echo "@@ ${'$'}f ${'$'}pid ${'$'}alive"
-  grep -E 'stage=(${(PROBLEMS + NOTES + GOOD).joinToString("|")})( |$)' "${'$'}log" | cut -c1-400 | tail -n 600
+  [ -d "$f" ] || continue
+  log=$(ls -t "$f"/hooks-*.log 2>/dev/null | head -n 1)
+  [ -n "$log" ] || continue
+  pid=${log##*hooks-}; pid=${pid%.log}
+  if [ -d /proc/$pid ]; then alive=1; else alive=0; fi
+  echo "@@ $f $pid $alive"
+  grep -E 'stage=($${(PROBLEMS + NOTES + GOOD).joinToString("|")})( |$)' "$log" | cut -c1-400 | tail -n 600
 done
 """.trimIndent()
 
         fun parse(output: String): HookStatus {
             val processes = ArrayList<ProcessStatus>()
             var header: Triple<String, Int, Boolean>? = null
-            class Data(var registered: Int = 0, var applied: Int = 0, val problems: LinkedHashSet<String> = LinkedHashSet(), val notes: LinkedHashSet<String> = LinkedHashSet(), val missing: LinkedHashSet<String> = LinkedHashSet())
+            class Data {
+                var registered = 0
+                var applied = 0
+                val problems = LinkedHashSet<String>()
+                val notes = LinkedHashSet<String>()
+                val missing = LinkedHashSet<String>()
+            }
             val features = LinkedHashMap<String, Data>()
             val found = HashSet<String>()
             fun close() {

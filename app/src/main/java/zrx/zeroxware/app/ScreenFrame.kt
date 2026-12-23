@@ -102,7 +102,7 @@ internal fun Frame(
         Box(Modifier.fillMaxSize().blurSource(blur, c.page)) {
             val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val side = sideRoom()
-            content(PaddingValues(start = side, end = side, top = padding.calculateTopPadding() + 4.dp, bottom = bottom + 24.dp + LocalBottomRoom.current))
+            content(PaddingValues(side, padding.calculateTopPadding() + 4.dp, side, bottom + 24.dp + LocalBottomRoom.current))
         }
     }
 }

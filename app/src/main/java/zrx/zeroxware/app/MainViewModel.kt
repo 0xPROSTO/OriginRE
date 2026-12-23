@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.core.HookStatus
 import zrx.zeroxware.core.LsposedScopeSync
+import zrx.zeroxware.core.RootResult
 import zrx.zeroxware.core.ScopeState
 import zrx.zeroxware.core.ScopeTargets
 import zrx.zeroxware.icons.IconConverter
@@ -332,8 +333,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // The app's own look is in the file too.
             val now = initialState()
             ui.update {
-                it.copy(values = now.values, language = now.language, appThemeMode = now.appThemeMode, monetColors = now.monetColors, uiScale = now.uiScale,
-                    icons = now.icons, restartLater = false, message = t("Загружено настроек: $count", "Loaded $count settings"), success = true)
+                it.copy(
+                    values = now.values, language = now.language, appThemeMode = now.appThemeMode, monetColors = now.monetColors,
+                    uiScale = now.uiScale, icons = now.icons, restartLater = false,
+                    message = t("Загружено настроек: $count", "Loaded $count settings"), success = true
+                )
             }
             reloadIconPacks()
             setPending(Restart.entries.toSet())
@@ -347,7 +351,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ui.update { it.copy(message = t("Ставлю картинку в «О телефоне»…", "Setting the About phone picture…"), success = null) }
         background({
             runCatching { AboutBannerPicture.prepare(app, uri) }.fold(
-                { file -> root.installAboutBanner(file, System.currentTimeMillis() / 1000).also { AboutBannerPicture.commit(app, file, it.success) } },
+                { file ->
+                    root.installAboutBanner(file, System.currentTimeMillis() / 1000)
+                        .also { AboutBannerPicture.commit(app, file, it.success) }
+                },
                 { RootResult(false, it.message ?: it.toString()) },
             )
         }) { result ->
@@ -401,8 +408,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result to PredictiveBack.read()
         }) { (result, actual) ->
             ui.update {
-                it.copy(predictiveBack = actual ?: !enabled, message = (t("Не сохранилось: ", "Not saved: ") + result.message).takeUnless { result.success },
-                    success = false.takeUnless { result.success })
+                it.copy(
+                    predictiveBack = actual ?: !enabled,
+                    message = if (result.success) null else t("Не сохранилось: ", "Not saved: ") + result.message,
+                    success = if (result.success) null else false
+                )
             }
         }
     }
@@ -482,7 +492,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAospInverted(enabled: Boolean) = iconOption(PREF_INVERTED, enabled, { it.copy(aospInverted = enabled) })
     fun setAospScale(scale: Float) = iconOption(PREF_AOSP_SCALE, scale, { it.copy(aospScale = scale) })
     fun setAutoRecolor(enabled: Boolean) = iconOption(PREF_RECOLOR, enabled, { it.copy(autoRecolor = enabled) }, ::pushPackOptions)
-    fun setReplaceIconBackground(enabled: Boolean) = iconOption(PREF_BACKGROUND, enabled, { it.copy(replaceIconBackground = enabled) }, ::pushPackOptions)
+    fun setReplaceIconBackground(enabled: Boolean) =
+        iconOption(PREF_BACKGROUND, enabled, { it.copy(replaceIconBackground = enabled) }, ::pushPackOptions)
 
     fun setAospTint(tint: Int?) {
         if (tint != null) remember(PREF_TINT, tint)

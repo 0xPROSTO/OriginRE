@@ -27,7 +27,10 @@ private val LICENSE_FILES = listOf("NOTICE.txt", "Apache-2.0.txt", "OFL-1.1.txt"
 @Composable
 internal fun LicensesRow(place: Place) {
     var open by rememberSaveable { mutableStateOf(false) }
-    LinkRow(t("Лицензии", "Licenses"), t("Открытый код и шрифты", "Open-source code and fonts"), place, Icons.Rounded.Description, trailing = { Chevron() }) { open = true }
+    LinkRow(
+        t("Лицензии", "Licenses"), t("Открытый код и шрифты", "Open-source code and fonts"), place, Icons.Rounded.Description,
+        trailing = { Chevron() }
+    ) { open = true }
     if (open) LicensesDialog { open = false }
 }
 

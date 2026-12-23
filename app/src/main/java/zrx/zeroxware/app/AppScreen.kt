@@ -27,14 +27,19 @@ import zrx.zeroxware.BuildConfig
 /** The app's own settings: its look, the module's access, backup. */
 @Composable
 internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit, open: (String) -> Unit) {
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(model::exportSettings) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(model::exportSettings)
+    }
     var loaded by rememberSaveable { mutableStateOf<Uri?>(null) }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> loaded = uri }
     loaded?.let { uri ->
         AlertDialog(
             onDismissRequest = { loaded = null },
             title = { Text(t("Заменить настройки?", "Replace the settings?")) },
-            text = { Text(t("Значения из файла перезапишут текущие. Отменить нельзя — сначала сделайте экспорт.", "The file's values replace the current ones. There is no undo: export first.")) },
+            text = {
+                Text(t("Значения из файла перезапишут текущие. Отменить нельзя — сначала сделайте экспорт.",
+                    "The file's values replace the current ones. There is no undo: export first."))
+            },
             confirmButton = { TextButton({ loaded = null; model.importSettings(uri) }) { Text(t("Заменить", "Replace")) } },
             dismissButton = { TextButton({ loaded = null }) { Text(t("Отмена", "Cancel")) } }
         )
@@ -42,10 +47,22 @@ internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit,
     ListScreen(t("Приложение", "App"), onBack) {
         item { SectionLabel(t("Вид", "Look"), first = true) }
         item {
-            ChoiceRow(t("Тема", "Theme"), null, listOf(t("Системная", "System"), t("Тёмная", "Dark"), t("Светлая", "Light")), state.appThemeMode, Place(0, 4), onSelect = model::setAppThemeMode)
+            ChoiceRow(
+                t("Тема", "Theme"), null, listOf(t("Системная", "System"), t("Тёмная", "Dark"), t("Светлая", "Light")),
+                state.appThemeMode, Place(0, 4), onSelect = model::setAppThemeMode
+            )
         }
-        item { SwitchRow(t("Цвета обоев", "Wallpaper colours"), t("Вместо палитры ZeroXWare", "Instead of ZeroXWare's palette"), state.monetColors, Place(1, 4), onChange = model::setMonetColors) }
-        item { SliderRow(t("Масштаб интерфейса", "Interface scale"), state.uiScale.toInt(), 100, UI_SCALES, UI_SCALES_TYPED, "%", Place(2, 4), live = false) { model.setUiScale(it.toFloat()) } }
+        item {
+            SwitchRow(
+                t("Цвета обоев", "Wallpaper colours"), t("Вместо палитры ZeroXWare", "Instead of ZeroXWare's palette"),
+                state.monetColors, Place(1, 4), onChange = model::setMonetColors
+            )
+        }
+        item {
+            SliderRow(
+                t("Масштаб интерфейса", "Interface scale"), state.uiScale.toInt(), 100, UI_SCALES, UI_SCALES_TYPED, "%", Place(2, 4), live = false
+            ) { model.setUiScale(it.toFloat()) }
+        }
         item {
             ChoiceRow(t("Язык", "Language"), null, listOf("Русский", "English"), if (state.language == AppLanguage.RUSSIAN) 0 else 1, Place(3, 4)) {
                 model.setLanguage(if (it == 0) AppLanguage.RUSSIAN else AppLanguage.ENGLISH)
@@ -53,34 +70,52 @@ internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit,
         }
         item { SectionLabel(t("Модуль", "Module")) }
         item {
-            LinkRow(t("Доступ root", "Root access"), when (state.root) { true -> t("Выдан", "Granted"); false -> t("Нет, нажмите для проверки", "Denied, tap to check"); null -> t("Проверяю…", "Checking…") },
-                Place(0, 3), trailing = { RowMark(Icons.Rounded.Refresh) }) { model.checkRoot() }
+            LinkRow(t("Доступ root", "Root access"), rootAccess(state), Place(0, 3), trailing = { RowMark(Icons.Rounded.Refresh) }) {
+                model.checkRoot()
+            }
         }
         item {
-            LinkRow(t("Доступ Vector", "Vector access"), vectorAccess(state), Place(1, 3), trailing = { RowMark(Icons.Rounded.Refresh) }) { model.requestVectorScope() }
+            LinkRow(t("Доступ Vector", "Vector access"), vectorAccess(state), Place(1, 3), trailing = { RowMark(Icons.Rounded.Refresh) }) {
+                model.requestVectorScope()
+            }
         }
         item {
-            LinkRow(t("Состояние хуков", "Hook status"), t("Что работает и что сломала прошивка", "What works and what a firmware broke"), Place(2, 3), trailing = { Chevron() }) { open(Routes.HOOKS) }
+            LinkRow(
+                t("Состояние хуков", "Hook status"), t("Что работает и что сломала прошивка", "What works and what a firmware broke"),
+                Place(2, 3), trailing = { Chevron() }
+            ) { open(Routes.HOOKS) }
         }
         item { SectionLabel(t("Резервная копия", "Backup")) }
         item {
-            LinkRow(t("Экспорт", "Export"), t("Все настройки в один файл", "Every setting in one file"), Place(0, 2), trailing = { RowMark(Icons.Rounded.Upload) }) {
+            LinkRow(
+                t("Экспорт", "Export"), t("Все настройки в один файл", "Every setting in one file"),
+                Place(0, 2), trailing = { RowMark(Icons.Rounded.Upload) }
+            ) {
                 save.launch("zeroxware-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.json")
             }
         }
         item {
-            LinkRow(t("Импорт", "Import"), t("Из сохранённого файла", "From a saved file"), Place(1, 2), trailing = { RowMark(Icons.Rounded.Download) }) {
+            LinkRow(
+                t("Импорт", "Import"), t("Из сохранённого файла", "From a saved file"),
+                Place(1, 2), trailing = { RowMark(Icons.Rounded.Download) }
+            ) {
                 load.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
         item {
-            LinkRow(t("О приложении", "About"), "ZeroXWare ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", Place.ALONE, trailing = { Chevron() }) { open(Routes.ABOUT) }
+            val version = "ZeroXWare ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            LinkRow(t("О приложении", "About"), version, Place.ALONE, trailing = { Chevron() }) { open(Routes.ABOUT) }
         }
     }
 }
 
-/** What Vector has granted. */
+private fun rootAccess(state: UiState): String = when (state.root) {
+    true -> t("Выдан", "Granted")
+    false -> t("Нет, нажмите для проверки", "Denied, tap to check")
+    null -> t("Проверяю…", "Checking…")
+}
+
 private fun vectorAccess(state: UiState): String = when {
     state.moduleActive == null -> t("Проверяю…", "Checking…")
     state.moduleActive == false -> t("Включите ZeroXWare в Vector", "Enable ZeroXWare in Vector")

@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import zrx.zeroxware.core.HookStatus
@@ -37,7 +38,10 @@ internal fun HooksScreen(state: UiState, model: MainViewModel, onBack: () -> Uni
             state.hookStatusLoading || status == null -> item {
                 Column(Modifier.fillMaxWidth().padding(top = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
-                    Text(t("Читаю журналы процессов…", "Reading process logs…"), Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        t("Читаю журналы процессов…", "Reading process logs…"), Modifier.padding(top = 16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             else -> {
@@ -69,26 +73,43 @@ private fun HookProcess(process: HookStatus.ProcessStatus) {
         SectionLabel(process.packageName)
         Segment(Place.ALONE) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (process.alive) "pid ${process.pid}" else t("Процесс перезапущен", "The process has restarted"), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                process.features.forEach { feature ->
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (feature.ok) Icons.Rounded.Check else Icons.Rounded.PriorityHigh, if (feature.ok) t("Работает", "Works") else t("Проблема", "Problem"),
-                                Modifier.size(16.dp), tint = if (feature.ok) c.primary else c.error)
-                            Spacer(Modifier.width(8.dp))
-                            Text(feature.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t("хуков ${feature.registered} · сработало ${feature.applied}", "${feature.registered} hooks · ${feature.applied} applied"),
-                                style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                        }
-                        feature.problems.forEach { problem ->
-                            Text(problem, Modifier.padding(start = 24.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                        feature.notes.forEach { note ->
-                            Text(note, Modifier.padding(start = 24.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+                Text(
+                    if (process.alive) "pid ${process.pid}" else t("Процесс перезапущен", "The process has restarted"),
+                    style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant
+                )
+                process.features.forEach { HookFeature(it) }
             }
         }
     }
 }
+
+@Composable
+private fun HookFeature(feature: HookStatus.FeatureStatus) {
+    val c = MaterialTheme.colorScheme
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (feature.ok) Icons.Rounded.Check else Icons.Rounded.PriorityHigh,
+                if (feature.ok) t("Работает", "Works") else t("Проблема", "Problem"),
+                Modifier.size(16.dp), tint = if (feature.ok) c.primary else c.error
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                feature.name, Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                t("хуков ${feature.registered} · сработало ${feature.applied}", "${feature.registered} hooks · ${feature.applied} applied"),
+                style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant
+            )
+        }
+        feature.problems.forEach { HookMessage(it, c.error, 3) }
+        feature.notes.forEach { HookMessage(it, c.onSurfaceVariant, 2) }
+    }
+}
+
+@Composable
+private fun HookMessage(text: String, color: Color, lines: Int) = Text(
+    text, Modifier.padding(start = 24.dp, top = 2.dp),
+    style = MaterialTheme.typography.bodySmall, color = color, maxLines = lines, overflow = TextOverflow.Ellipsis
+)

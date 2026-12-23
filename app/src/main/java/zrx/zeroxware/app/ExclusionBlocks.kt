@@ -57,7 +57,8 @@ private class AppEntry(val packageName: String, val label: String, val icon: Ima
 
 private fun loadApp(pm: PackageManager, packageName: String): AppEntry = runCatching {
     val info = pm.getApplicationInfo(packageName, 0)
-    AppEntry(packageName, pm.getApplicationLabel(info).toString(), runCatching { pm.getApplicationIcon(info).toBitmap(96, 96).asImageBitmap() }.getOrNull())
+    val icon = runCatching { pm.getApplicationIcon(info).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+    AppEntry(packageName, pm.getApplicationLabel(info).toString(), icon)
 }.getOrElse { AppEntry(packageName, packageName, null) }
 
 /** Apps with a launcher entry, by label; the picker's choices. */
@@ -98,7 +99,10 @@ fun ProgressExclusionsBlock(values: Values, onChange: (String) -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
                 }
                 IconButton({ onChange(ProgressExclusions.format(excluded - app.packageName)) }) {
                     Icon(Icons.Rounded.Close, t("Вернуть в островок: ${app.label}", "Back to the island: ${app.label}"))
@@ -106,7 +110,9 @@ fun ProgressExclusionsBlock(values: Values, onChange: (String) -> Unit) {
             }
         }
         FilledTonalButton({ picking = true }, Modifier.padding(start = 20.dp, top = 12.dp)) {
-            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(t("Добавить приложение", "Add an app"))
+            Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(t("Добавить приложение", "Add an app"))
         }
     }
     if (picking) AppPickerDialog(excluded, { picking = false }) { onChange(ProgressExclusions.format(it)) }
@@ -174,7 +180,9 @@ fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
             val shown = device.address !in excluded
             Row(
                 Modifier.fillMaxWidth()
-                    .toggleable(shown, role = Role.Switch) { onChange(ProgressExclusions.format(if (shown) excluded + device.address else excluded - device.address)) }
+                    .toggleable(shown, role = Role.Switch) {
+                        onChange(ProgressExclusions.format(if (shown) excluded + device.address else excluded - device.address))
+                    }
                     .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

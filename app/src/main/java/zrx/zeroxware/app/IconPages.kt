@@ -24,7 +24,10 @@ internal object IconPages {
     )
 
     private fun glyphSize(visible: (Values) -> Boolean = { true }) =
-        SliderOption(Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, ThemedIcons.SCALES, "%", Restart.LAUNCHER, typed = ThemedIcons.SCALES_TYPED, visible = visible)
+        SliderOption(
+            Keys.MONET_SCALE, Txt("Размер глифа", "Glyph size"), 100, ThemedIcons.SCALES, "%", Restart.LAUNCHER,
+            typed = ThemedIcons.SCALES_TYPED, visible = visible
+        )
 
     /** Every look of the icons on one page: the looks themselves, then what the shown one has to set. */
     val page = Page(

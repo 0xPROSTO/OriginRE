@@ -4,8 +4,9 @@ import android.content.Context
 import android.provider.Settings
 import android.util.Log
 import java.util.concurrent.TimeUnit
-import zrx.zeroxware.app.RootResult
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.RootResult
+import zrx.zeroxware.core.RootShell
 
 /**
  * vivo's predictive back switch. Apps read the property [PROPERTY], but vivo keeps the choice in
@@ -23,7 +24,7 @@ object PredictiveBack {
     /** Remembers [enabled] for [restore] and [syncInSystemUi]. */
     fun remember(context: Context, enabled: Boolean) {
         runCatching { Settings.Global.putInt(context.contentResolver, SETTING, if (enabled) 1 else 0) }
-            .onFailure { Log.e("ZeroXWare", "remember failed", it) }
+            .onFailure { Log.e("ZeroXWare", "predictive back: remember failed", it) }
     }
 
     /**
@@ -49,27 +50,29 @@ object PredictiveBack {
             remember(context, current)
             return
         }
-        if (wanted == "1" && !current) Log.i("ZeroXWare", "restored: ${set(true).success}")
+        if (wanted == "1" && !current) Log.i("ZeroXWare", "predictive back: restored=${set(true).success}")
     }
 
     fun read(): Boolean? = runCatching {
         val process = ProcessBuilder("getprop", PROPERTY).redirectErrorStream(true).start()
-        if (!process.waitFor(3, TimeUnit.SECONDS)) { process.destroyForcibly(); return null }
-        when (process.inputStream.bufferedReader().readText().trim()) { "1" -> true; "0", "" -> false; else -> null }
-    }.onFailure { Log.e("ZeroXWare", "read failed", it) }.getOrNull()
+        if (!process.waitFor(3, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            return null
+        }
+        when (process.inputStream.bufferedReader().readText().trim()) {
+            "1" -> true
+            "0", "" -> false
+            else -> null
+        }
+    }.onFailure { Log.e("ZeroXWare", "predictive back: read failed", it) }.getOrNull()
 
     /** Writes vivo's setting (which survives reboots) and the property, which applies at once. */
-    fun set(enabled: Boolean): RootResult = runCatching {
+    fun set(enabled: Boolean): RootResult {
         val value = if (enabled) "1" else "0"
         val script = "settings put secure $SECURE $value && setprop $PROPERTY $value && [ \"\$(getprop $PROPERTY)\" = $value ]"
-        val process = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
-        if (!process.waitFor(10, TimeUnit.SECONDS)) {
-            process.destroyForcibly()
-            return RootResult(false, "Root не ответил за 10 секунд")
-        }
-        val output = process.inputStream.bufferedReader().readText().take(2048)
-        val success = process.exitValue() == 0 && read() == enabled
-        Log.i("ZeroXWare", "requested=$value verified=$success")
-        RootResult(success, if (success) "Predictive back: $value (проверено getprop)" else "Не удалось изменить свойство: $output")
-    }.getOrElse { Log.e("ZeroXWare", "write failed", it); RootResult(false, it.message ?: "Ошибка root") }
+        val result = RootShell.run(script, limitS = 10)
+        val success = result.success && read() == enabled
+        Log.i("ZeroXWare", "predictive back: requested=$value verified=$success")
+        return if (success) result else RootResult(false, result.message.ifEmpty { "$PROPERTY did not change" })
+    }
 }

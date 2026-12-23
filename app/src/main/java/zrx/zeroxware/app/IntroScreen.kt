@@ -31,22 +31,31 @@ import androidx.compose.ui.unit.dp
 fun IntroScreen(model: MainViewModel) {
     val c = MaterialTheme.colorScheme
     // Touches stop here: the screens lie right below.
-    Column(Modifier.fillMaxSize().background(c.page).pointerInput(Unit) {}.statusBarsPadding().navigationBarsPadding().padding(horizontal = maxOf(24.dp, sideRoom()))) {
+    Column(
+        Modifier.fillMaxSize().background(c.page).pointerInput(Unit) {}
+            .statusBarsPadding().navigationBarsPadding().padding(horizontal = maxOf(24.dp, sideRoom()))
+    ) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
             Spacer(Modifier.height(48.dp))
             Wordmark()
             Text(t("Системные твики для vivo X300", "System tweaks for the vivo X300"), Modifier.padding(top = 4.dp, bottom = 40.dp),
                 style = MaterialTheme.typography.titleMedium, color = c.onSurfaceVariant)
             val steps = listOf(
-                Triple(Icons.Rounded.Security, "Root", t("Записывает настройки. Подтвердите запрос доступа", "Writes the settings. Approve the access prompt")),
-                Triple(Icons.Rounded.Extension, "Vector", t("Меняет SystemUI и рабочий стол. Включите модуль и подтвердите scope", "Changes SystemUI and the home screen. Enable the module and approve the scope")),
-                Triple(Icons.Rounded.Tune, t("Разделы", "Sections"), t("Функции включаются по одной, ничего не меняется само", "Features turn on one by one, nothing changes by itself"))
+                Triple(Icons.Rounded.Security, "Root",
+                    t("Записывает настройки. Подтвердите запрос доступа", "Writes the settings. Approve the access prompt")),
+                Triple(Icons.Rounded.Extension, "Vector",
+                    t("Меняет SystemUI и рабочий стол. Включите модуль и подтвердите scope",
+                        "Changes SystemUI and the home screen. Enable the module and approve the scope")),
+                Triple(Icons.Rounded.Tune, t("Разделы", "Sections"),
+                    t("Функции включаются по одной, ничего не меняется само", "Features turn on one by one, nothing changes by itself"))
             )
             Column(verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {
                 steps.forEachIndexed { i, (icon, title, text) -> InfoRow(title, text, icon, Place(i, steps.size)) }
             }
             Spacer(Modifier.height(24.dp))
         }
-        Button(model::acceptIntro, Modifier.fillMaxWidth().padding(vertical = 24.dp).height(56.dp)) { Text(t("Начать", "Start"), style = MaterialTheme.typography.titleMedium) }
+        Button(model::acceptIntro, Modifier.fillMaxWidth().padding(vertical = 24.dp).height(56.dp)) {
+            Text(t("Начать", "Start"), style = MaterialTheme.typography.titleMedium)
+        }
     }
 }

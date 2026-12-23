@@ -16,7 +16,9 @@ internal object GlassPages {
     /** The glass is iOS's ([GlassShader]), not vivo's. */
     fun apple(values: Values) = values.on(GlassShader.SETTING)
 
-    private val APPLE_THEMES = listOf(Choice("0", Txt("Прозрачная", "Clear")), Choice("1", Txt("Светлая", "Light")), Choice("2", Txt("Тёмная", "Dark")))
+    private val APPLE_THEMES = listOf(
+        Choice("0", Txt("Прозрачная", "Clear")), Choice("1", Txt("Светлая", "Light")), Choice("2", Txt("Тёмная", "Dark"))
+    )
 
     /** iOS's glass of the shell: a theme, a transparency for each theme and a tint, the system's or the home screen's own. */
     fun appleLook(themeKey: String, clarityKeys: List<String>, tintKey: String, strengthKey: String, visible: (Values) -> Boolean): Array<Option> = (

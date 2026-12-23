@@ -77,14 +77,22 @@ internal fun AboutBannerBlock(values: Values, model: MainViewModel) {
                 view.setImageDrawable(picture)
                 (picture as? AnimatedImageDrawable)?.start()
             })
-        else Box(frame.background(Brush.linearGradient(listOf(Color(0xFFE9A24A), Color(0xFF9A3F1E), Color(0xFF2A120B)))), contentAlignment = Alignment.Center) {
-            Text(if (custom) t("Картинка задана", "Picture set") else "originOS 7", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+        else Box(
+            frame.background(Brush.linearGradient(listOf(Color(0xFFE9A24A), Color(0xFF9A3F1E), Color(0xFF2A120B)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                if (custom) t("Картинка задана", "Picture set") else "originOS 7",
+                color = Color.White, style = MaterialTheme.typography.headlineSmall
+            )
         }
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.weight(1f).height(48.dp)) {
                 ButtonLabel(if (custom) t("Сменить", "Change") else t("Выбрать картинку", "Choose a picture"))
             }
-            if (custom) FilledTonalButton(model::resetAboutBanner, Modifier.weight(1f).height(48.dp)) { ButtonLabel(t("Вернуть OriginOS", "Restore OriginOS")) }
+            if (custom) FilledTonalButton(model::resetAboutBanner, Modifier.weight(1f).height(48.dp)) {
+                ButtonLabel(t("Вернуть OriginOS", "Restore OriginOS"))
+            }
         }
     }
 }

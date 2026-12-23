@@ -229,7 +229,6 @@ object LsposedScopeSync {
         // match, and the Google app runs several.
         val names = stale.joinToString("|") { "$it|$it:*" }
         val script = "ps -A -o PID,NAME | while read -r pid name; do case \"\$name\" in $names) kill -9 \$pid;; esac; done"
-        runCatching { ProcessBuilder("su", "-c", script).redirectErrorStream(true).start().waitFor() }
-            .onFailure { Log.w(TAG, "restart after grant failed", it) }
+        RootShell.run(script).let { if (!it.success) Log.w(TAG, "restart after grant failed: ${it.message}") }
     }
 }

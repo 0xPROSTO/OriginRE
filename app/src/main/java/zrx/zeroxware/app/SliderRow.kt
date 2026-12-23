@@ -200,7 +200,8 @@ private fun RangeWarning(text: String) = Row(Modifier.padding(vertical = 4.dp)) 
  */
 @Composable
 private fun ValueDialog(
-    title: String, value: Int, default: Int, range: IntRange, typed: IntRange, unit: String, help: String?, onDismiss: () -> Unit, onSet: (Int) -> Unit
+    title: String, value: Int, default: Int, range: IntRange, typed: IntRange, unit: String, help: String?,
+    onDismiss: () -> Unit, onSet: (Int) -> Unit
 ) {
     // The number comes selected, so typing replaces it; the keyboard opens with the dialog.
     var field by remember { mutableStateOf(TextFieldValue(value.toString(), TextRange(0, value.toString().length))) }
@@ -227,7 +228,10 @@ private fun ValueDialog(
                     singleLine = true,
                     suffix = if (unit.isNotEmpty()) ({ Text(unit.trim()) }) else null,
                     isError = parsed == null || parsed !in range,
-                    supportingText = { Text(t("от ${range.first} до ${range.last}$unit, по умолчанию $default$unit", "${range.first} to ${range.last}$unit, $default$unit by default")) },
+                    supportingText = {
+                        Text(t("от ${range.first} до ${range.last}$unit, по умолчанию $default$unit",
+                            "${range.first} to ${range.last}$unit, $default$unit by default"))
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { confirm() })
                 )
@@ -236,9 +240,10 @@ private fun ValueDialog(
                         t("Число выходит за диапазон ползунка: вид или анимация могут сломаться.",
                             "The number is outside the slider's range: the look or the animation may break.")
                     )
-                    if (parsed !in typed) RangeWarning(
-                        parsed.coerceIn(typed).let { t("Дальше $it$unit нельзя — поставится $it$unit.", "No further than $it$unit: $it$unit will be set.") }
-                    )
+                    if (parsed !in typed) {
+                        val end = "${parsed.coerceIn(typed)}$unit"
+                        RangeWarning(t("Дальше $end нельзя — поставится $end.", "No further than $end: $end will be set."))
+                    }
                 }
             }
         },
