@@ -63,7 +63,7 @@ internal object GenieShape {
     private const val OPEN_MIX_END = 0.02f
     private const val CLOSE_MIX_START = 0.14f
     private const val CLOSE_MIX_END = 0.03f
-    /** v1's: the icon comes in at its own proportions in the card's middle ([GenieLayer.Frame.iconFit] 0). */
+    /** v1's: the icon comes in at its own proportions in the card's middle ([GenieFrame.iconFit] 0). */
     private const val CLASSIC_MIX_START = 0.18f
     private const val CLASSIC_MIX_END = 0.05f
     /**
@@ -97,7 +97,7 @@ internal object GenieShape {
      * screen for icons up there or in the dock. Here every edge goes between the icon's and the
      * screen's, so it reaches the screen's edge as the spring settles and never goes past it.
      */
-    fun update(run: GenieRun, out: GenieLayer.Frame): Reach {
+    fun update(run: GenieRun, out: GenieFrame): Reach {
         val icon = run.icon
         val full = run.full
         val q = grown(run, run.w.value)
@@ -140,7 +140,7 @@ internal object GenieShape {
     }
 
     /**
-     * The rows' bend ([GenieLayer.Frame.bend]): an open's, a funnel's and a v1 card's goes below
+     * The rows' bend ([GenieFrame.bend]): an open's, a funnel's and a v1 card's goes below
      * [NEAR_ICON]; a v2 card's from earlier, evenly, to the landing, or its tilt would come off in
      * the last ~60 ms, all of it as the icon comes in.
      */
@@ -192,7 +192,7 @@ internal object GenieShape {
     }
 
     /**
-     * A v2 close turns into the icon in its own outline ([GenieLayer.Frame.iconFit]): as the icon
+     * A v2 close turns into the icon in its own outline ([GenieFrame.iconFit]): as the icon
      * comes in, the height of [outline] closes in on the icon's proportions, reaching them as it
      * lands, so the icon shows hardly stretched. The end at the icon keeps its own way (the springs
      * bring it onto the icon's edge and never past it) and only the far end comes in. The tilt is
@@ -209,7 +209,7 @@ internal object GenieShape {
     }
 
     /** Where the icon and the splash are drawn in [out], and how much of each shows. */
-    private fun iconAndSplash(run: GenieRun, q: Float, cy: Float, out: GenieLayer.Frame) {
+    private fun iconAndSplash(run: GenieRun, q: Float, cy: Float, out: GenieFrame) {
         val icon = run.icon
         val classic = run.classic
         val mixStart = lerp(OPEN_MIX_START, if (classic) CLASSIC_MIX_START else CLOSE_MIX_START, run.dir)
@@ -231,7 +231,7 @@ internal object GenieShape {
     }
 
     /** How much of the new window picture shows over the previous one, and of the splash over it. */
-    fun pictures(run: GenieRun, frame: GenieLayer.Frame, now: Long) {
+    fun pictures(run: GenieRun, frame: GenieFrame, now: Long) {
         frame.fade = if (run.contentFadeStart != 0L) smoothstep((now - run.contentFadeStart) / 1_000_000f / CONTENT_FADE_MS) else 1f
         if (frame.fade >= 1f) run.contentFadeStart = 0L
         // An open with no window picture yet shows the splash; the first capture fades in over it.
@@ -251,7 +251,7 @@ internal object GenieShape {
      * its own way as it goes: moved in proportion to how much growth is left to its goal (all of it
      * at its first frame, none at the icon or the screen).
      */
-    fun carry(run: GenieRun, frame: GenieLayer.Frame) {
+    fun carry(run: GenieRun, frame: GenieFrame) {
         if (!run.cardScaled && run.carry == null) return
         val left = carryLeft(run, frame.q)
         if (left <= 0f) {
@@ -317,7 +317,7 @@ internal object GenieShape {
      * [src] moved by [move] into [out] (may be the same). The shader's shape lies in the frame's own
      * space, put on the screen by the shift: the space is scaled, the shift scaled and moved.
      */
-    fun moveFrame(src: GenieLayer.Frame, out: GenieLayer.Frame, move: GenieMove) {
+    fun moveFrame(src: GenieFrame, out: GenieFrame, move: GenieMove) {
         if (out !== src) out.set(src)
         val sx = move.sx
         val sy = move.sy

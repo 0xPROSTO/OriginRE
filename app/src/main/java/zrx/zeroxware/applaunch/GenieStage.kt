@@ -406,7 +406,7 @@ internal object GenieStage {
     }
 
     /** The frame just drawn, for the trace: with SurfaceFlinger's progress while it animates the window and vivo has given it a handle. */
-    private fun trace(run: GenieRun, frame: GenieLayer.Frame, now: Long) {
+    private fun trace(run: GenieRun, frame: GenieFrame, now: Long) {
         val trace = run.trace ?: return
         val sf = if (run.handle >= 0 && !run.sfEnded) runCatching { progressOf?.invoke(null, run.handle) as? Float }.getOrNull() else null
         trace.append(" | ${run.msAt(now)}ms w=%.3f h=%.3f c=%.3f/%.3f s=%.0f/%.0f y=%.0f..%.0f x=%.0f..%.0f sf=%s".format(

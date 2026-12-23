@@ -50,7 +50,7 @@ internal class GenieRun(
     /** The app's background (ARGB), for the splash of an open with no window picture yet. */
     val background: Int
 ) {
-    val frame = GenieLayer.Frame()
+    val frame = GenieFrame()
     @Volatile var handle = -1
     /** The app's leashes (SurfaceFlinger keeps them transparent while the genie shows them). */
     val targets = CopyOnWriteArrayList<SurfaceControl>()
@@ -106,7 +106,7 @@ internal class GenieRun(
     @Volatile var cardWaitedAt = 0L
     @Volatile var cardCaught = 0L
     /** The held frame, moved onto the card. */
-    val moved = GenieLayer.Frame()
+    val moved = GenieFrame()
     /** Going on from a genie moved onto the card: that move at this leg's start ([GenieShape.carry]), and the growth then. */
     var carry: GenieMove? = null
     var carryQ0 = -1f

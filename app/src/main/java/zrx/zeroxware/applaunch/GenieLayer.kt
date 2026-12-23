@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.HardwareBuffer
 import android.opengl.EGL14
@@ -25,7 +24,6 @@ import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import zrx.zeroxware.app.Frame
 import zrx.zeroxware.core.HookDiagnostics
 
 /**
@@ -36,96 +34,20 @@ import zrx.zeroxware.core.HookDiagnostics
  *
  * The genie works on rows. Row s (0 top, 1 bottom) is n away from the window's far end (0) toward
  * its end at the icon (1): n = s for icons in the lower part of the screen, 1 - s for icons high
- * up ([Frame.flip] blends the two). The row goes from the icon's span to the screen's with
+ * up ([GenieFrame.flip] blends the two). The row goes from the icon's span to the screen's with
  * k = q^e(n), q being how far the window has grown (0 icon, 1 screen) and e going from
- * [Frame.lead] (below 1: the far end runs ahead) to [Frame.lag] (above 1: the near end stays at
+ * [GenieFrame.lead] (below 1: the far end runs ahead) to [GenieFrame.lag] (above 1: the near end stays at
  * the icon). Its width and its middle both go with k, so each edge stays between the icon's and
  * the screen's and the near end leans toward an icon at a side. Near the icon the deformation
  * fades out (q below 0.12), so the genie leaves the icon and lands on it as the icon's rect. A
- * close straightens the rows between the two ends ([Frame.tilt]) and foreshortens the content
- * toward the narrow one ([Frame.perspective]): a card tilting into the icon, not a funnel. Every
+ * close straightens the rows between the two ends ([GenieFrame.tilt]) and foreshortens the content
+ * toward the narrow one ([GenieFrame.perspective]): a card tilting into the icon, not a funnel. Every
  * pixel finds its row from its height and its place in the row from the row's edges, so the
  * mapping needs no mesh.
  * The idea and the numbers follow HyperSpring's classic genie (Apache 2.0), which also showed the
  * way to draw it: own EGL context, window pictures through a SurfaceTexture.
  */
 internal class GenieLayer {
-    /** One frame of the genie, in screen pixels. */
-    class Frame {
-        /** The window's vertical span (left and right unused). */
-        val rect = RectF()
-        /** The middle of the full-size window. */
-        var centerX = 0f
-        val icon = RectF()
-        var fullHalf = 0f
-        var q = 0f
-        var lead = 1f
-        var lag = 1f
-        /**
-         * How far the rows bend from the width's growth toward their powers, [lead] to [lag] (1: in
-         * full). At 0 every row grows as the width does: the rect between the icon's and the window's.
-         */
-        var bend = 1f
-        var flip = 0f
-        /**
-         * 0: each row grows with its own k (the funnel); 1: the rows between the two ends grow in
-         * step with them, so the sides are straight and the window tilts instead of bending.
-         */
-        var tilt = 0f
-        /** How much the content is foreshortened toward the narrower end, as a card tilted away. */
-        var perspective = 0f
-        /** The full-size window's corner radius now; the shader scales it to each end of the genie. */
-        var radius = 0f
-        /** How far the height has grown, on the width's scale (icon width / screen width to 1). */
-        var heightScale = 1f
-        /** How much of the new content shows over the previous one (1 = only the new one). */
-        var fade = 1f
-        var iconMix = 0f
-        /** Where the icon is drawn: its own proportions, at the springs' middle and width. */
-        val iconBox = RectF()
-        /**
-         * 0: the icon is drawn in [iconBox] and the rest of the genie fades out around it (an open);
-         * 1: it lies on the genie's own outline as the content does, tilt and perspective included,
-         * so the window turns into it with nothing fading around it (a close).
-         */
-        var iconFit = 0f
-        /** The whole genie moved by this much (the home screen's page carrying it). */
-        var shiftX = 0f
-        var shiftY = 0f
-        /**
-         * How much the splash covers the window (an open with no window picture yet): the app's
-         * background [bg] (premultiplied RGBA) with the icon at its own size in [splashBox].
-         */
-        var splash = 0f
-        val bg = FloatArray(4)
-        val splashBox = RectF()
-
-        fun set(f: Frame) {
-            rect.set(f.rect)
-            centerX = f.centerX
-            icon.set(f.icon)
-            fullHalf = f.fullHalf
-            q = f.q
-            lead = f.lead
-            lag = f.lag
-            bend = f.bend
-            flip = f.flip
-            tilt = f.tilt
-            perspective = f.perspective
-            radius = f.radius
-            heightScale = f.heightScale
-            fade = f.fade
-            iconMix = f.iconMix
-            iconBox.set(f.iconBox)
-            iconFit = f.iconFit
-            shiftX = f.shiftX
-            shiftY = f.shiftY
-            splash = f.splash
-            f.bg.copyInto(bg)
-            splashBox.set(f.splashBox)
-        }
-    }
-
     /** The run drawn on this layer (the genie's bookkeeping, genie thread). */
     var owner: Any? = null
 
@@ -200,7 +122,7 @@ internal class GenieLayer {
             // A tiny pbuffer to make the program and the textures before there is a layer.
             val pbuffer = EGL14.eglCreatePbufferSurface(display, config, intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
             EGL14.eglMakeCurrent(display, pbuffer, pbuffer, context)
-            program = link(VERTEX, FRAGMENT)
+            program = link(GenieShaders.VERTEX, GenieShaders.FRAGMENT)
             val names = IntArray(3)
             GLES20.glGenTextures(3, names, 0)
             texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, names[0])
@@ -298,7 +220,7 @@ internal class GenieLayer {
 
     /**
      * Shows [buffer] as the window's content. With [fadeIn] the old content stays as the one it
-     * fades in over ([Frame.fade]).
+     * fades in over ([GenieFrame.fade]).
      */
     fun setContent(buffer: HardwareBuffer?, space: ColorSpace?, fadeIn: Boolean): Boolean {
         if (buffer == null || !valid) return false
@@ -335,7 +257,7 @@ internal class GenieLayer {
     }
 
     /** Draws [f] and sends it to SurfaceFlinger. */
-    fun draw(f: Frame): Boolean = runCatching {
+    fun draw(f: GenieFrame): Boolean = runCatching {
         current()
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 0f)
@@ -420,7 +342,7 @@ internal class GenieLayer {
     }
 
     /** The same edges the shader finds, for the bounding box. */
-    private fun edges(f: Frame, s: Float): Pair<Float, Float> {
+    private fun edges(f: GenieFrame, s: Float): Pair<Float, Float> {
         val n = s + (1f - 2f * s) * f.flip
         val qq = max(f.q, 0.0001f)
         fun row(n: Float) = qq + (qq.pow(f.lead + (f.lag - f.lead) * n) - qq) * f.bend
@@ -584,126 +506,5 @@ internal class GenieLayer {
                 .onFailure { HookDiagnostics.event(AppLaunchMotion.FEATURE, "UNSUPPORTED_SIGNATURE", "Surface.attachAndQueueBufferWithColorSpace: $it") }
                 .getOrNull()
         }
-
-        const val VERTEX = """
-attribute vec2 pos;
-uniform vec2 buf;
-void main() {
-    gl_Position = vec4(pos.x / buf.x * 2.0 - 1.0, 1.0 - pos.y / buf.y * 2.0, 0.0, 1.0);
-}
-"""
-
-        const val FRAGMENT = """#extension GL_OES_EGL_image_external : require
-precision highp float;
-uniform samplerExternalOES content;
-uniform samplerExternalOES previous;
-uniform sampler2D icon;
-uniform mat4 contentM;
-uniform mat4 previousM;
-uniform vec2 buf;
-uniform vec2 span;
-uniform vec4 iconRect;
-uniform vec4 iconBox;
-uniform float iconFit;
-uniform float centerX;
-uniform float fullHalf;
-uniform float q;
-uniform float lead;
-uniform float lag;
-uniform float bend;
-uniform float flip;
-uniform float tilt;
-uniform float perspective;
-uniform float radius;
-uniform float heightScale;
-uniform float fade;
-uniform float iconMix;
-uniform float hasContent;
-uniform vec2 shift;
-uniform float splash;
-uniform vec4 bg;
-uniform vec4 splashBox;
-uniform float splashIcon;
-uniform mat3 contentCv;
-uniform float contentOn;
-uniform mat3 previousCv;
-uniform float previousOn;
-uniform mat3 iconCv;
-uniform float iconOn;
-
-// A premultiplied colour from a texture's space into the layer's: both on the sRGB curve, so
-// decode, the linear matrix, encode again.
-vec4 toOut(vec4 c, mat3 m, float on) {
-    if (on < 0.5 || c.a <= 0.0) return c;
-    vec3 e = clamp(c.rgb / c.a, 0.0, 1.0);
-    vec3 l = mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(0.04045, e));
-    l = clamp(m * l, 0.0, 1.0);
-    e = mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, l));
-    return vec4(e * c.a, c.a);
-}
-
-float row(float n, float qq) {
-    return mix(qq, pow(qq, mix(lead, lag, n)), bend);
-}
-
-vec2 edges(float s) {
-    float n = mix(s, 1.0 - s, flip);
-    float qq = max(q, 0.0001);
-    float k = mix(row(n, qq), mix(row(0.0, qq), row(1.0, qq), n), tilt);
-    float c = mix((iconRect.x + iconRect.z) * 0.5, centerX, k);
-    float h = mix((iconRect.z - iconRect.x) * 0.5, fullHalf, k);
-    return vec2(c - h, c + h);
-}
-
-void main() {
-    vec2 p = vec2(gl_FragCoord.x, buf.y - gl_FragCoord.y) - shift;
-    float top = span.x;
-    float hgt = max(span.y - span.x, 1.0);
-    float s = clamp((p.y - top) / hgt, 0.0, 1.0);
-    vec2 e = edges(s);
-    vec2 slope = edges(clamp(s + 1.0 / hgt, 0.0, 1.0)) - e;
-    float wE = max(e.y - e.x, 1.0);
-    float u = clamp((p.x - e.x) / wE, 0.0, 1.0);
-    float dx = min((p.x - e.x) * inversesqrt(1.0 + slope.x * slope.x), (e.y - p.x) * inversesqrt(1.0 + slope.y * slope.y));
-    float dy = min(p.y - top, span.y - p.y);
-    // Each end's corners are a window as wide as that end: the end at the icon is narrow.
-    vec2 eEnd = edges(p.y - top < span.y - p.y ? 0.0 : 1.0);
-    float rad = radius * min((eEnd.y - eEnd.x) / (2.0 * fullHalf), heightScale);
-    rad = min(rad, min(wE * 0.5, hgt * 0.5));
-    float d = (dx < rad && dy < rad) ? rad - length(vec2(rad - dx, rad - dy)) : min(dx, dy);
-    float a = clamp(d + 0.5, 0.0, 1.0);
-    if (a <= 0.0) discard;
-    // A card tilted away: its rows lie evenly in depth, not on screen, so the content bunches up
-    // toward the narrower end (perspective-correct: v * width is linear in s).
-    vec2 eTop = edges(0.0);
-    vec2 eBottom = edges(1.0);
-    float wTop = max(eTop.y - eTop.x, 1.0);
-    float wBottom = max(eBottom.y - eBottom.x, 1.0);
-    float v = mix(s, s * wBottom / mix(wTop, wBottom, s), perspective);
-    vec4 col = vec4(0.0);
-    if (hasContent > 0.5) {
-        vec4 tc = vec4(u, 1.0 - v, 0.0, 1.0);
-        col = toOut(texture2D(content, (contentM * tc).xy), contentCv, contentOn);
-        if (fade < 1.0) col = mix(toOut(texture2D(previous, (previousM * tc).xy), previousCv, previousOn), col, fade);
-    }
-    if (splash > 0.0) {
-        // The app's background with its icon at the icon's own size in the middle.
-        vec2 su = (p - splashBox.xy) / max(splashBox.zw - splashBox.xy, vec2(1.0));
-        vec2 si = step(vec2(0.0), su) * step(su, vec2(1.0));
-        vec4 ic = toOut(texture2D(icon, clamp(su, 0.0, 1.0)), iconCv, iconOn) * (si.x * si.y * splashIcon);
-        col = mix(col, ic + bg * (1.0 - ic.a), splash);
-    }
-    if (iconMix > 0.0) {
-        // In its box the icon keeps its proportions and the rest of the genie fades out around it;
-        // fitted, it covers the outline as the content does.
-        vec2 iu = (p - iconBox.xy) / max(iconBox.zw - iconBox.xy, vec2(1.0));
-        vec2 inside = step(vec2(0.0), iu) * step(iu, vec2(1.0));
-        vec4 boxed = toOut(texture2D(icon, clamp(iu, 0.0, 1.0)), iconCv, iconOn) * (inside.x * inside.y);
-        vec4 fitted = toOut(texture2D(icon, vec2(u, v)), iconCv, iconOn);
-        col = mix(col, mix(boxed, fitted, iconFit), iconMix);
-    }
-    gl_FragColor = col * a;
-}
-"""
     }
 }
