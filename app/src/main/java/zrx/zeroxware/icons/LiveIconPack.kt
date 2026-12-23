@@ -189,7 +189,7 @@ internal class LiveIconPack(private val context: Context) {
     }
 
     // The launcher's settings snapshot, refreshed when one changes: no settings query per icon.
-    private fun setting(key: String): String? = OriginOs7IconHook.IconOptions.of(context)[key]
+    private fun setting(key: String): String? = IconOptions.of(context)[key]
     private fun int(key: String, default: Int): Int = setting(key)?.trim()?.toIntOrNull() ?: default
     private fun flag(key: String): Boolean = int(key, 0) == 1
 

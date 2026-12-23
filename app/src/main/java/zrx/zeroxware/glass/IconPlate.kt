@@ -9,7 +9,8 @@ import kotlin.math.exp
 import kotlin.math.max
 import zrx.zeroxware.core.isNight
 import zrx.zeroxware.core.pixels
-import zrx.zeroxware.icons.ThemedIcons
+import zrx.zeroxware.icons.GlassPlate
+import zrx.zeroxware.icons.PlateTint
 
 /** The plate of a glass icon, as fractions of its picture's width and height. */
 internal class IconPlate(private val left: Float, private val top: Float, private val right: Float, private val bottom: Float) {
@@ -55,7 +56,7 @@ internal class IconPlate(private val left: Float, private val top: Float, privat
 
 /**
  * How a picture marks its plate: with the tint's [alpha], or with the faint mark of an icon under
- * vivo's folder glass (ThemedIcons.drawPlateMark). Below [edge] a pixel is anti-aliasing or shadow.
+ * vivo's folder glass ([PlateTint.MARK]). Below [edge] a pixel is anti-aliasing or shadow.
  */
 internal class PlateMark private constructor(private val alpha: Int) {
     private val edge = if (alpha > 2 * EDGE_ALPHA) EDGE_ALPHA else max(alpha / 4, 1)
@@ -125,7 +126,7 @@ internal class PlateMark private constructor(private val alpha: Int) {
                 if (a in 3..MOST_ALPHA) counts[a]++
             }
             val best = counts.indices.maxBy { counts[it] }
-            return PlateMark(if (counts[best] > 0) best else ThemedIcons.glassTintAlpha(context.resources.configuration.isNight))
+            return PlateMark(if (counts[best] > 0) best else GlassPlate.tintAlpha(context.resources.configuration.isNight))
         }
     }
 }

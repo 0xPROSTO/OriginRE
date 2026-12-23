@@ -18,6 +18,8 @@ import zrx.zeroxware.google.CircleSearch
 import zrx.zeroxware.google.FcmWake
 import zrx.zeroxware.google.GmsGlobal
 import zrx.zeroxware.icons.FluxIcons
+import zrx.zeroxware.icons.FluxOutline
+import zrx.zeroxware.icons.FluxPalette
 import zrx.zeroxware.icons.IconLook
 import zrx.zeroxware.icons.LiveIconPack
 import zrx.zeroxware.icons.ThemedIcons
@@ -219,10 +221,10 @@ object FeatureCatalog {
 
     /** The Flux colour, written by the swatch row ("flux_colors") rather than shown itself. */
     val FLUX_COLOR = ChoiceOption(FluxIcons.SETTING_COLOR, Txt("Цвет", "Colour"), null, "0",
-        (0 until FluxIcons.COLOR_COUNT).map { Choice(it.toString(), Txt("$it", "$it")) }, Restart.LAUNCHER, visible = { false })
+        (0 until FluxPalette.COUNT).map { Choice(it.toString(), Txt("$it", "$it")) }, Restart.LAUNCHER, visible = { false })
     /** The Flux shape, written by the row of shapes ("flux_shapes"): six names do not fit a segmented row. */
-    val FLUX_SHAPE = ChoiceOption(FluxIcons.SETTING_SHAPE, Txt("Форма", "Shape"), null, FluxIcons.SHAPE_DEFAULT,
-        FluxIcons.SHAPES.map { Choice(it, Txt(it, it)) }, Restart.LAUNCHER, visible = { false })
+    val FLUX_SHAPE = ChoiceOption(FluxIcons.SETTING_SHAPE, Txt("Форма", "Shape"), null, FluxOutline.DEFAULT,
+        FluxOutline.ALL.map { Choice(it, Txt(it, it)) }, Restart.LAUNCHER, visible = { false })
 
     // ---------------------------------------------------------------- home screen
 
@@ -258,8 +260,8 @@ object FeatureCatalog {
                 FLUX_COLOR,
                 BlockOption("flux_shapes", Txt("Форма Flux", "Flux shape")),
                 FLUX_SHAPE,
-                SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxIcons.RADIUS_DEFAULT, FluxIcons.RADII, "", Restart.LAUNCHER, typed = FluxIcons.RADII_TYPED,
-                    visible = { it.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT) == FluxIcons.SHAPE_SQUARE }),
+                SliderOption(FluxIcons.SETTING_RADIUS, Txt("Скругление", "Corner radius"), FluxOutline.RADIUS_DEFAULT, FluxOutline.RADII, "", Restart.LAUNCHER, typed = FluxOutline.RADII_TYPED,
+                    visible = { it.text(FluxIcons.SETTING_SHAPE, FluxOutline.DEFAULT) == FluxOutline.SQUARE }),
                 SliderOption(FluxIcons.SETTING_SIZE, Txt("Размер значков", "Icon size"), FluxIcons.SIZE_DEFAULT, FluxIcons.SIZES, "", Restart.LAUNCHER, typed = FluxIcons.SIZES_TYPED,
                     help = Txt("Шкала OnePlus: 56 — как значки vivo.", "OnePlus's scale: 56 is as large as vivo's icons."))
             ), Txt("Новые цвета обоев применятся, когда вы уйдёте с рабочего стола.", "New wallpaper colours apply once you leave the home screen."), IconLook.FLUX),

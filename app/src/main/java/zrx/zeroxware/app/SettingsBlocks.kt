@@ -52,6 +52,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import zrx.zeroxware.icons.FluxIcons
+import zrx.zeroxware.icons.FluxOutline
+import zrx.zeroxware.icons.FluxPalette
 import zrx.zeroxware.icons.IconLook
 import zrx.zeroxware.icons.IconLooksBlock
 import zrx.zeroxware.icons.ThemedIconColors
@@ -92,7 +94,7 @@ internal fun SettingBlock(option: BlockOption, place: Place, flash: Boolean, sta
             FluxColors(values.int(FluxIcons.SETTING_COLOR, 0)) { model.set(FeatureCatalog.FLUX_COLOR, it.toString()) }
         }
         "flux_shapes" -> Segment(place, flash) {
-            FluxShapes(values.text(FluxIcons.SETTING_SHAPE, FluxIcons.SHAPE_DEFAULT), values.int(FluxIcons.SETTING_RADIUS, FluxIcons.RADIUS_DEFAULT)) {
+            FluxShapes(values.text(FluxIcons.SETTING_SHAPE, FluxOutline.DEFAULT), values.int(FluxIcons.SETTING_RADIUS, FluxOutline.RADIUS_DEFAULT)) {
                 model.set(FeatureCatalog.FLUX_SHAPE, it)
             }
         }
@@ -225,7 +227,7 @@ private fun FluxColors(value: Int, onSelect: (Int) -> Unit) {
     val context = LocalContext.current
     val dark = ThemedIconColors.isDark(context)
     val swatches = remember(dark) {
-        (0 until FluxIcons.COLOR_COUNT).map { runCatching { FluxIcons.colors(context, it, dark) }.getOrDefault(0xFF888888.toInt() to 0xFF444444.toInt()) }
+        (0 until FluxPalette.COUNT).map { runCatching { FluxPalette.colors(context, it, dark) }.getOrDefault(0xFF888888.toInt() to 0xFF444444.toInt()) }
     }
     BlockFrame(t("Цвет", "Colour"), t("Под цвет обоев", "Match wallpaper colour")) {
         swatches.forEachIndexed { i, (plate, glyph) ->
@@ -243,20 +245,20 @@ private fun FluxColors(value: Int, onSelect: (Int) -> Unit) {
 @Composable
 private fun FluxShapes(value: String, radius: Int, onSelect: (String) -> Unit) {
     val paths = remember(radius) {
-        FluxIcons.SHAPES.associateWith { runCatching { FluxIcons.shape(it, radius).asComposePath() }.getOrNull() }
+        FluxOutline.ALL.associateWith { runCatching { FluxOutline.path(it, radius).asComposePath() }.getOrNull() }
     }
     fun name(shape: String) = when (shape) {
-        FluxIcons.SHAPE_SQUARE -> t("Скруглённый квадрат", "Rounded square")
-        FluxIcons.SHAPE_OCTAGON -> t("Восьмиугольник", "Octagon")
-        FluxIcons.SHAPE_LEAF -> t("Лист", "Leaf")
-        FluxIcons.SHAPE_STICKER -> t("Наклейка", "Sticker")
-        FluxIcons.SHAPE_PECULIAR -> t("Подушка", "Cushion")
+        FluxOutline.SQUARE -> t("Скруглённый квадрат", "Rounded square")
+        FluxOutline.OCTAGON -> t("Восьмиугольник", "Octagon")
+        FluxOutline.LEAF -> t("Лист", "Leaf")
+        FluxOutline.STICKER -> t("Наклейка", "Sticker")
+        FluxOutline.PECULIAR -> t("Подушка", "Cushion")
         else -> t("Круг", "Circle")
     }
     val accent = MaterialTheme.colorScheme.primary
     val plain = MaterialTheme.colorScheme.outline
     BlockFrame(t("Форма", "Shape"), name(value)) {
-        FluxIcons.SHAPES.forEach { kind ->
+        FluxOutline.ALL.forEach { kind ->
             val chosen = kind == value
             val path = paths[kind]
             Swatch(chosen, { onSelect(kind) }, name(kind)) {

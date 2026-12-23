@@ -22,7 +22,7 @@ import zrx.zeroxware.app.Keys
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
-import zrx.zeroxware.icons.OriginOs7IconHook
+import zrx.zeroxware.icons.IconOptions
 import zrx.zeroxware.launcher.LauncherNames
 
 /**
@@ -69,7 +69,7 @@ object WidgetGlassHook {
         installClockHands(loader)
     }
 
-    private fun enabled(view: View) = OriginOs7IconHook.IconOptions.of(view.context)[Keys.GLASS_WIDGETS] == "1"
+    private fun enabled(view: View) = IconOptions.isOn(view.context, Keys.GLASS_WIDGETS)
 
     private fun recolour(group: ViewGroup) {
         for (i in 0 until group.childCount) {
@@ -149,7 +149,7 @@ object WidgetGlassHook {
             HookBridge.hookMethod(method, object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
                     val context = HookDiagnostics.currentApplication() ?: return
-                    val on = OriginOs7IconHook.IconOptions.of(context)[Keys.GLASS_WIDGETS] == "1"
+                    val on = IconOptions.isOn(context, Keys.GLASS_WIDGETS)
                     val map = states.get(param.thisObject) as? Map<*, *> ?: return
                     map.values.forEach { entry ->
                         if (entry == null) return@forEach

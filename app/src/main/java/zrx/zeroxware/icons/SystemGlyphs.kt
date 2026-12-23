@@ -1,5 +1,6 @@
 package zrx.zeroxware.icons
 
+import android.content.ComponentName
 import android.content.Context
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
@@ -70,8 +71,8 @@ internal object SystemGlyphs {
         return InsetDrawable(drawable, GLYPH_MARGIN)
     }
 
-    /** The key glyph lookups use for an activity of [packageName] / [className]. */
-    fun keyOf(packageName: String, className: String?): String = if (className == DIALER) DIALER else packageName
+    /** The key glyph lookups use for [component]. */
+    fun keyOf(component: ComponentName): String = if (component.className == DIALER) DIALER else component.packageName
 
     /** Inside a hooked app R ids belong to the module APK, so its resources come from its own context. */
     @Volatile

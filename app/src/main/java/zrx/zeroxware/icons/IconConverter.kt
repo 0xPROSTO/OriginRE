@@ -21,7 +21,6 @@ import zrx.zeroxware.app.Keys
 import zrx.zeroxware.app.Values
 import zrx.zeroxware.app.int
 
-/** Where the launcher's icons come from. */
 /** An installed ADW / Nova compatible icon pack. */
 data class IconPack(val packageName: String, val label: String, val icon: Drawable)
 
@@ -104,7 +103,7 @@ class IconConverter(private val context: Context) {
                             else -> glyph(it, app, icon, Color.WHITE, values)
                         }
                     }
-                    IconLook.FLUX -> FluxIcons.render(context, IconArt.rasterize(icon, SAMPLE_SIZE), app, SystemGlyphs.keyOf(app.packageName, app.className), FluxIcons.Look.of(values))
+                    IconLook.FLUX -> FluxIcons.render(context, IconArt.rasterize(icon, SAMPLE_SIZE), app, FluxIcons.Look.of(values))
                     IconLook.AOSP -> aospIcon(app.packageName, pm.getApplicationIcon(app.packageName), icons.aospTint, icons.aospInverted, icons.aospScale, SAMPLE_SIZE)
                     else -> {
                         val name = filter?.let { it.byComponent[app.flattenToString()] ?: it.byPackage[app.packageName] }
@@ -115,9 +114,11 @@ class IconConverter(private val context: Context) {
         }
     }
 
+    private fun samplePlate() = FluxOutline.smoothRect(SAMPLE_SIZE.toFloat(), SAMPLE_SIZE.toFloat(), SAMPLE_SIZE * SAMPLE_CORNER)
+
     private fun onPlate(color: Int, draw: (Canvas) -> Unit): Bitmap = Bitmap.createBitmap(SAMPLE_SIZE, SAMPLE_SIZE, Bitmap.Config.ARGB_8888).also {
         val canvas = Canvas(it)
-        canvas.clipPath(FluxIcons.smoothRect(SAMPLE_SIZE.toFloat(), SAMPLE_SIZE.toFloat(), SAMPLE_SIZE * SAMPLE_CORNER))
+        canvas.clipPath(samplePlate())
         canvas.drawColor(color)
         draw(canvas)
     }
@@ -125,11 +126,11 @@ class IconConverter(private val context: Context) {
     private fun onGlass(draw: (Canvas) -> Unit): Bitmap = onPlate(SAMPLE_GLASS) { canvas ->
         draw(canvas)
         val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = SAMPLE_SIZE * 0.03f; color = SAMPLE_RIM }
-        canvas.drawPath(FluxIcons.smoothRect(SAMPLE_SIZE.toFloat(), SAMPLE_SIZE.toFloat(), SAMPLE_SIZE * SAMPLE_CORNER), rim)
+        canvas.drawPath(samplePlate(), rim)
     }
 
     private fun glyph(canvas: Canvas, app: ComponentName, icon: Drawable, color: Int, values: Values) {
-        val key = SystemGlyphs.keyOf(app.packageName, app.className)
+        val key = SystemGlyphs.keyOf(app)
         val twin = SystemGlyphs.googleTwin(context, key)
         val scale = values.int(Keys.MONET_SCALE, 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
         ThemedIcons.drawFlat(canvas, twin ?: icon, SAMPLE_SIZE, color, scale, if (twin == null) SystemGlyphs.glyph(context, key) else null)
@@ -139,13 +140,12 @@ class IconConverter(private val context: Context) {
     private fun fluxGlyph(canvas: Canvas, app: ComponentName, icon: Drawable, values: Values, style: FluxIcons.GlassStyle): Boolean {
         val side = SAMPLE_SIZE * values.int(Keys.MONET_SCALE, 100).coerceIn(ThemedIcons.SCALES_TYPED) / 100f
         val picture = IconArt.rasterize(icon, SAMPLE_SIZE)
-        val half = SAMPLE_SIZE / 2f
-        val key = SystemGlyphs.keyOf(app.packageName, app.className)
         val whole = Rect(0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
+        val margin = (SAMPLE_SIZE - side) / 2f
+        val square = RectF(margin, margin, margin + side, margin + side)
         val glyph = when (style) {
-            FluxIcons.GlassStyle.FLUX -> FluxIcons.glassGlyph(context, app, key, SAMPLE_SIZE, SAMPLE_SIZE, half, half, side, Color.WHITE, picture, whole)
-            FluxIcons.GlassStyle.IOS -> ClearGlyphs.render(context, app, key, SAMPLE_SIZE, SAMPLE_SIZE,
-                RectF(half - side / 2f, half - side / 2f, half + side / 2f, half + side / 2f), picture, whole)
+            FluxIcons.GlassStyle.FLUX -> FluxIcons.glassGlyph(context, app, picture, whole, square, Color.WHITE)
+            FluxIcons.GlassStyle.IOS -> ClearGlyphs.render(context, app, picture, whole, square)
         } ?: return false
         canvas.drawBitmap(glyph, 0f, 0f, null)
         glyph.recycle()
