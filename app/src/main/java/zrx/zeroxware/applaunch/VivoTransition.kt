@@ -9,7 +9,7 @@ import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.allFields
 import zrx.zeroxware.core.hierarchy
 import zrx.zeroxware.core.requireField
-import zrx.zeroxware.glass.GlassIconMaterial
+import zrx.zeroxware.glass.MorphGlass
 
 /**
  * One of vivo's transitions on its way to SurfaceFlinger (`apptransition.sfanim.Transition` and its
@@ -136,7 +136,7 @@ internal class VivoTransition private constructor(private val transition: Any, p
     /**
      * Switches vivo's icon over the window off (its isShow, `a`). Its layer (IconWindow) stays
      * where the launcher hung it, clear, at the top left corner, as SurfaceFlinger then leaves it
-     * alone. [GlassIconMaterial] may have given it a blur, which would show there as a frosted square.
+     * alone. [MorphGlass] may have given it a blur, which would show there as a frosted square.
      */
     fun hideIcon() {
         val data = iconData ?: return
@@ -145,7 +145,7 @@ internal class VivoTransition private constructor(private val transition: Any, p
             data.javaClass.allFields()
                 .filter { it.type == SurfaceControl::class.java }
                 .mapNotNull { f -> f.isAccessible = true; f.get(data) as? SurfaceControl }
-                .forEach { GlassIconMaterial.clearMorphBlur(it) }
+                .forEach { MorphGlass.clearBlur(it) }
         }.onFailure { HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "vivo's icon stays over the window: $it") }
     }
 

@@ -54,7 +54,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import zrx.zeroxware.core.HookStatus
 import zrx.zeroxware.glass.GlassPreviewView
-import zrx.zeroxware.glass.GlassStyleHook
+import zrx.zeroxware.glass.GlassSettings
+import zrx.zeroxware.glass.GlassStyle
 import zrx.zeroxware.island.BluetoothIsland
 import zrx.zeroxware.island.ProgressExclusions
 
@@ -195,19 +196,19 @@ fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
 }
 
 /** The glass style the hooks would read from these values. */
-internal fun glassStyle(values: Values) = GlassStyleHook.Style(
-    values.on(GlassStyleHook.SETTING_HIGHLIGHTS, true),
-    values.int(GlassStyleHook.SETTING_TINT, 0),
-    values.int(GlassStyleHook.SETTING_TINT_STRENGTH, 40).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_TONE, 0).coerceIn(-TYPED_MAX, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_SHADE_BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_REFRACTION, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_LIQUID, 100).coerceIn(1, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_FROST, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_STROKE_ALPHA, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_STROKE_WIDTH, 100).coerceIn(1, TYPED_MAX) / 100f,
-    values.int(GlassStyleHook.SETTING_SATURATION, 100).coerceIn(0, TYPED_MAX) / 100f
+internal fun glassStyle(values: Values) = GlassStyle(
+    values.on(GlassSettings.HIGHLIGHTS, true),
+    values.int(GlassSettings.TINT, 0),
+    values.int(GlassSettings.TINT_STRENGTH, 40).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassSettings.TONE, 0).coerceIn(-TYPED_MAX, TYPED_MAX) / 100f,
+    values.int(GlassSettings.BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassSettings.SHADE_BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassSettings.REFRACTION, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassSettings.LIQUID, 100).coerceIn(1, TYPED_MAX) / 100f,
+    values.int(GlassSettings.FROST, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassSettings.STROKE_ALPHA, 100).coerceIn(0, TYPED_MAX) / 100f,
+    values.int(GlassSettings.STROKE_WIDTH, 100).coerceIn(1, TYPED_MAX) / 100f,
+    values.int(GlassSettings.SATURATION, 100).coerceIn(0, TYPED_MAX) / 100f
 )
 
 /** vivo's real glass on three plates over a busy backdrop, following the sliders live. */

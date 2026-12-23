@@ -22,7 +22,7 @@ import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.core.smoothstep
-import zrx.zeroxware.glass.GlassStyleHook
+import zrx.zeroxware.glass.SystemGlass
 
 /**
  * The notification center as iOS 27's cover sheet: pulling down from the top over an unlocked
@@ -309,7 +309,7 @@ internal object CoverSheet {
         }
         SheetCards.onSheet(true, shellGlass = !lockLook)
         SheetClearAll.onSheet(true)
-        GlassStyleHook.sheet(true)
+        SystemGlass.sheet(true)
         list?.let(::showList)
         SheetBarClock.show(panel, lockLook)
         SheetEdge.start(panel)
@@ -695,7 +695,7 @@ internal object CoverSheet {
         SheetTitles.release(panel)
         SheetCards.onSheet(false)
         SheetClearAll.onSheet(false)
-        GlassStyleHook.sheet(false)
+        SystemGlass.sheet(false)
         ControlCenter.release()
     }
 }

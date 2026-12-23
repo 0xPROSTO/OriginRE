@@ -15,13 +15,13 @@ import zrx.zeroxware.core.HookDiagnostics
  * A live sample of the launcher's glass for the Glass settings: a backdrop of colour and thin
  * stripes, so blur and refraction both show, under three icon plates that carry vivo's
  * own material. The plates get the calls the launcher makes for its glass icons — measured on the
- * X300 with [GlassStyleHook]'s samples — passed through the same [GlassStyleHook.Style] the hook
+ * X300 with [GlassStyleHook]'s samples — passed through the same [GlassStyle] the hook
  * applies, so a slider here moves the glass the way it moves on the home screen.
  */
 internal class GlassPreviewView(context: Context) : FrameLayout(context) {
     private val density = resources.displayMetrics.density
     private val plates = List(3) { View(context) }
-    private var style = GlassStyleHook.Style(true, 0, 0f, 0f)
+    private var style = GlassStyle(true, 0, 0f, 0f)
     /** False when this firmware's View has no vivo material: the plates fall back to a flat fill. */
     var supported = true
         private set
@@ -38,7 +38,7 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
         }
     }
 
-    fun setStyle(style: GlassStyleHook.Style) {
+    fun setStyle(style: GlassStyle) {
         this.style = style
         if (isAttachedToWindow) plates.forEach(::applyMaterial)
     }

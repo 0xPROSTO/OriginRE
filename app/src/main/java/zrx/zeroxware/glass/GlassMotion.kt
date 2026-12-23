@@ -155,14 +155,14 @@ internal object GlassMotion {
      * Every glass view with an edge light that may be drawn: its own rotation plus [degrees]. vivo's rotation
      * is in turns (its own gyroscope stroke passes degrees / 360), clockwise; at 0 the two edge
      * lights sit on the top and bottom edges. Views vivo's own light effect turns (the control
-     * center's tiles) are not in the list, see [GlassStyleHook.strokeRotations].
+     * center's tiles) are not in the list, see [EdgeLight.rotations].
      */
     private fun push(degrees: Float) {
         val setter = rotationSetter ?: return
         val turns = degrees / 360f
         pushing = true
         try {
-            GlassStyleHook.strokeRotations().forEach { (view, base) ->
+            EdgeLight.rotations().forEach { (view, base) ->
                 if (!drawn(view)) return@forEach
                 runCatching { setter.invoke(view, base + turns) }
                 if (!view.isShown) redrawHost(view)

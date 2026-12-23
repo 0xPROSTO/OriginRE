@@ -7,7 +7,7 @@ import java.lang.reflect.Method
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
-import zrx.zeroxware.glass.GlassStyleHook
+import zrx.zeroxware.glass.ShellGlass
 
 /**
  * Notification cards on the sheet look as on the lock screen. The sheet's wallpaper lies in a
@@ -40,7 +40,7 @@ internal object SheetCards {
     private var backgroundType: Method? = null
     private var onSheet = false
     /**
-     * The cards on this sheet wear the home screen's glass under Like Apple ([GlassStyleHook.shellPane]).
+     * The cards on this sheet wear the home screen's glass under Like Apple ([ShellGlass.pane]).
      * Not in the lock screen look: those masks tone the glass by what lies behind it alone, and
      * the expanded list over the light top of the wallpaper comes out lighter than the stack; the
      * cards keep vivo's lock screen glass, as on its lock screen.
@@ -66,7 +66,7 @@ internal object SheetCards {
                     val view = param.thisObject as? View ?: param.args[0] as? View ?: return
                     cards[view] = onSheet
                     // On the sheet the card is the home screen's glass (under Like Apple).
-                    GlassStyleHook.shellPane(view, onSheet && shell)
+                    ShellGlass.pane(view, onSheet && shell)
                     if (onSheet) param.result = lockLook?.invoke(null, view, AWAKE)
                 }
             })
@@ -87,7 +87,7 @@ internal object SheetCards {
             runCatching {
                 // A card vivo set up for the shade since may have become a heads-up one.
                 if (backgroundType?.invoke(card) != 0) return@runCatching
-                GlassStyleHook.shellPane(card, on && shell)
+                ShellGlass.pane(card, on && shell)
                 if (on) lockLook?.invoke(null, card, AWAKE) else shadeLook?.invoke(null, card)
                 cards[card] = on
                 card.invalidate()
@@ -191,7 +191,7 @@ internal object PaneGlass {
             val types = args.map { if (it is Float) f else i }.toTypedArray()
             View::class.java.getMethod(name, *types).invoke(view, *args)
         }
-        GlassStyleHook.shellPane(view)
+        ShellGlass.pane(view)
         View::class.java.getMethod("setMaterial", i, i).invoke(view, 0, 2)
         runCatching { call("setMaterialFPS", 120) }
             .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "View.setMaterialFPS", it) }
