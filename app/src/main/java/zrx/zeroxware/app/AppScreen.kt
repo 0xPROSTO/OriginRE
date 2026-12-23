@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -186,7 +187,7 @@ internal fun AboutScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun InfoRow(title: String, text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, place: Place) = Segment(place) {
+private fun InfoRow(title: String, text: String, icon: ImageVector, place: Place) = Segment(place) {
     Row(Modifier.heightIn(min = 72.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBadge(icon)
         Column(Modifier.padding(start = 16.dp)) {
@@ -227,10 +228,11 @@ fun IntroScreen(model: MainViewModel) {
     }
 }
 
-/** What Vector has granted; LsposedScopeSync speaks Russian only, so the two common answers are said here. */
+/** What Vector has granted. */
 private fun vectorAccess(state: UiState): String = when {
     state.moduleActive == null -> t("Проверяю…", "Checking…")
     state.moduleActive == false -> t("Включите ZeroXWare в Vector", "Enable ZeroXWare in Vector")
-    state.scopeStatus.contains("предоставлен") -> t("Предоставлен", "Granted")
-    else -> state.scopeStatus
+    state.scope.problem != null -> state.scope.problem.toString()
+    state.scope.complete -> t("Предоставлен", "Granted")
+    else -> t("Не хватает: ", "Missing: ") + state.scope.missing.joinToString()
 }

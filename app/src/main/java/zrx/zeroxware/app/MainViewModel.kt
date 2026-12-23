@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.core.HookStatus
 import zrx.zeroxware.core.LsposedScopeSync
+import zrx.zeroxware.core.ScopeState
 import zrx.zeroxware.core.ScopeTargets
 import zrx.zeroxware.icons.IconConverter
 import zrx.zeroxware.icons.IconLook
@@ -71,12 +72,7 @@ data class UiState(
     val root: Boolean? = null,
     /** Null until Vector has answered or had its time to. */
     val moduleActive: Boolean? = null,
-    val scopeStatus: String = "",
-    val grantedScope: List<String> = emptyList(),
-    /** Packages the scope still lacks, named in the access card: Vector's own request may never show. */
-    val missingScope: List<String> = emptyList(),
-    /** Vector's command line answers: the card's button adds [missingScope] through it. */
-    val scopeByCli: Boolean = false,
+    val scope: ScopeState = ScopeState(),
     /** A system_server feature was turned on that needs a full restart first. */
     val rebootNotice: RebootNotice? = null,
     val predictiveBack: Boolean = false,
@@ -116,7 +112,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             LsposedScopeSync.state.collect { scope ->
                 val active = if (scope.connected || vectorHadTime) scope.connected else null
-                ui.update { it.copy(moduleActive = active, scopeStatus = scope.message, grantedScope = scope.granted, missingScope = scope.missing, scopeByCli = scope.byCli) }
+                ui.update { it.copy(moduleActive = active, scope = scope) }
             }
         }
         viewModelScope.launch {
