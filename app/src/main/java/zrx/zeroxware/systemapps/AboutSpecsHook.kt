@@ -5,8 +5,8 @@ import android.provider.Settings
 import android.view.View
 import android.widget.TextView
 import java.lang.ref.WeakReference
-import zrx.zeroxware.app.Txt
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.HookRouter
 
 /**
  * Own texts for the spec rows of Settings → About phone. Each row of `about_phone_device_info`
@@ -16,6 +16,8 @@ import zrx.zeroxware.core.HookDiagnostics
  * Only the text on screen changes: system properties and other apps stay vivo's.
  */
 object AboutSpecsHook {
+    private const val FEATURE = "AboutSpecsHook"
+
     private class Spec(val ids: List<Int>, val text: String)
     private class Config(val info: Int, val summary: Int, val specs: List<Spec>)
 
@@ -32,19 +34,19 @@ object AboutSpecsHook {
         val specs = AboutSpecs.rows.mapNotNull { row ->
             val text = AboutSpecs.decode(Settings.Global.getString(activity.contentResolver, row.key)) ?: return@mapNotNull null
             val ids = row.ids.mapNotNull { name ->
-                res.getIdentifier(name, "id", SETTINGS).takeIf { it != 0 }
-                    ?: null.also { HookDiagnostics.event("AboutSpecsHook", "RESOURCE_MISSING", name) }
+                res.getIdentifier(name, "id", HookRouter.SETTINGS).takeIf { it != 0 }
+                    ?: null.also { HookDiagnostics.event(FEATURE, "RESOURCE_MISSING", name) }
             }
             if (ids.isEmpty()) null else Spec(ids, text)
         }
         if (specs.isEmpty()) return null
-        val info = res.getIdentifier("about_phone_device_info", "id", SETTINGS)
-        val summary = res.getIdentifier("summary", "id", SETTINGS)
+        val info = res.getIdentifier("about_phone_device_info", "id", HookRouter.SETTINGS)
+        val summary = res.getIdentifier("summary", "id", HookRouter.SETTINGS)
         if (info == 0 || summary == 0) {
-            HookDiagnostics.event("AboutSpecsHook", "RESOURCE_MISSING", "about_phone_device_info=$info summary=$summary")
+            HookDiagnostics.event(FEATURE, "RESOURCE_MISSING", "about_phone_device_info=$info summary=$summary")
             return null
         }
-        HookDiagnostics.event("AboutSpecsHook", "INSTALLED", "specs=${specs.size}")
+        HookDiagnostics.event(FEATURE, "INSTALLED", "specs=${specs.size}")
         return Config(info, summary, specs).also { config = it }
     }
 
@@ -80,7 +82,9 @@ object AboutSpecsHook {
                     found[i] = Found(row, id, text)
                     break
                 }
-                if (found[i] == null && logged.add(i)) HookDiagnostics.event("AboutSpecsHook", "ROW_MISSING", entry(root, spec.ids[0]))
+                if (found[i] == null && logged.add(i)) {
+                    HookDiagnostics.event(FEATURE, "ROW_MISSING", entry(root, spec.ids[0]))
+                }
             }
         }
 
@@ -89,45 +93,10 @@ object AboutSpecsHook {
                 val view = found[i]?.view() ?: continue
                 if (spec.text.contentEquals(view.text)) continue
                 view.text = spec.text
-                HookDiagnostics.applied("AboutSpecsHook", entry(view, found[i]!!.id))
+                HookDiagnostics.applied(FEATURE, entry(view, found[i]!!.id))
             }
         }
 
         private fun entry(view: View, id: Int) = runCatching { view.resources.getResourceEntryName(id) }.getOrDefault(id.toString())
-    }
-
-    private const val SETTINGS = "com.android.settings"
-}
-
-/**
- * The About phone spec rows, shared by the app and the hook (no Xposed classes here: the app
- * cannot load them). Each text lives hex-encoded in [Row.key]: root writes it through a shell
- * command, and hex keeps spaces, quotes and Cyrillic out of it. Empty or missing keeps vivo's.
- */
-object AboutSpecs {
-    /** [ids]: every Settings row id this spec can appear under; vivo picks one per device. */
-    class Row(val ids: List<String>, name: String, val title: Txt) {
-        constructor(id: String, name: String, title: Txt) : this(listOf(id), name, title)
-        val key = "zeroxware_about_spec_$name"
-    }
-
-    val rows = listOf(
-        Row("product_model", "model", Txt("Модель", "Model")),
-        Row("device_info_cpu", "cpu", Txt("Процессор", "Processor")),
-        Row("device_info_ram", "ram", Txt("ОЗУ", "RAM")),
-        Row("device_info_storage", "storage", Txt("Память телефона", "Storage")),
-        Row("device_info_storage_compress", "compress", Txt("Сжатие памяти", "Memory compression")),
-        // The chip row has a controller per chip family, chosen by vendor properties:
-        // X300 shows image_v2 (persist.vivo.displayic.software), X300 Pro image_blue (imagingic.ver).
-        Row(listOf("device_info_chip_image_v2", "device_info_chip_image_blue", "device_info_chip",
-            "device_info_chip_display", "device_info_chip_v1"), "chip", Txt("Чип", "Chip")),
-        Row("device_info_battery", "battery", Txt("Ёмкость батареи", "Battery capacity"))
-    )
-
-    fun encode(text: String) = text.toByteArray().joinToString("") { "%02x".format(it) }
-
-    fun decode(value: String?): String? {
-        if (value.isNullOrEmpty() || value.length % 2 != 0 || !value.all { it in '0'..'9' || it in 'a'..'f' }) return null
-        return String(ByteArray(value.length / 2) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() })
     }
 }

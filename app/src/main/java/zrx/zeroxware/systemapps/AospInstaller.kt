@@ -9,6 +9,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.findField
 
 /**
  * Installs through Android's own installer screens instead of vivo's.
@@ -57,9 +58,11 @@ object AospInstaller {
         runCatching { HookDiagnostics.findClass(LAUNCH, false, loader) }.onFailure {
             return HookDiagnostics.event(FEATURE, "CLASS_MISSING", LAUNCH, it)
         }
-        val special = start.declaredFields.firstOrNull { it.name == SPECIAL && it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers) }
+        val boolean = Boolean::class.javaPrimitiveType
+        val special = start.declaredFields.firstOrNull { it.name == SPECIAL && it.type == boolean && !Modifier.isStatic(it.modifiers) }
         val policy = start.declaredMethods.firstOrNull {
-            it.name == POLICY && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType)) && !Modifier.isStatic(it.modifiers)
+            it.name == POLICY && it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(boolean)) &&
+                !Modifier.isStatic(it.modifiers)
         }
         if (special == null || policy == null) return HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$START#$POLICY(Z) / $SPECIAL:Z")
         special.isAccessible = true
@@ -76,7 +79,7 @@ object AospInstaller {
 
     private fun fixProgressBars(loader: ClassLoader) {
         val screen = HookDiagnostics.findClass(SCREEN, false, loader)
-        val fields = BARS.mapNotNull { name -> runCatching { screen.getDeclaredField(name).apply { isAccessible = true } }.getOrNull() }
+        val fields = BARS.mapNotNull(screen::findField)
         if (fields.size != BARS.size) return HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$SCREEN progress bar fields: ${fields.size}")
         HookBridge.hookAllMethods(screen, "onCreateDialog", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
@@ -111,6 +114,10 @@ object AospInstaller {
 
     private fun accent(context: Context): ColorStateList? {
         val values = context.obtainStyledAttributes(intArrayOf(android.R.attr.colorAccent))
-        return try { values.getColorStateList(0) } finally { values.recycle() }
+        return try {
+            values.getColorStateList(0)
+        } finally {
+            values.recycle()
+        }
     }
 }

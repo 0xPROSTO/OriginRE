@@ -36,6 +36,8 @@ object SettingsWindows {
         fun patch(activity: Activity): Patch?
     }
 
+    private const val FEATURE = "SettingsWindows"
+
     private val features = ArrayList<Feature>()
     /** The watcher of each window. It holds its window weakly, so the map never keeps a closed one. */
     private val watchers = WeakHashMap<View, Watcher>()
@@ -68,16 +70,20 @@ object SettingsWindows {
             when {
                 app != null -> {
                     app.registerActivityLifecycleCallbacks(lifecycle)
-                    HookDiagnostics.event("SettingsWindows", "INSTALLED", "ActivityLifecycleCallbacks attempt=$attempt")
+                    HookDiagnostics.event(FEATURE, "INSTALLED", "ActivityLifecycleCallbacks attempt=$attempt")
                 }
                 attempt < 100 -> registerLifecycle(attempt + 1)
-                else -> HookDiagnostics.event("SettingsWindows", "HOOK_FAILED", "no Application for lifecycle callbacks")
+                else -> HookDiagnostics.event(FEATURE, "HOOK_FAILED", "no Application for lifecycle callbacks")
             }
         }, if (attempt == 0) 0L else 100L)
     }
 
     private inline fun guarded(stage: String, block: () -> Unit) {
-        try { block() } catch (e: Throwable) { HookDiagnostics.event("SettingsWindows", "CALLBACK_ERROR", stage, e) }
+        try {
+            block()
+        } catch (e: Throwable) {
+            HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", stage, e)
+        }
     }
 
     private fun attach(activity: Activity) {
@@ -115,7 +121,7 @@ object SettingsWindows {
             try {
                 block()
             } catch (e: Throwable) {
-                HookDiagnostics.event("SettingsWindows", "CALLBACK_ERROR", stage, e)
+                HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", stage, e)
                 decor.get()?.let { watchers.remove(it) }
                 remove()
             }

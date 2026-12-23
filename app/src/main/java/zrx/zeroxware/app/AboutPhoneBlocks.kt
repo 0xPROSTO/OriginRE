@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import zrx.zeroxware.systemapps.AboutBannerHook
 import zrx.zeroxware.systemapps.AboutBannerPicture
 import zrx.zeroxware.systemapps.AboutSpecs
 
@@ -71,7 +70,7 @@ internal fun AboutBannerBlock(values: Values, model: MainViewModel) {
         value = if (custom) withContext(Dispatchers.IO) { AboutBannerPicture.preview(context) } else null
     }
     Column(Modifier.fillMaxWidth().padding(12.dp)) {
-        val frame = Modifier.fillMaxWidth().aspectRatio(AboutBannerHook.WIDTH / AboutBannerHook.HEIGHT.toFloat()).clip(RoundedCornerShape(16.dp))
+        val frame = Modifier.fillMaxWidth().aspectRatio(AboutBannerPicture.WIDTH / AboutBannerPicture.HEIGHT.toFloat()).clip(RoundedCornerShape(16.dp))
         if (picture != null) AndroidView({ ImageView(it).apply { scaleType = ImageView.ScaleType.CENTER_CROP } }, frame,
             update = { view ->
                 view.setImageDrawable(picture)

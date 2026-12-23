@@ -19,7 +19,7 @@ import zrx.zeroxware.icons.IconPackFilter
 import zrx.zeroxware.icons.LiveIconPack
 import zrx.zeroxware.icons.StagedIcons
 import zrx.zeroxware.icons.ThemedIcons
-import zrx.zeroxware.systemapps.AboutBannerHook
+import zrx.zeroxware.systemapps.AboutBannerPicture
 import zrx.zeroxware.systemapps.AboutSpecs
 
 /** Everything the app does as root: settings writes, icon themes, restarts, Settings' own files. */
@@ -140,7 +140,7 @@ class RootActions(private val context: Context) {
 
     /** Copies the prepared About phone banner into Settings' own data and restarts Settings. */
     fun installAboutBanner(file: File, stamp: Long): RootResult {
-        val target = AboutBannerHook.FILE
+        val target = AboutBannerPicture.INSTALLED
         val folder = File(target).parent
         val label = "u:object_r:system_app_data_file:s0"
         // Settings may never have made its files folder: create it as Settings' own.
@@ -166,7 +166,7 @@ class RootActions(private val context: Context) {
     }
 
     fun resetAboutBanner(): RootResult =
-        RootShell.run("rm -f '${AboutBannerHook.FILE}' && ${stampBanner(0)}", initNamespace = true)
+        RootShell.run("rm -f '${AboutBannerPicture.INSTALLED}' && ${stampBanner(0)}", initNamespace = true)
 
     private fun stampBanner(stamp: Long) = "settings put global ${Keys.ABOUT_BANNER} $stamp && am force-stop ${HookRouter.SETTINGS}"
 
