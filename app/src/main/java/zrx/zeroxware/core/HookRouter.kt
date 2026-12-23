@@ -27,6 +27,7 @@ import zrx.zeroxware.systemapps.AboutBannerHook
 import zrx.zeroxware.systemapps.AboutSpecsHook
 import zrx.zeroxware.systemapps.AospInstaller
 import zrx.zeroxware.systemui.AospElementsHook
+import zrx.zeroxware.systemui.LockListOverlap
 import zrx.zeroxware.systemui.LockscreenClockHook
 import zrx.zeroxware.systemui.LockscreenNotificationsHook
 import zrx.zeroxware.systemui.SpecialServices
@@ -86,7 +87,7 @@ object HookRouter {
                 guarded("NotificationGlassHook") { NotificationGlassHook.install(loader) }
                 guarded("LockscreenClockHook") { LockscreenClockHook.install() }
                 guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.install(loader) }
-                guarded("LockscreenNotificationsHook") { LockscreenNotificationsHook.installOverlap(loader) }
+                guarded("LockscreenNotificationsHook") { LockListOverlap.install(loader) }
                 guarded("LockIslandHook") { LockIslandHook.install(loader) }
                 guarded("IslandPlayerHook") { IslandPlayerHook.install() }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installMixCard() }
