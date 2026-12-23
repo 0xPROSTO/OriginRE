@@ -1,5 +1,6 @@
 package zrx.zeroxware.applaunch
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.PixelFormat
@@ -222,6 +223,7 @@ internal class GenieLayer {
      * Hangs the layer under [root] (the launcher's window), hidden, sized [w] x [h]; in Display P3
      * when [wide] (the display's gamut) and EGL can tag the buffers so.
      */
+    @SuppressLint("WrongConstant") // TRANSLUCENT: the system picks a format with alpha
     fun attach(root: AttachedSurfaceControl, w: Int, h: Int, wide: Boolean = false): Boolean {
         if (!warm()) return false
         val p3 = wide && wideSupported()

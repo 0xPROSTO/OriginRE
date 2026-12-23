@@ -3,13 +3,11 @@ package zrx.zeroxware.notificationcenter
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Point
-import android.os.Build
 import android.os.Bundle
 import android.util.SparseArray
 import android.view.Choreographer
 import android.view.SurfaceControl
 import android.view.WindowManager
-import androidx.annotation.RequiresApi
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -102,7 +100,7 @@ internal object SheetExit {
         }
         when {
             top.home -> launcher(velocity)
-            top.fullscreen && top.standard && Build.VERSION.SDK_INT >= 33 -> zoom(context, top.id)
+            top.fullscreen && top.standard -> zoom(context, top.id)
         }
     }
 
@@ -151,7 +149,6 @@ internal object SheetExit {
         HookDiagnostics.applied(FEATURE, "launcher unlock animation")
     }
 
-    @RequiresApi(33)
     private fun zoom(context: Context, task: Int) {
         if (zoomLeash != null) end()
         val leash = leash(task)?.first ?: return
@@ -187,7 +184,7 @@ internal object SheetExit {
             left -= h
         }
         if (abs(1f - progress) < 0.002f && abs(speed) < 0.02f) return end()
-        if (Build.VERSION.SDK_INT < 33 || !place(leash, ZOOM_FROM + (1f - ZOOM_FROM) * progress)) return end()
+        if (!place(leash, ZOOM_FROM + (1f - ZOOM_FROM) * progress)) return end()
         Choreographer.getInstance().postFrameCallback(frame)
     }
 
@@ -196,11 +193,10 @@ internal object SheetExit {
         Choreographer.getInstance().removeFrameCallback(frame)
         val leash = zoomLeash
         zoomLeash = null
-        if (leash != null && Build.VERSION.SDK_INT >= 33) place(leash, 1f)
+        if (leash != null) place(leash, 1f)
     }
 
     /** Scales the task's [leash] by [scale] about the screen's centre. False once the leash is gone. */
-    @RequiresApi(33)
     private fun place(leash: SurfaceControl, scale: Float): Boolean = runCatching {
         if (!leash.isValid) return false
         // Where the shell keeps the task: read each frame, it may move it meanwhile.

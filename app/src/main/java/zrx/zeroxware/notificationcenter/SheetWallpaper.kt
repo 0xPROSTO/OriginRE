@@ -12,7 +12,6 @@ import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -171,7 +170,6 @@ internal object SheetWallpaper {
 
     /** The live wallpaper on the lock screen, null when it is a still picture. */
     private fun live(manager: WallpaperManager): WallpaperInfo? = runCatching {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return@runCatching manager.wallpaperInfo
         val own = manager.getWallpaperId(WallpaperManager.FLAG_LOCK) > 0
         manager.getWallpaperInfo(if (own) WallpaperManager.FLAG_LOCK else WallpaperManager.FLAG_SYSTEM)
     }.getOrNull()

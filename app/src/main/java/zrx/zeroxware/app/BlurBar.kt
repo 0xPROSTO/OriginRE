@@ -1,6 +1,5 @@
 package zrx.zeroxware.app
 
-import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -23,7 +22,7 @@ private const val TINT = 0.72f
 /**
  * A bar that blurs the list going under it. The list is recorded into [content] ([blurSource]) and
  * the bar ([blurBehind], placed over the list's top left corner) draws that recording once more
- * through a blur. Below Android 12 there is no blur and the bar is opaque.
+ * through a blur.
  */
 class BarBlur internal constructor(internal val content: GraphicsLayer, internal val blurred: GraphicsLayer)
 
@@ -46,15 +45,14 @@ fun Modifier.blurSource(blur: BarBlur, background: Color) = drawWithContent {
 fun Modifier.blurBehind(blur: BarBlur, tint: Color, strength: () -> Float) = drawWithContent {
     val shown = strength()
     if (shown > 0f) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val radius = BLUR_RADIUS.toPx()
-            // Recorded past the bar's edge, so the blur there has real neighbours to mix in.
-            blur.blurred.record(size = IntSize(ceil(size.width).toInt(), ceil(size.height + radius * 2).toInt())) { drawLayer(blur.content) }
-            blur.blurred.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
-            blur.blurred.alpha = shown
-            clipRect { drawLayer(blur.blurred) }
-            drawRect(tint, alpha = shown * TINT)
-        } else drawRect(tint, alpha = shown)
+        val radius = BLUR_RADIUS.toPx()
+        // Recorded past the bar's edge, so the blur there has real neighbours to mix in.
+        val area = IntSize(ceil(size.width).toInt(), ceil(size.height + radius * 2).toInt())
+        blur.blurred.record(size = area) { drawLayer(blur.content) }
+        blur.blurred.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+        blur.blurred.alpha = shown
+        clipRect { drawLayer(blur.blurred) }
+        drawRect(tint, alpha = shown * TINT)
     }
     drawContent()
 }

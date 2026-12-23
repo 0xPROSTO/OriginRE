@@ -3,7 +3,6 @@ package zrx.zeroxware.icons
 import android.app.UiModeManager
 import android.app.WallpaperManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -91,7 +90,6 @@ internal object FluxPalette {
         }
     }
 
-    private fun contrast(context: Context): Double = if (Build.VERSION.SDK_INT >= 34) {
+    private fun contrast(context: Context): Double =
         runCatching { context.getSystemService(UiModeManager::class.java).contrast.toDouble() }.getOrDefault(0.0)
-    } else 0.0
 }

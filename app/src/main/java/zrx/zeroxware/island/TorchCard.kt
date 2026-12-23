@@ -66,6 +66,7 @@ class TorchCard(context: Context) : View(context) {
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glyph = Path()
     private val glyphBounds = RectF()
+    private val arcBounds = RectF()
 
     /** A drag in progress: where it started and what the card showed then. */
     private class Gesture(val x: Float, val y: Float, val reach: Float, val beam: Float) {
@@ -165,7 +166,8 @@ class TorchCard(context: Context) : View(context) {
         val r = radius
         arcPaint.color = ARC
         arcPaint.alpha = (255 * arcs).roundToInt()
-        canvas.drawArc(RectF(originX - r, originY - r, originX + r, originY + r), -90f - beam, 2 * beam, false, arcPaint)
+        arcBounds.set(originX - r, originY - r, originX + r, originY + r)
+        canvas.drawArc(arcBounds, -90f - beam, 2 * beam, false, arcPaint)
         if (enabled) drawSun(canvas, r, shown)
         drawTorch(canvas)
     }

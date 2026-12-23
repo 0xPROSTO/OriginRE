@@ -17,7 +17,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -204,7 +203,7 @@ internal object FluxIcons {
         val twin = SystemGlyphs.googleTwin(context, key)
         val standIn = if (twin == null) SystemGlyphs.glyph(context, key) else null
         val layers = (twin ?: AppIcons.of(context, component)) as? AdaptiveIconDrawable
-        val monochrome = standIn ?: if (Build.VERSION.SDK_INT >= 33) layers?.monochrome else null
+        val monochrome = standIn ?: layers?.monochrome
         val foreground = if (standIn == null) layers?.foreground else null
         val ink = foreground?.let(::inkOf)
         when {

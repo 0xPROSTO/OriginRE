@@ -3,6 +3,7 @@ package zrx.zeroxware.launcher
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.RectF
 import android.os.SystemClock
@@ -26,6 +27,7 @@ import kotlin.random.Random
  * ([ItemOutline]). A piece can be dragged and thrown; a double tap on empty space sends the pile
  * home.
  */
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility") // made in code; nothing on it to click
 internal class PileView(context: Context, private val shaker: Shaker) : View(context) {
     /** One launcher item as a rigid body: the real [view] is moved through its translation and rotation. */
     private class Piece(

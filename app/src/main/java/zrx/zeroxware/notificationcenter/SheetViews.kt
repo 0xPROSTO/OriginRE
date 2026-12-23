@@ -2,7 +2,6 @@ package zrx.zeroxware.notificationcenter
 
 import android.graphics.Matrix
 import android.graphics.RectF
-import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import java.lang.reflect.Method
@@ -72,7 +71,7 @@ internal fun View.followSideways(panel: View, top: Float) {
  * the clock) would be turned dark. The sheet's views keep their colors.
  */
 internal fun View.keepColors() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isForceDarkAllowed = false
+    isForceDarkAllowed = false
     // vivo's dark mode recolors views on its own, past force dark: off by its `setNightMode(0)`.
     nightMode?.let { runCatching { it.invoke(this, 0) } }
 }

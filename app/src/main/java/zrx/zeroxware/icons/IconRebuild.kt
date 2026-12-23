@@ -1,5 +1,6 @@
 package zrx.zeroxware.icons
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -97,6 +98,7 @@ internal object IconRebuild {
 
     private fun rebuildFlux(context: Context) = rebuild(context, "Flux icons rebuilt for the new wallpaper")
 
+    @SuppressLint("ApplySharedPref") // on disk before the launcher restarts
     private fun rebuild(context: Context, why: String) {
         context.createDeviceProtectedStorageContext().getSharedPreferences("com.bbk.launcher2.prefs", Context.MODE_PRIVATE)
             .edit().putBoolean("icon_in_db_dirty", true).commit()

@@ -3,7 +3,6 @@
 package zrx.zeroxware.app
 
 import android.content.res.AssetManager
-import android.os.Build
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -95,8 +94,7 @@ val ColorScheme.inset get() = if (dark) surfaceBright else surfaceContainerHigh
 fun ZeroXTheme(dark: Boolean, wallpaperColours: Boolean, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val scheme: ColorScheme = when {
-        wallpaperColours && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        wallpaperColours -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> ZeroXDark
         else -> ZeroXLight
     }

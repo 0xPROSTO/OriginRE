@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
-import android.os.Build
 import android.view.PixelCopy
 import android.view.SurfaceControl
 import android.view.View
@@ -91,9 +90,6 @@ internal object MorphGlass {
      * is behind it, mostly the closing app, so a frosted plate cannot match the glass it lands on.
      */
     fun capture(view: View, region: RectF) {
-        // Icons are inflated with a context that is not the launcher activity, so the window is
-        // found from the view (API 34).
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val key = snapshotKey(view) ?: return
         val root = view.rootView
         val rect = inWindow(view, region)

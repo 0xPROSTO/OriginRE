@@ -13,7 +13,6 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
-import android.os.Build
 import android.provider.Settings
 import kotlin.math.max
 import kotlin.math.min
@@ -219,9 +218,9 @@ object ThemedIcons {
         (icon as? AdaptiveIconDrawable ?: AdaptiveIconDrawable(ColorDrawable(backdrop), InsetDrawable(icon, LEGACY_INSET)))
             .apply { setBounds(0, 0, size, size) }
 
-    /** Monochrome layer for [icon]: [preferred] when given, else the icon's own (API 33+), else a made-up one. */
+    /** Monochrome layer for [icon]: [preferred] when given, else the icon's own, else a made-up one. */
     private fun glyphOf(icon: AdaptiveIconDrawable, size: Int, preferred: Drawable?): Drawable =
-        preferred ?: (if (Build.VERSION.SDK_INT >= 33) icon.monochrome else null) ?: GlyphMask.of(icon, size)
+        preferred ?: icon.monochrome ?: GlyphMask.of(icon, size)
 
     /** The glyph on a plate in the framework's icon shape, the layout of a plain themed icon. */
     private fun drawOnShape(canvas: Canvas, shape: AdaptiveIconDrawable, glyph: Drawable, size: Int, plateColor: Int, scale: Float) {

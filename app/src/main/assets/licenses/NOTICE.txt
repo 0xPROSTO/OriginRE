@@ -16,7 +16,7 @@ Apache License 2.0 (assets/licenses/Apache-2.0.txt)
     (sources taken from https://github.com/JingMatrix/libxposed-api and
     https://github.com/JingMatrix/libxposed-service)
 
-  AndroidX: Core, Activity, Lifecycle, Media, Compose UI, Compose Material 3,
+  AndroidX: Core, Activity, Lifecycle, Compose UI, Compose Material 3,
   Compose Material Icons
     The Android Open Source Project
 
@@ -26,11 +26,9 @@ Apache License 2.0 (assets/licenses/Apache-2.0.txt)
   Kotlin standard library, kotlinx.coroutines
     JetBrains s.r.o. and Kotlin Programming Language contributors
 
-  miuix
-    compose-miuix-ui contributors, https://github.com/compose-miuix-ui/miuix
-
-  Backdrop
-    Kyant, https://github.com/Kyant0
+  Material Color Utilities (the Flux icons' colours)
+    Google LLC, https://github.com/material-foundation/material-color-utilities
+    (packaged by MaterialKolor, https://github.com/jordond/MaterialKolor)
 
   HyperSpring (the genie's shape when apps open and close: the funnel's
   per-row edges, its lead and lag exponents and their constants)

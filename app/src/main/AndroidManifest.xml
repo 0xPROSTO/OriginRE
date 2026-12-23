@@ -7,7 +7,9 @@
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
     <!-- Icon packs and app pickers list every app. -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -62,7 +64,8 @@
             android:name=".system.KeyCalibrationActivity"
             android:exported="false"
             android:screenOrientation="portrait"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            tools:ignore="LockedOrientationActivity,DiscouragedApi" />
 
         <!-- Settings upkeep after an update or a reboot. -->
         <receiver
@@ -80,9 +83,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- SystemUI asks for the key reader here. Whoever asks, it only follows the user's switches. -->
         <receiver
             android:name=".system.PopOutDaemonReceiver"
-            android:exported="true">
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
             <intent-filter>
                 <action android:name="zrx.zeroxware.POP_OUT_ENSURE_DAEMON" />
             </intent-filter>

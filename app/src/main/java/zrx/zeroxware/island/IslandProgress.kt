@@ -1,5 +1,6 @@
 package zrx.zeroxware.island
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.graphics.drawable.Icon
 import android.os.Bundle
@@ -32,6 +33,7 @@ internal object IslandProgress {
     fun isConverted(notification: Notification) = notification.extras.getBoolean(CONVERTED, false)
 
     /** An Android 16 live update: promoted by the system, or asking for it while ongoing. */
+    @SuppressLint("InlinedApi") // only a key of the extras, compiled in
     fun isLiveUpdate(notification: Notification): Boolean {
         val flags = notification.flags
         if (flags and Notification.FLAG_PROMOTED_ONGOING != 0) return true
