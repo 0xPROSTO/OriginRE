@@ -15,6 +15,7 @@ import android.os.Looper
 import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.R
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.phoneText
 import zrx.zeroxware.systemui.SystemNotices
 
 /**
@@ -43,21 +44,22 @@ internal class NoticeCards(private val app: Application) {
         val apps = intent.getStringArrayExtra(SystemNotices.EXTRA_PACKAGES)?.toList().orEmpty()
         if (apps.isEmpty()) return
         val names = apps.map { SystemNotices.appLabel(app, it) }
-        val text = names.joinToString(", ") + if (names.size == 1) " обнаружило создание скриншота" else " обнаружили создание скриншота"
-        val title = "Скриншот обнаружен"
+        val saw = if (names.size == 1) "обнаружило" else "обнаружили"
+        val text = names.joinToString(", ") + phoneText(" $saw создание скриншота", " detected this screenshot")
+        val title = phoneText("Скриншот обнаружен", "Screenshot detected")
         when (SystemNotices.mode(app.contentResolver, SystemNotices.SETTING_SCREENSHOT)) {
             SystemNotices.ISLAND -> {
-                // Two beats, like the iPhone: "Скриншот · обнаружен" around the camera, then
+                // Two beats, like the iPhone: "Screenshot · detected" around the camera, then
                 // the first app's icon and who saw it.
                 nextStage?.let(handler::removeCallbacks)
                 val icon = CoverIcon.of(app, apps[0])
                 show(
-                    SCREENSHOT, SCREENSHOT_ID, R.drawable.ic_screenshot_island, title, text, "обнаружен",
-                    left = "Скриншот", shownMs = FIRST_MS + SHOWN_MS,
+                    SCREENSHOT, SCREENSHOT_ID, R.drawable.ic_screenshot_island, title, text, phoneText("обнаружен", "detected"),
+                    left = phoneText("Скриншот", "Screenshot"), shownMs = FIRST_MS + SHOWN_MS,
                 )
                 val second = Runnable {
                     nextStage = null
-                    val short = if (names.size == 1) names[0] else "${names.size} прил."
+                    val short = if (names.size == 1) names[0] else phoneText("${names.size} прил.", "${names.size} apps")
                     show(SCREENSHOT, SCREENSHOT_ID, R.drawable.ic_screenshot_island, title, text, short, leftIcon = icon)
                 }
                 nextStage = second
@@ -77,9 +79,12 @@ internal class NoticeCards(private val app: Application) {
         }
         val clip = HookDiagnostics.attempt(IslandCards.TAG, "clipboard read") { clipboard.primaryClip }
         // A locked phone keeps the clip to itself (null): the card then only says it was copied.
-        val preview = clip?.let { SystemNotices.preview(app, it) } ?: "Скопировано в буфер обмена"
-        val title = SystemNotices.clipSource(clipboard)?.let { "Скопировано из «${SystemNotices.appLabel(app, it)}»" } ?: "Скопировано"
-        show(CLIPBOARD, CLIPBOARD_ID, R.drawable.ic_clipboard_island, title, preview, "Скопировано")
+        val preview = clip?.let { SystemNotices.preview(app, it) }
+            ?: phoneText("Скопировано в буфер обмена", "Copied to the clipboard")
+        val copied = phoneText("Скопировано", "Copied")
+        val source = SystemNotices.clipSource(clipboard)?.let { SystemNotices.appLabel(app, it) }
+        val title = if (source == null) copied else phoneText("Скопировано из «$source»", "Copied from $source")
+        show(CLIPBOARD, CLIPBOARD_ID, R.drawable.ic_clipboard_island, title, preview, copied)
     }
 
     private fun show(

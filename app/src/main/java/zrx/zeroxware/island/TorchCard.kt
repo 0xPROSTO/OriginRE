@@ -22,6 +22,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.phoneText
 
 /**
  * The flashlight's expanded island card, drawn after the iPhone's: the torch at the bottom throws
@@ -337,9 +338,9 @@ class TorchCard(context: Context) : View(context) {
 
     private fun describe() {
         contentDescription = when {
-            !enabled -> "Фонарик выключен"
-            stepless -> "Фонарик, яркость $level %"
-            else -> "Фонарик, яркость $level из $maximum"
+            !enabled -> phoneText("Фонарик выключен", "Flashlight off")
+            stepless -> phoneText("Фонарик, яркость $level %", "Flashlight, brightness $level%")
+            else -> phoneText("Фонарик, яркость $level из $maximum", "Flashlight, brightness $level of $maximum")
         }
     }
 

@@ -12,6 +12,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.HookRouter
+import zrx.zeroxware.core.phoneText
 
 /**
  * "App X detected this screenshot" and "copied to the clipboard" notices.
@@ -99,7 +100,10 @@ internal object SystemNotices {
         val sensitive = clip.description?.extras?.getBoolean("android.content.extra.IS_SENSITIVE", false) == true
         if (sensitive) return "••••••••"
         val item = clip.getItemAt(0) ?: return null
-        item.uri?.takeIf { item.text == null }?.let { return if (clip.description?.hasMimeType("image/*") == true) "Изображение" else "Файл" }
+        if (item.uri != null && item.text == null) {
+            val image = clip.description?.hasMimeType("image/*") == true
+            return if (image) phoneText("Изображение", "Image") else phoneText("Файл", "File")
+        }
         val text = runCatching { item.coerceToText(context) }.getOrNull()?.toString()?.replace(Regex("\\s+"), " ")?.trim()
         return text?.takeIf { it.isNotEmpty() }?.let { if (it.length > MAX_PREVIEW) it.take(MAX_PREVIEW - 1) + "…" else it }
     }

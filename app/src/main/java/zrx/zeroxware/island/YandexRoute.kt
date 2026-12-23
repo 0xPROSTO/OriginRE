@@ -11,6 +11,7 @@ import android.widget.ImageView
 import android.widget.RemoteViews
 import android.widget.TextView
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.phoneText
 
 /** A picture from the app's notification; [tinted] when it is a mask to be coloured, not a finished drawing. */
 internal class RouteIcon(val drawable: Drawable, val tinted: Boolean)
@@ -46,7 +47,7 @@ internal class YandexRoute private constructor(
             YandexMapsIsland.RIGHT_TIME -> remainingTime ?: arrivalTime ?: distance
             YandexMapsIsland.RIGHT_ETA -> arrivalTime ?: remainingTime ?: distance
             else -> distance ?: remainingTime ?: arrivalTime
-        } ?: headline.ifEmpty { instruction }.ifEmpty { NAVIGATION }
+        } ?: headline.ifEmpty { instruction }.ifEmpty { navigation }
         return if (chosen.length <= MAX_CAPSULE_CHARS) chosen else chosen.take(MAX_CAPSULE_CHARS - 1) + "…"
     }
 
@@ -79,7 +80,7 @@ internal class YandexRoute private constructor(
     }
 
     companion object {
-        private const val NAVIGATION = "Навигация"
+        private val navigation get() = phoneText("Навигация", "Navigation")
         private const val MAX_CAPSULE_CHARS = 14
         private const val DISTANCE = """\d+(?:[.,]\d+)?\s*(?:м|км|m|km|ft|mi)"""
         private val LEADING_DISTANCE = Regex("""^($DISTANCE)\s*[,·—–-]?\s+(.+)$""", RegexOption.IGNORE_CASE)
@@ -121,7 +122,7 @@ internal class YandexRoute private constructor(
         fun standby(notification: Notification): YandexRoute? {
             if (notification.flags and Notification.FLAG_ONGOING_EVENT == 0) return null
             return YandexRoute(
-                maneuver = null, nextManeuver = null, headline = NAVIGATION, instruction = "",
+                maneuver = null, nextManeuver = null, headline = navigation, instruction = "",
                 detail = notification.extra(Notification.EXTRA_TITLE).orEmpty(), isStandby = true
             )
         }

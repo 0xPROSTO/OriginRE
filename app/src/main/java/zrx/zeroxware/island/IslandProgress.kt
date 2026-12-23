@@ -4,6 +4,7 @@ import android.app.Notification
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
+import zrx.zeroxware.core.phoneText
 
 /** Which notifications count as running progress or live updates, and their SuperX progress card. */
 internal object IslandProgress {
@@ -81,7 +82,7 @@ internal object IslandProgress {
             ?: info?.let(packages::getApplicationLabel) ?: source.packageName
         val text: CharSequence = extras.getCharSequence(Notification.EXTRA_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
-            ?: if (spinning) "In progress" else "$done / $end"
+            ?: if (spinning) phoneText("Выполняется", "In progress") else "$done / $end"
         val icon: Icon? = original.smallIcon ?: info?.let { Icon.createWithResource(source.packageName, it.icon) }
         val style = Notification.ProgressStyle()
             .addProgressSegment(Notification.ProgressStyle.Segment(end))

@@ -14,13 +14,14 @@ import android.service.notification.StatusBarNotification
 import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.R
 import zrx.zeroxware.core.onGlobalChange
+import zrx.zeroxware.core.phoneText
 
 /** The flashlight's island card: shown while the torch burns, wherever it was switched on. */
 internal object TorchIsland {
     /** The card's notification tag. */
     const val TAG = "zeroxware_flashlight"
     /** Marks vivo's expanded flashlight card, which [Island] swaps for [TorchCard]. */
-    const val TITLE = "Фонарик"
+    val title get() = phoneText("Фонарик", "Flashlight")
 
     private const val ID = 0x4f49
     private const val ACTION_OFF = "com.android.systemui.action.ZEROXWARE_FLASHLIGHT_OFF"
@@ -103,12 +104,12 @@ internal object TorchIsland {
         val off = broadcast(app, ACTION_OFF)
         return IslandCards.card(app, TAG, ID, R.drawable.ic_flashlight_island, levels, level, byProgress = true, build = {
             setContentIntent(broadcast(app, ACTION_SHOW))
-            setContentTitle(TITLE)
-            setContentText(TITLE)
+            setContentTitle(title)
+            setContentText(title)
         }) {
-            putCharSequence("island.superx.leftInfo.content", TITLE)
+            putCharSequence("island.superx.leftInfo.content", title)
             // The round "off" button on the right of the expanded island.
-            putCharSequence("island.superx.rightInfo.capsuleContent", "Выкл.")
+            putCharSequence("island.superx.rightInfo.capsuleContent", phoneText("Выкл.", "Off"))
             putInt("island.superx.rightInfo.capsuleBgColor", 0x33ffffff)
             putParcelable("island.superx.rightInfo.clickResp", off)
         }

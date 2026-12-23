@@ -169,7 +169,7 @@ object Island {
 
     /**
      * The capsule's expanded card. vivo's own flashlight card (a plain progress card titled
-     * "Фонарик") gives way to [TorchCard]. That card is narrower, like the iPhone's, so
+     * [TorchIsland.title]) gives way to [TorchCard]. That card is narrower, like the iPhone's, so
      * `cap_expanded`, which vivo lays out across the screen and centres on the cutout by its
      * width, wraps it; every other card gets the full width back. The rest only records vivo
      * expanding the capsule and filling the card: the plugin refreshes it on its own.
@@ -185,7 +185,7 @@ object Island {
             val host = param.thisObject as? View
             val card = param.args[0] as? View
             if (host != null && card != null && card !is TorchCard && torch() && isExpanded(host)) {
-                val flashlight = mentions(card, TorchIsland.TITLE)
+                val flashlight = mentions(card, TorchIsland.title)
                 // Each level the card sets reposts the capsule, and vivo refills the card. A new
                 // TorchCard would take the old one off under the finger: the rest of the drag then
                 // reaches vivo's swipe helper, and an upward one closes the island. The card shown

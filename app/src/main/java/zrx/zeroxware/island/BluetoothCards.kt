@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import zrx.zeroxware.R
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.phoneText
 
 /**
  * Like the iPhone's AirPods pop-up: a device that connects shows its name and battery on the
@@ -101,14 +102,17 @@ internal class BluetoothCards(private val app: Application) : BroadcastReceiver(
         return IslandCards.card(app, TAG, ID, R.drawable.ic_bluetooth_island, 100, filled, byProgress = true, build = {
             setContentIntent(settings)
             setContentTitle(name)
-            setContentText(if (known) "Подключено · $level %" else "Подключено")
+            val connected = phoneText("Подключено", "Connected")
+            setContentText(if (known) "$connected · ${percent(level)}" else connected)
             setShowWhen(false)
             // Collapsed: the rune and the battery on the left, the name on the right.
             setShortCriticalText(name)
         }) {
-            if (known) putCharSequence(IslandCards.LEFT_TEXT, "$level %")
+            if (known) putCharSequence(IslandCards.LEFT_TEXT, percent(level))
         }
     }
+
+    private fun percent(level: Int) = phoneText("$level %", "$level%")
 
     companion object {
         /** The card's notification tag. */
