@@ -99,7 +99,7 @@ private fun find(query: String, state: UiState, model: MainViewModel): List<Hit>
     val words = plain(query).split(' ').filter { it.isNotBlank() }
     if (words.isEmpty()) return emptyList()
     val settings = FeatureCatalog.all
-        .filter { it.option !== FeatureCatalog.FLUX_COLOR && it.option !== FeatureCatalog.FLUX_SHAPE }
+        .filter { it.option !== IconPages.FLUX_COLOR && it.option !== IconPages.FLUX_SHAPE }
         // Without an icon pack there is no place to show its settings.
         .filter { it.group?.look != IconLook.PACK || state.icons.packs.isNotEmpty() }
         // One that two looks of the icons share is listed once.

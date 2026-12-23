@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,9 +19,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PriorityHigh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -52,10 +49,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import zrx.zeroxware.core.HookStatus
-import zrx.zeroxware.glass.GlassPreviewView
-import zrx.zeroxware.glass.GlassSettings
-import zrx.zeroxware.glass.GlassStyle
 import zrx.zeroxware.island.BluetoothIsland
 import zrx.zeroxware.island.ProgressExclusions
 
@@ -190,65 +183,6 @@ fun BluetoothDevicesBlock(values: Values, onChange: (String) -> Unit) {
                     Text(device.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 RowSwitch(shown)
-            }
-        }
-    }
-}
-
-/** The glass style the hooks would read from these values. */
-internal fun glassStyle(values: Values) = GlassStyle(
-    values.on(GlassSettings.HIGHLIGHTS, true),
-    values.int(GlassSettings.TINT, 0),
-    values.int(GlassSettings.TINT_STRENGTH, 40).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassSettings.TONE, 0).coerceIn(-TYPED_MAX, TYPED_MAX) / 100f,
-    values.int(GlassSettings.BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassSettings.SHADE_BLUR, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassSettings.REFRACTION, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassSettings.LIQUID, 100).coerceIn(1, TYPED_MAX) / 100f,
-    values.int(GlassSettings.FROST, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassSettings.STROKE_ALPHA, 100).coerceIn(0, TYPED_MAX) / 100f,
-    values.int(GlassSettings.STROKE_WIDTH, 100).coerceIn(1, TYPED_MAX) / 100f,
-    values.int(GlassSettings.SATURATION, 100).coerceIn(0, TYPED_MAX) / 100f
-)
-
-/** vivo's real glass on three plates over a busy backdrop, following the sliders live. */
-@Composable
-fun GlassPreview(values: Values) {
-    val style = glassStyle(values)
-    androidx.compose.ui.viewinterop.AndroidView(
-        factory = { GlassPreviewView(it) },
-        update = { it.setStyle(style) },
-        modifier = Modifier.fillMaxWidth().height(112.dp)
-    )
-}
-
-/** A hooked process and its features; problems first, each with its last messages. */
-@Composable
-internal fun HookProcess(process: HookStatus.ProcessStatus) {
-    val c = MaterialTheme.colorScheme
-    Column {
-        SectionLabel(process.packageName)
-        Segment(Place.ALONE) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (process.alive) "pid ${process.pid}" else t("Процесс перезапущен", "The process has restarted"), style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-                process.features.forEach { feature ->
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (feature.ok) Icons.Rounded.Check else Icons.Rounded.PriorityHigh, if (feature.ok) t("Работает", "Works") else t("Проблема", "Problem"),
-                                Modifier.size(16.dp), tint = if (feature.ok) c.primary else c.error)
-                            Spacer(Modifier.width(8.dp))
-                            Text(feature.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t("хуков ${feature.registered} · сработало ${feature.applied}", "${feature.registered} hooks · ${feature.applied} applied"),
-                                style = MaterialTheme.typography.labelSmall, color = c.onSurfaceVariant)
-                        }
-                        feature.problems.forEach { problem ->
-                            Text(problem, Modifier.padding(start = 24.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.error, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        }
-                        feature.notes.forEach { note ->
-                            Text(note, Modifier.padding(start = 24.dp, top = 2.dp), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
             }
         }
     }

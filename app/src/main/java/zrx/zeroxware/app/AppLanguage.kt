@@ -29,3 +29,10 @@ object AppLanguage {
         saved(context).edit { putString("app_language", language) }
     }
 }
+
+/** A UI string in both app languages. */
+class Txt(val ru: String, val en: String) {
+    override fun toString() = if (AppLanguage.current == AppLanguage.RUSSIAN) ru else en
+}
+
+fun t(ru: String, en: String) = if (AppLanguage.current == AppLanguage.RUSSIAN) ru else en
