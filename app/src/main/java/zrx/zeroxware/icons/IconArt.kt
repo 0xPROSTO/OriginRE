@@ -131,7 +131,12 @@ internal object IconArt {
         val taken = BooleanArray(pixels.size)
         val stack = IntArray(pixels.size)
         var depth = 0
-        for (i in rimOf(area, side)) if (!taken[i] && isBackdrop(pixels[i])) { taken[i] = true; stack[depth++] = i }
+        fun take(i: Int) {
+            if (taken[i] || !isBackdrop(pixels[i])) return
+            taken[i] = true
+            stack[depth++] = i
+        }
+        rimOf(area, side).forEach(::take)
         var removed = 0
         while (depth > 0) {
             val i = stack[--depth]
@@ -139,10 +144,10 @@ internal object IconArt {
             removed++
             val x = i % side
             val y = i / side
-            if (x > area.left) { val j = i - 1; if (!taken[j] && isBackdrop(pixels[j])) { taken[j] = true; stack[depth++] = j } }
-            if (x < area.right - 1) { val j = i + 1; if (!taken[j] && isBackdrop(pixels[j])) { taken[j] = true; stack[depth++] = j } }
-            if (y > area.top) { val j = i - side; if (!taken[j] && isBackdrop(pixels[j])) { taken[j] = true; stack[depth++] = j } }
-            if (y < area.bottom - 1) { val j = i + side; if (!taken[j] && isBackdrop(pixels[j])) { taken[j] = true; stack[depth++] = j } }
+            if (x > area.left) take(i - 1)
+            if (x < area.right - 1) take(i + 1)
+            if (y > area.top) take(i - side)
+            if (y < area.bottom - 1) take(i + side)
         }
         val solid = pixels.count { it ushr 24 > BACKDROP_ALPHA }
         if (removed < solid * 0.28f || removed > solid * 0.94f) return keep()

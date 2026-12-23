@@ -1,13 +1,13 @@
 package zrx.zeroxware.icons
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.provider.Settings
 import kotlin.math.roundToInt
+import zrx.zeroxware.core.isNight
 
 /**
  * Colours of themed (Material You style) icons: the plate and the glyph, from the wallpaper
@@ -29,8 +29,9 @@ internal object ThemedIconColors {
             val type = Class.forName("com.vivo.framework.themeicon.ThemeIconManager")
             val manager = type.getMethod("getInstance").invoke(null)
             val mode = type.getMethod("getIconColorMode").invoke(manager) as Int
-            if (mode == 0) VivoTint(false, Color.TRANSPARENT)
-            else VivoTint(true, IconArt.opaque(type.getMethod(if (mode == 2) "getIconMainColor" else "getSystemPrimaryColor").invoke(manager) as Int))
+            if (mode == 0) return@runCatching VivoTint(false, Color.TRANSPARENT)
+            val getter = if (mode == 2) "getIconMainColor" else "getSystemPrimaryColor"
+            VivoTint(true, IconArt.opaque(type.getMethod(getter).invoke(manager) as Int))
         }.getOrNull()
         if (viaFramework != null) return viaFramework
         val resolver = context.contentResolver
@@ -67,8 +68,7 @@ internal object ThemedIconColors {
     /** Glyph colour; swapped with the plate colour when inverted. */
     fun glyph(context: Context): Int = if (inverted(context)) plateBase(context) else glyphBase(context)
 
-    fun isDark(context: Context): Boolean =
-        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    fun isDark(context: Context): Boolean = context.resources.configuration.isNight
 
     private fun plateBase(context: Context): Int {
         val dark = isDark(context)

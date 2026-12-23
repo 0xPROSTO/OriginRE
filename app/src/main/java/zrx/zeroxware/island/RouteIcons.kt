@@ -43,7 +43,8 @@ internal object RouteIcons {
         val height = src.height() * scale
         val left = (size - width) / 2f
         val top = (size - height) / 2f
-        canvas.drawBitmap(raw, src, RectF(left, top, left + width, top + height), if (icon.tinted || isDarkGrey(raw)) whitePaint() else smoothPaint())
+        val paint = if (icon.tinted || isDarkGrey(raw)) whitePaint() else smoothPaint()
+        canvas.drawBitmap(raw, src, RectF(left, top, left + width, top + height), paint)
         raw.recycle()
         return Icon.createWithBitmap(out)
     }

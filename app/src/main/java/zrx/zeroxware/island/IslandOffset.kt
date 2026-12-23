@@ -10,12 +10,13 @@ import android.view.WindowManager
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
-import zrx.zeroxware.app.typed
 import zrx.zeroxware.core.ClassWatcher
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.onGlobalChange
+import zrx.zeroxware.core.requireField
+import zrx.zeroxware.core.typed
 
 /**
  * Moves the island up or down by whole pixels. vivo lays its island window (`SmartIsland`,
@@ -53,8 +54,8 @@ object IslandOffset {
             HookDiagnostics.event(TAG, "NOT_APPLIED", "no apply(state, reason) in ${type.name}")
             return
         }
-        val changed = type.getDeclaredField("mLpChanged").apply { isAccessible = true }
-        val islandView = type.getDeclaredField("mIslandView").apply { isAccessible = true }
+        val changed = type.requireField("mLpChanged")
+        val islandView = type.requireField("mIslandView")
         val refresh = type.getMethod("refreshVisibility", String::class.java)
         HookBridge.hookMethod(apply, object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {

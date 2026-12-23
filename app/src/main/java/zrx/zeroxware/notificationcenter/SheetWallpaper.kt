@@ -14,9 +14,11 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import java.io.File
@@ -88,7 +90,7 @@ internal object SheetWallpaper {
     private val worker by lazy {
         ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { task ->
             Thread({
-                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 task.run()
             }, "ZeroXWareCoverSheet")
         }
@@ -176,8 +178,12 @@ internal object SheetWallpaper {
 
     private val screenshot: Pair<Any, Method>? by lazy {
         HookDiagnostics.optional(CoverSheet.FEATURE, "wallpaper screenshot") {
-            val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, Context.WINDOW_SERVICE)
-            val service = Class.forName("android.view.IWindowManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)!!
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java)
+                .invoke(null, Context.WINDOW_SERVICE)
+            val service = Class.forName("android.view.IWindowManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, binder)!!
             service to Class.forName("android.view.IWindowManager").getMethod("screenshotWallpaper")
         }
     }

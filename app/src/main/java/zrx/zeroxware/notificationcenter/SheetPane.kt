@@ -7,6 +7,7 @@ import android.view.View
 import kotlin.math.abs
 import kotlin.math.max
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.isNight
 
 /**
  * The pane of glass, the whole sheet: vivo's glass material ([PaneGlass]) bending and tinting what
@@ -71,7 +72,7 @@ internal class SheetPane(context: Context) : View(context) {
             off()
             return
         }
-        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val night = resources.configuration.isNight
         if (!glassOn || glassNight != night || force) {
             glassOn = PaneGlass.apply(this, CORNER_DP * resources.displayMetrics.density, night)
             glassNight = night

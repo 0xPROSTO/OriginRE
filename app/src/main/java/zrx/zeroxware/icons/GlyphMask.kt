@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * A made-up monochrome layer for adaptive icons that ship none, drawn as a white alpha mask that
@@ -234,7 +235,7 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
             val dr = ((color shr 16) and 0xFF) - rgb[k][0]
             val dg = ((color shr 8) and 0xFF) - rgb[k][1]
             val db = (color and 0xFF) - rgb[k][2]
-            return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+            return sqrt(dr * dr + dg * dg + db * db)
         }
 
         fun closest(color: Int): Int {

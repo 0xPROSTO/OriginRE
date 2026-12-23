@@ -270,7 +270,9 @@ internal object SheetTools {
             }
             "None" in kind -> Unit
             else -> {
-                val intent = HookDiagnostics.attempt(FEATURE, "quick tool $kind") { info.javaClass.getMethod("launch", Context::class.java).invoke(info, context) as? Intent }
+                val intent = HookDiagnostics.attempt(FEATURE, "quick tool $kind") {
+                    info.javaClass.getMethod("launch", Context::class.java).invoke(info, context) as? Intent
+                }
                 if (intent != null) SystemUiAccess.start(context, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), kind)
                 else HookDiagnostics.event(FEATURE, "NOT_APPLIED", "quick tool $kind ($raw): nothing to start")
             }

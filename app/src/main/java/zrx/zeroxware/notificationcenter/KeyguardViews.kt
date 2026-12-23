@@ -5,6 +5,7 @@ import android.view.View
 import android.view.ViewGroup
 import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
+import zrx.zeroxware.core.HookRouter
 
 /**
  * vivo's lock screen views, which stay in the shade panel over an unlocked phone, laid out, under
@@ -12,7 +13,6 @@ import java.util.concurrent.ConcurrentHashMap
  * bar header's: those are SystemUI's.
  */
 internal object KeyguardViews {
-    private const val PLUGIN = "com.vivo.systemuiplugin"
     private const val HOST = "vivo_keyguard_host_container"
     private const val TIME = "time_container"
     private const val WIDGETS = "vivo_keyguard_widget_blur_container"
@@ -73,7 +73,7 @@ internal object KeyguardViews {
             dimenIds.clear()
             dimenRes = WeakReference(plugin)
         }
-        val id = dimenIds.getOrPut(name) { plugin.getIdentifier(name, "dimen", PLUGIN) }
+        val id = dimenIds.getOrPut(name) { plugin.getIdentifier(name, "dimen", HookRouter.PLUGIN) }
         if (id == 0) return null
         return runCatching { plugin.getDimension(id) }.getOrNull()
     }

@@ -11,6 +11,7 @@ import kotlin.math.max
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.hierarchy
 import zrx.zeroxware.core.requireField
 import zrx.zeroxware.core.smoothstep
 
@@ -185,7 +186,7 @@ internal object GenieCard {
                 override fun beforeSafe(param: MethodHookParam) {
                     val run = standIn?.takeIf { it.held && !it.continued && !it.finished } ?: return
                     val strategy = param.args.getOrNull(strategyAt)?.javaClass
-                    val home = generateSequence<Class<*>>(strategy) { it.superclass }.any { it.simpleName == "HomeAnimationStrategy" }
+                    val home = strategy?.hierarchy().orEmpty().any { it.simpleName == "HomeAnimationStrategy" }
                     val toIsland = island?.let { runCatching { it.getBoolean(param.thisObject) }.getOrNull() } == true
                     if (home && !toIsland) return
                     giveBack(run, why = if (toIsland) "to the island" else "to ${strategy?.simpleName}", now = true)

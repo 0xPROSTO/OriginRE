@@ -10,11 +10,11 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.View
 import java.lang.reflect.Method
-import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.HookRouter
+import zrx.zeroxware.core.TYPED_MAX
 import zrx.zeroxware.core.onGlobalChange
 
 /**

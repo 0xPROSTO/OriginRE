@@ -1,7 +1,6 @@
 package zrx.zeroxware.island
 
 import android.content.Context
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -14,6 +13,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import kotlin.math.abs
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.byDay
 import zrx.zeroxware.icons.IconArt
 
 /** App icons in the shape of the island's track covers. */
@@ -37,9 +37,7 @@ internal object CoverIcon {
     private fun lightIcon(context: Context, pkg: String): Drawable? = runCatching {
         val pm = context.packageManager
         val info = pm.getApplicationInfo(pkg, 0)
-        val day = Configuration(context.resources.configuration).apply {
-            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
-        }
+        val day = context.resources.configuration.byDay()
         val density = context.resources.displayMetrics.densityDpi
         pm.getResourcesForApplication(info, day).getDrawableForDensity(info.icon, density, null)
     }.getOrNull()

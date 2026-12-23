@@ -14,3 +14,8 @@ internal fun Bitmap.pixels(): IntArray? {
 
 /** Whether the system's dark theme is on. */
 internal val Configuration.isNight get() = uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+/** This configuration with the dark theme off: an app may keep other icons for the night. */
+internal fun Configuration.byDay() = Configuration(this).apply {
+    uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+}

@@ -1,5 +1,9 @@
 package zrx.zeroxware.core
 
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.applaunch.AppLaunchMotion
 import zrx.zeroxware.glass.GlassShader
 import zrx.zeroxware.glass.GlassStyleHook
@@ -144,9 +148,9 @@ object VivoPlugin {
         "com.vivo.systemuiplugin.systemui.statusbar.notification.PluginNotificationListenerImpl",
         "com.vivo.systemuiplugin.superx.statusbar.StatusBarIslandImpl"
     )
-    private val loaders = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ClassLoader, Boolean>())
-    private val callbacks = java.util.concurrent.CopyOnWriteArrayList<(ClassLoader) -> Unit>()
-    private val installed = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val loaders = Collections.newSetFromMap(WeakHashMap<ClassLoader, Boolean>())
+    private val callbacks = CopyOnWriteArrayList<(ClassLoader) -> Unit>()
+    private val installed = AtomicBoolean(false)
 
     fun onLoaded(callback: (ClassLoader) -> Unit) {
         callbacks += callback

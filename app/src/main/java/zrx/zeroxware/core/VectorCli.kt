@@ -13,7 +13,6 @@ internal object VectorCli {
     private const val TAG = "ZeroXWareScope"
     private const val PATH = "/data/adb/modules/zygisk_vector/cli"
     private const val TIMEOUT_S = 20
-    private const val UIDS_PER_USER = 100_000
     private val PACKAGE = Regex("[A-Za-z0-9_.]+")
 
     /** Whether it answered the last time it was asked. */

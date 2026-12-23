@@ -10,6 +10,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.diagnosticMethodOf
+import zrx.zeroxware.core.requireField
 
 /**
  * vivo's sideways switch between its panel and the control center, which the sheet follows frame by
@@ -54,8 +55,9 @@ internal object ControlCenter {
         })
         HookDiagnostics.optional(CoverSheet.FEATURE, "panel slide") {
             val switcher = HookDiagnostics.findClass(HOLDER_CONTROLLER, false, loader, CoverSheet.FEATURE)
-            val view = switcher.getDeclaredField("mQSCenterView").apply { isAccessible = true }
-            val begin = switcher.diagnosticMethodOf(CoverSheet.FEATURE, "onPanelSlideBegin", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            val view = switcher.requireField("mQSCenterView")
+            val boolean = Boolean::class.javaPrimitiveType
+            val begin = switcher.diagnosticMethodOf(CoverSheet.FEATURE, "onPanelSlideBegin", boolean, boolean)
             HookBridge.hookMethod(begin, object : DiagnosticHook(owner = CoverSheet.FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
                     (view.get(param.thisObject) as? View)?.let { if (center?.get() !== it) center = WeakReference(it) }

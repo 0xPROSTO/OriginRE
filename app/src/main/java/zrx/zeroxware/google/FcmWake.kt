@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.requireField
 import zrx.zeroxware.system.ServerSettings
 
 /**
@@ -18,11 +19,12 @@ import zrx.zeroxware.system.ServerSettings
  * (only they may send it: `com.google.android.c2dm.permission.SEND`). When the app is not running,
  * `BroadcastQueueImpl.scheduleReceiverColdLocked` asks vivo's `VivoBroadcastQueueModernImpl.filterBroadcastIfNeed`
  * (vivo-services.jar) first, and for an app vivo keeps from starting on its own (`mForbidAppsName`,
- * i Manager's Autostart, `bg_start_up_apps`) the broadcast is dropped: "skip for auto start". An app that runs, frozen or not, gets it. vivo lets these pushes through
- * itself on its Taiwan firmware (`ro.product.customize.bbk` = TW puts the action with Play services as
- * the sender into `UNFILTER_ACTION_MAP`); with [SETTING] on the CN build does the same: a RECEIVE sent
- * by Play services' uid is not filtered. Every other broadcast stays under vivo's autostart control.
- * The later `startBroadcastCheck` (vivo's app life bookkeeping) has its result ignored by the queue.
+ * i Manager's Autostart, `bg_start_up_apps`) the broadcast is dropped: "skip for auto start". An
+ * app that runs, frozen or not, gets it. vivo lets these pushes through itself on its Taiwan
+ * firmware (`ro.product.customize.bbk` = TW puts the action with Play services as the sender into
+ * `UNFILTER_ACTION_MAP`); with [SETTING] on the CN build does the same: a RECEIVE sent by Play
+ * services' uid is not filtered. Every other broadcast stays under vivo's autostart control. The
+ * later `startBroadcastCheck` (vivo's app life bookkeeping) has its result ignored by the queue.
  *
  * The hook is a plain [XC_MethodHook] reading [ServerSettings]' cache, as in [GmsGlobal]: broadcasts
  * may be scheduled before boot phase 550, where a [DiagnosticHook] would lose the kill switches.
@@ -64,5 +66,5 @@ object FcmWake {
 
     /** BroadcastRecord's own field, looked up once. */
     private inline fun field(record: Any, name: String, cached: Field?, keep: (Field) -> Unit): Field =
-        cached ?: record.javaClass.getDeclaredField(name).apply { isAccessible = true }.also(keep)
+        cached ?: record.javaClass.requireField(name).also(keep)
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import zrx.zeroxware.core.TYPED_MAX
 import zrx.zeroxware.glass.GlassPreviewView
 import zrx.zeroxware.glass.GlassSettings
 import zrx.zeroxware.glass.GlassStyle

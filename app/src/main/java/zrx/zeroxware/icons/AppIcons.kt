@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
+import zrx.zeroxware.core.byDay
 
 /** Apps' icons straight from their resources, before vivo themes them, at the highest density. */
 internal object AppIcons {
@@ -35,11 +35,7 @@ internal object AppIcons {
     fun load(context: Context, app: ApplicationInfo, id: Int, byDay: Boolean = false): Drawable? {
         if (id == 0) return null
         val pm = context.packageManager
-        val resources = if (byDay) pm.getResourcesForApplication(app, day(context)) else pm.getResourcesForApplication(app)
+        val resources = if (byDay) pm.getResourcesForApplication(app, context.resources.configuration.byDay()) else pm.getResourcesForApplication(app)
         return resources.getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)
-    }
-
-    private fun day(context: Context) = Configuration(context.resources.configuration).apply {
-        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
     }
 }

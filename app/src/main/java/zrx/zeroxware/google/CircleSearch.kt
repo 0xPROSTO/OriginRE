@@ -279,7 +279,8 @@ object CircleSearch {
             }
         })
         runCatching {
-            HookBridge.hookAllMethods(HookDiagnostics.findClass("android.app.ApplicationPackageManager"), "hasSystemFeature", object : DiagnosticHook() {
+            val packages = HookDiagnostics.findClass("android.app.ApplicationPackageManager")
+            HookBridge.hookAllMethods(packages, "hasSystemFeature", object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
                     if (googleOn && param.args.getOrNull(0) in CTS_FEATURES && param.result == false) param.result = true
                 }
@@ -308,7 +309,7 @@ object CircleSearch {
 
     @Synchronized private fun spoof(on: Boolean) = HookDiagnostics.attempt(FEATURE, "Build fields") {
         for ((name, value) in PIXEL) {
-            val field = Build::class.java.getDeclaredField(name).apply { isAccessible = true }
+            val field = Build::class.java.requireField(name)
             if (name !in real) real[name] = field.get(null) as? String ?: continue
             val want = if (on) value else real[name]
             setStatic(field, want)

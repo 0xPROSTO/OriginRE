@@ -60,7 +60,8 @@ internal class ItemOutline(private val view: View) {
         val lines = text.layout?.lineCount?.coerceIn(1, 2) ?: 1
         val height = min(text.lineHeight * lines.toFloat(), limit - top)
         if (height < 4f * density) return null
-        val width = min(text.paint.measureText(content), (text.width - text.compoundPaddingLeft - text.compoundPaddingRight).toFloat()).coerceAtMost(w)
+        val room = (text.width - text.compoundPaddingLeft - text.compoundPaddingRight).toFloat()
+        val width = min(text.paint.measureText(content), room).coerceAtMost(w)
         val center = offsetX + text.width / 2f
         val rect = RectF(center - width / 2f, top, center + width / 2f, top + height)
         if (!rect.intersect(0f, 0f, w, limit)) return null

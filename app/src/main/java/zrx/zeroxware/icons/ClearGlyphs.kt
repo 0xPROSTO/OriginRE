@@ -21,6 +21,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.UIDS_PER_USER
 
 /**
  * The glyphs of iOS 26's clear icons, for glass icons with iOS glyphs ([ThemedIcons.renderGlassFlux]):
@@ -37,8 +38,6 @@ internal object ClearGlyphs {
     private const val PROBE = 256
     /** Where vivo's launcher keeps the pictures users put on icons ("edit icon"), a folder a user. */
     private const val CUSTOM_ICONS = "/data/bbkcore/icon_custom"
-    /** Uids a user, to tell the user from the launcher's uid. */
-    private const val PER_USER = 100_000
     /** A glyph made bigger than this is of a 2×2 icon: vivo keeps a bigger picture for those. */
     private const val CUSTOM_LARGE = 360
     /** The side vivo's picture is sampled at for [fingerprint], and how much of the hash is kept. */
@@ -117,7 +116,7 @@ internal object ClearGlyphs {
      * (`IconRedrawManager.getCustomIconBitmap`). The 2×2 one for a glyph over [CUSTOM_LARGE].
      */
     private fun customPicture(component: ComponentName, size: Int): File? {
-        val folder = File(CUSTOM_ICONS, (Process.myUid() / PER_USER).toString())
+        val folder = File(CUSTOM_ICONS, (Process.myUid() / UIDS_PER_USER).toString())
         val span = if (size > CUSTOM_LARGE) "2x2" else "1x1"
         return listOf(component.className, component.packageName).map { File(folder, "${it}_${span}_1.png") }.firstOrNull { it.isFile }
     }

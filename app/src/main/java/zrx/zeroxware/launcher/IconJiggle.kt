@@ -8,16 +8,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
+import java.util.Random
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import zrx.zeroxware.app.typed
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.children
+import zrx.zeroxware.core.typed
 
 /**
  * Icons that jiggle while the home screen is being edited, as on iOS: every icon, folder and
@@ -78,7 +79,7 @@ internal object IconJiggle {
     private val moving = ArrayList<WeakReference<View>>()
     private val wobbles = WeakHashMap<View, Wobble>()
     private val matrix = Matrix()
-    private val random = java.util.Random()
+    private val random = Random()
 
     private val watcher = ViewTreeObserver.OnPreDrawListener {
         if (!running && jiggleWanted()) start()

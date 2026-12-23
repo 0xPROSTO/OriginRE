@@ -8,7 +8,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import zrx.zeroxware.app.TYPED_MAX
+import zrx.zeroxware.core.TYPED_MAX
 
 /** The glass settings' keys, and the [GlassStyle] they add up to. */
 internal object GlassSettings {

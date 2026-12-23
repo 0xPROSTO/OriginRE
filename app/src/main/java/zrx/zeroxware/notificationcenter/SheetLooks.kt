@@ -4,6 +4,8 @@ import android.graphics.RectF
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import java.util.WeakHashMap
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
@@ -47,7 +49,7 @@ internal object SheetCards {
      */
     private var shell = true
     /** The shade's cards (vivo set them up for it), and whether they have the lock screen look now. */
-    private val cards = java.util.WeakHashMap<View, Boolean>()
+    private val cards = WeakHashMap<View, Boolean>()
 
     fun install(loader: ClassLoader) {
         HookDiagnostics.optional(CoverSheet.FEATURE, "card looks") {
@@ -55,7 +57,7 @@ internal object SheetCards {
             val looks = LOOKS.mapNotNull { runCatching { Class.forName(it, false, loader) }.getOrNull() }
             fun look(vararg types: Class<*>?) = looks.firstNotNullOfOrNull { type ->
                 runCatching { type.getDeclaredMethod("applyBlur", *types) }.getOrNull()
-                    ?.takeIf { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+                    ?.takeIf { Modifier.isStatic(it.modifiers) }
             }?.apply { isAccessible = true } ?: throw NoSuchMethodException("applyBlur(${types.joinToString { it?.simpleName.toString() }})")
             val shade = look(card)
             lockLook = look(card, Float::class.javaPrimitiveType)
@@ -73,7 +75,8 @@ internal object SheetCards {
             val content = runCatching {
                 Class.forName("com.vivo.blur.VivoNotificationBlurController", false, loader).getMethod("getContentType").invoke(null)
             }.getOrNull()
-            HookDiagnostics.event(CoverSheet.FEATURE, "REGISTERED", "card looks in ${shade.declaringClass.name}/${lockLook?.declaringClass?.name} (lock screen content type $content)")
+            val owners = "${shade.declaringClass.name}/${lockLook?.declaringClass?.name}"
+            HookDiagnostics.event(CoverSheet.FEATURE, "REGISTERED", "card looks in $owners (lock screen content type $content)")
         }
     }
 
@@ -116,7 +119,7 @@ internal object SheetClearAll {
     private var onSheet = false
     /** vivo sets a button up while the sheet is on: its in-window glass becomes glass of what lies behind the window. */
     private var behind = false
-    private val buttons = java.util.WeakHashMap<View, Boolean>()
+    private val buttons = WeakHashMap<View, Boolean>()
 
     fun install(loader: ClassLoader) {
         HookDiagnostics.optional(CoverSheet.FEATURE, "clear all button look") {

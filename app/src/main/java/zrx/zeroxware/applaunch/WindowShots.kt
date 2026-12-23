@@ -4,6 +4,7 @@ import android.graphics.ColorSpace
 import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.view.SurfaceControl
+import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 import zrx.zeroxware.core.HookDiagnostics
 
@@ -27,7 +28,7 @@ internal object WindowShots {
     }
 
     private class Api(
-        val builder: java.lang.reflect.Constructor<*>,
+        val builder: Constructor<*>,
         val childrenOnly: Method,
         val crop: Method,
         val scale: Method,

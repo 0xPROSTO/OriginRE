@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.UIDS_PER_USER
 import zrx.zeroxware.system.ServerSettings
 
 /**
@@ -42,8 +43,6 @@ object GmsGlobal {
     /** The binder side of `IPackageManager`; [PM_IMPL] inherits `hasSystemFeature` from it. */
     private const val PM_BASE = "com.android.server.pm.IPackageManagerBase"
     private const val PM_IMPL = "com.android.server.pm.PackageManagerService\$IPackageManagerImpl"
-    /** `UserHandle.PER_USER_RANGE`: an app's uid in any user, modulo this, is its app id. */
-    private const val PER_USER_RANGE = 100_000
 
     private val installed = AtomicBoolean(false)
     @Volatile private var gmsAppId = -1
@@ -98,12 +97,12 @@ object GmsGlobal {
     /** Whether [uid] is Play services' (with Google Services Framework), in any user; false until boot phase 550. */
     internal fun isGmsUid(uid: Int): Boolean {
         val id = gmsAppId.takeIf { it >= 0 } ?: resolveGms() ?: return false
-        return uid % PER_USER_RANGE == id
+        return uid % UIDS_PER_USER == id
     }
 
     private fun resolveGms(): Int? {
         val context = ServerSettings.context() ?: return null
-        return runCatching { context.packageManager.getPackageUid(GMS, 0) % PER_USER_RANGE }.getOrNull()?.also { gmsAppId = it }
+        return runCatching { context.packageManager.getPackageUid(GMS, 0) % UIDS_PER_USER }.getOrNull()?.also { gmsAppId = it }
     }
 
     /**
@@ -124,7 +123,7 @@ object GmsGlobal {
     private fun restartGms(context: Context, on: Boolean) = HookDiagnostics.attempt(FEATURE, "restart Play services") {
         val id = gmsAppId.takeIf { it >= 0 } ?: resolveGms() ?: return@attempt
         val manager = context.getSystemService(ActivityManager::class.java) ?: return@attempt
-        val processes = manager.runningAppProcesses.orEmpty().filter { it.uid % PER_USER_RANGE == id }
+        val processes = manager.runningAppProcesses.orEmpty().filter { it.uid % UIDS_PER_USER == id }
         processes.forEach { Process.killProcess(it.pid) }
         val names = processes.joinToString { it.processName }
         HookDiagnostics.applied(FEATURE, "China mode ${if (on) "off" else "on"}: Play services restarted ($names)")

@@ -122,7 +122,9 @@ internal class RouteCard(
         /** The remaining time and distance that [card] was built with, those of them there are. */
         fun remaining(card: Notification): List<String> {
             val infos = card.extras.getBundle("${SUPERX}island")?.getBundle("${ISLAND}infos") ?: card.extras.getBundle("${SUPERX}infos")
-            return listOfNotNull(infos?.getString(REMAINING_TIME), infos?.getString(REMAINING_DISTANCE)).map(String::trim).filter(String::isNotEmpty)
+            return listOfNotNull(infos?.getString(REMAINING_TIME), infos?.getString(REMAINING_DISTANCE))
+                .map(String::trim)
+                .filter(String::isNotEmpty)
         }
     }
 }

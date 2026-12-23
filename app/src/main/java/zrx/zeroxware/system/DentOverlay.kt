@@ -13,7 +13,7 @@ import android.view.View
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.math.tanh
-import zrx.zeroxware.app.TYPED_MAX
+import zrx.zeroxware.core.TYPED_MAX
 
 /**
  * Draws the Pop Out dents: a black bump pushing in from the screen edge at each key, with a faint

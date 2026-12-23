@@ -144,7 +144,8 @@ internal object SheetClock {
         val clock = anime?.get()?.takeIf { it.parent === holder } ?: runCatching { addAnime(holder) }
             .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "anime clock", it) }.getOrNull() ?: return
         // The panel cuts the clock off at its view's bottom: past the slider's end the girls reach below it.
-        val tall = if (scale() * 100f > CoverSheet.CLOCK_SCALES.last) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+        val past = scale() * 100f > CoverSheet.CLOCK_SCALES.last
+        val tall = if (past) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
         // With the clock to one side the girls stand in the middle of its half.
         val wide = if (beside) metrics.widthPixels / 2 else ViewGroup.LayoutParams.MATCH_PARENT
         val start = if (side == CoverSheet.CLOCK_RIGHT) metrics.widthPixels / 2 else 0

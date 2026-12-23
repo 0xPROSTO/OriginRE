@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
+import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.core.RootShell
 
 /**
@@ -124,7 +125,7 @@ object PopOutKeyDaemon {
                     [ "$t" = 0001 ] || continue
                     case "$c" in 0073) k=0;; 0072) k=1;; 0074) k=2;; *) continue;; esac
                     case "$v" in 00000001) d=true;; 00000000) d=false;; *) continue;; esac
-                    cmd activity broadcast -a $${EdgeKeys.ACTION_KEY} -p com.android.systemui -f 0x50000000 --ei key $k --ez down $d >/dev/null 2>&1
+                    cmd activity broadcast -a $${EdgeKeys.ACTION_KEY} -p $${HookRouter.SYSTEMUI} -f 0x50000000 --ei key $k --ez down $d >/dev/null 2>&1
                 done &
             done
             wait

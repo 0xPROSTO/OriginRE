@@ -298,7 +298,9 @@ internal object LockIslandHook {
         val island = view ?: return
         val params = island.layoutParams as? WindowManager.LayoutParams ?: return
         if (!IslandOffset.place(params, IslandOffset.current())) return
-        HookDiagnostics.attempt("LockIslandHook", "lock island offset") { app?.getSystemService(WindowManager::class.java)?.updateViewLayout(island, params) }
+        HookDiagnostics.attempt("LockIslandHook", "lock island offset") {
+            app?.getSystemService(WindowManager::class.java)?.updateViewLayout(island, params)
+        }
     }
 
     private fun setWindowShown(shown: Boolean) {

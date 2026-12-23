@@ -153,8 +153,11 @@ object Island {
         hook(type.diagnosticMethod("onSuperXNotificationArrived", StatusBarNotification::class.java), before = { param ->
             val sbn = param.args[0] as? StatusBarNotification ?: return@hook
             val notification = sbn.notification
-            if (YandexMapsIsland.handles(sbn) || IslandProgress.isConverted(notification) || liveUpdates() && IslandProgress.isLiveUpdate(notification)) return@hook
-            if (progressFrom(sbn) && IslandProgress.isRunning(notification)) param.args[0] = IslandProgress.convert(sbn, NativeIsland.isShown(sbn.key))
+            if (YandexMapsIsland.handles(sbn) || IslandProgress.isConverted(notification)) return@hook
+            if (liveUpdates() && IslandProgress.isLiveUpdate(notification)) return@hook
+            if (progressFrom(sbn) && IslandProgress.isRunning(notification)) {
+                param.args[0] = IslandProgress.convert(sbn, NativeIsland.isShown(sbn.key))
+            }
         }, after = { param ->
             val sbn = param.args[0] as? StatusBarNotification
             if (sbn != null && !param.hasThrowable()) NativeIsland.settle(policy, sbn, rendered(sbn))

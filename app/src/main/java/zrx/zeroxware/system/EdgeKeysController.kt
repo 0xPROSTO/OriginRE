@@ -257,8 +257,10 @@ internal class EdgeKeysController(private val context: Context) {
         assistantAt = 0L
         main.post {
             HookDiagnostics.attempt(EdgeKeys.FEATURE, "assistant wake") {
-                PowerManager::class.java.getMethod("wakeUp", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
-                    .invoke(context.getSystemService(PowerManager::class.java), SystemClock.uptimeMillis(), WAKE_REASON_APPLICATION, "zeroxware:assistant")
+                val power = context.getSystemService(PowerManager::class.java)
+                PowerManager::class.java
+                    .getMethod("wakeUp", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
+                    .invoke(power, SystemClock.uptimeMillis(), WAKE_REASON_APPLICATION, "zeroxware:assistant")
             }
             main.postDelayed({
                 openAssistant()

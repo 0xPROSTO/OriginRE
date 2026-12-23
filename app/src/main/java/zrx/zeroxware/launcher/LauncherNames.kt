@@ -1,5 +1,7 @@
 package zrx.zeroxware.launcher
 
+import android.graphics.drawable.Drawable
+
 /**
  * Obfuscated names in vivo's launcher (com.bbk.launcher2). Each launcher build may shift them: 17.0.0.402
  * (firmware 17.1.11.8) moved most (c9.c -> d9.c, ItemIcon.C7 -> I7, model x9 -> w9, ...), 17.0.0.422
@@ -46,7 +48,7 @@ internal object LauncherNames {
         fun type(name: String) = Class.forName(name, false, loader)
         val model = type(MODEL)
         type(MORPH_ICON).getDeclaredMethod("pa", model, type(ATTRIBUTES), Boolean::class.javaPrimitiveType)
-        type(ITEM_ICON).getDeclaredMethod("j8", android.graphics.drawable.Drawable::class.java, model)
+        type(ITEM_ICON).getDeclaredMethod("j8", Drawable::class.java, model)
         true
     }.getOrDefault(false)
 

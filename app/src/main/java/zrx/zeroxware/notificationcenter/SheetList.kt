@@ -3,7 +3,6 @@ package zrx.zeroxware.notificationcenter
 import android.view.View
 import android.view.ViewGroup
 import java.lang.ref.WeakReference
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import kotlin.math.ceil
 import kotlin.math.max
@@ -12,16 +11,16 @@ import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
+import zrx.zeroxware.core.requireField
 
 /**
  * Where the notification list stands on the cover sheet ([CoverSheet]).
  *
  * vivo's list starts with the player and the system's own cards (a timer, a screen recording), then
- * its heading ("Notification center"), then the rest. The sheet hides the heading, and it used to
- * count on the heading's room above the first row: the player and the system's cards, which stand
- * before it, lay over the clock, and a hole was left between them and the rest. On the sheet the
- * heading is gone from the list altogether (`GONE`, no room kept for it), and whatever comes first
- * starts under the clock, through the list's own top padding (`updateTopPadding`).
+ * its heading ("Notification center"), then the rest. On the sheet the heading is gone from the list
+ * altogether (`GONE`): hidden but keeping its room, it would leave a hole between the cards before
+ * it and the rest. Whatever comes first starts under the clock, through the list's own top padding
+ * (`updateTopPadding`).
  *
  * [BOTTOM] sends the list down, as on the lock screen: a short one stands above the clear all
  * button, a long one starts [REST_SHARE] of the way down and scrolls up to the clock. The room above
@@ -58,20 +57,18 @@ internal object SheetList {
 
     /** What [BOTTOM] reads and writes in vivo's list; null on a firmware without it, the switch does nothing there. */
     private class Fields(stack: Class<*>, algorithm: Class<*>, ambientState: Class<*>) {
-        val ambient = stack.member("mAmbientState")
-        val bottomPadding = stack.member("mBottomPadding")
-        val content = stack.member("mIntrinsicContentHeight")
-        val introPadding = stack.member("mIntrinsicPadding")
-        val height = stack.member("mMaxLayoutHeight")
-        val ime = stack.member("mImeInset")
-        val clearAll = stack.member("mClearAllButton")
-        val host = algorithm.member("mHostView")
-        val scroll = ambientState.member("mScrollY")
-        val topPadding = ambientState.member("mTopPadding")
+        val ambient = stack.requireField("mAmbientState")
+        val bottomPadding = stack.requireField("mBottomPadding")
+        val content = stack.requireField("mIntrinsicContentHeight")
+        val introPadding = stack.requireField("mIntrinsicPadding")
+        val height = stack.requireField("mMaxLayoutHeight")
+        val ime = stack.requireField("mImeInset")
+        val clearAll = stack.requireField("mClearAllButton")
+        val host = algorithm.requireField("mHostView")
+        val scroll = ambientState.requireField("mScrollY")
+        val topPadding = ambientState.requireField("mTopPadding")
         val updateContent: Method = stack.diagnosticMethod("updateContentHeight")
         val redraw: Method = stack.diagnosticMethod("requestChildrenUpdate")
-
-        private fun Class<*>.member(name: String): Field = getDeclaredField(name).apply { isAccessible = true }
     }
 
     private var barState: () -> Int = { -1 }

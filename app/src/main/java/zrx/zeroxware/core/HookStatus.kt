@@ -1,6 +1,5 @@
 package zrx.zeroxware.core
 
-
 /**
  * What the hooked processes wrote to their diagnostics (`files/zeroxware-diagnostics/hooks-<pid>.log`
  * of every package in scope), folded per process and feature: whether the hooks registered and

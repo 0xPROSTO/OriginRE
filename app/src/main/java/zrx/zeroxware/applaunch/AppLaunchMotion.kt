@@ -21,14 +21,14 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import zrx.zeroxware.app.TYPED_MAX
-import zrx.zeroxware.app.typed
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.TYPED_MAX
 import zrx.zeroxware.core.isNight
 import zrx.zeroxware.core.smoothstep
+import zrx.zeroxware.core.typed
 import zrx.zeroxware.launcher.LauncherActivity
 import zrx.zeroxware.launcher.LauncherNames
 

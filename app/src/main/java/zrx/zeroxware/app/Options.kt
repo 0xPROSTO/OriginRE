@@ -1,6 +1,7 @@
 package zrx.zeroxware.app
 
 import androidx.compose.ui.graphics.vector.ImageVector
+import zrx.zeroxware.core.typed
 import zrx.zeroxware.icons.IconLook
 
 /** Raw Settings.Global values of every catalog key; a missing key reads as its default. */

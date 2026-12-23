@@ -18,6 +18,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.requireField
 
 /**
  * Glass in notifications. App icons come from vivo's
@@ -176,8 +177,8 @@ object NotificationGlassHook {
      */
     private fun installPluginIcons(loader: ClassLoader) {
         val helper = HookDiagnostics.findClass(REDRAW_HELPER, false, loader)
-        val shown = helper.getDeclaredField("showAppCache").apply { isAccessible = true }
-        val context = helper.getDeclaredField("mContext").apply { isAccessible = true }
+        val shown = helper.requireField("showAppCache")
+        val context = helper.requireField("mContext")
         HookBridge.hookAllMethods(helper, "setRedrawStyleIcon", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val pkg = sbnOf(param.args.firstOrNull())?.packageName ?: return

@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -93,8 +95,8 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
             val applied = View::class.java.getMethod("setMaterial", i, i).invoke(plate, 0, 1) as? Boolean
             if (applied == false) HookDiagnostics.event("GlassPreviewView", "NOT_APPLIED", "setMaterial(0, 1)")
             View::class.java.getMethod("setMaterialDrawOnHwUnderlay", Boolean::class.javaPrimitiveType).invoke(plate, true)
-            View::class.java.getMethod("setMaterialRegion", android.graphics.RectF::class.java, f)
-                .invoke(plate, android.graphics.RectF(0f, 0f, plate.width.toFloat(), plate.height.toFloat()), radius)
+            View::class.java.getMethod("setMaterialRegion", RectF::class.java, f)
+                .invoke(plate, RectF(0f, 0f, plate.width.toFloat(), plate.height.toFloat()), radius)
             call("setGlassEffectCustomized", LENS_INTENSITY * style.refraction, LENS_RANGE * style.liquid)
             if (style.highlights) call("setGlassEffectInnerStrokeLight", -1, style.strokeAlpha(0.45f), 0f, 1f, 1f, style.strokeWidth(4), 0.4f)
             else call("setGlassEffectInnerStrokeLight", 0, 0f, 0f, 0f, 0f, 0, 0f)
@@ -112,7 +114,7 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
         }.isSuccess
         if (!ok) {
             supported = false
-            plate.background = android.graphics.drawable.GradientDrawable().apply {
+            plate.background = GradientDrawable().apply {
                 cornerRadius = radius
                 setColor(0x55FFFFFF)
             }

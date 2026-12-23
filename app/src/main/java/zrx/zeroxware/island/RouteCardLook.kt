@@ -62,7 +62,14 @@ internal object RouteCardLook {
         private fun Class<*>.field(name: String): Field = findField(name) ?: throw NoSuchFieldException(name)
     }
 
-    private class CardViews(val root: View, val row: LinearLayout, val icon: ImageView, val headline: TextView, val detail: TextView, val right: View) {
+    private class CardViews(
+        val root: View,
+        val row: LinearLayout,
+        val icon: ImageView,
+        val headline: TextView,
+        val detail: TextView,
+        val right: View,
+    ) {
         /** The column that holds [headline] and [detail]. */
         val texts = headline.parent as? LinearLayout
         private val density = root.resources.displayMetrics.density
@@ -114,7 +121,10 @@ internal object RouteCardLook {
     /** Lays out the cards of vivo's navigation [template]. */
     fun install(template: Class<*>) {
         val method = runCatching {
-            template.diagnosticMethodOf(FEATURE, "applyContent", StatusBarNotification::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+            template.diagnosticMethodOf(
+                FEATURE, "applyContent",
+                StatusBarNotification::class.java, Int::class.javaPrimitiveType, Boolean::class.javaPrimitiveType,
+            )
         }.getOrNull() ?: return
         val fields = runCatching { CardFields(template) }
             .onFailure { HookDiagnostics.event(FEATURE, "NOT_APPLIED", "expanded card: $it") }.getOrNull() ?: return

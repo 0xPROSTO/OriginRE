@@ -10,6 +10,9 @@ import android.view.Choreographer
 import android.view.SurfaceControl
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.min
 import zrx.zeroxware.core.DiagnosticHook
@@ -34,6 +37,7 @@ import zrx.zeroxware.core.fieldValue
  *   the app as the zoom starts and fades out over it.
  */
 internal object SheetExit {
+    private const val FEATURE = "SheetExit"
     private const val ORGANIZER = "com.android.wm.shell.ShellTaskOrganizer"
     private const val LAUNCHER_ANIM = "com.vivo.keyguard.launcher.LauncherUnlockAnimController"
     /** vivo's unlock scene for a swipe (`KeyguardViewMediator.prepareWhenGoingAway`). */
@@ -68,14 +72,12 @@ internal object SheetExit {
 
     /** One worker for the calls to the launcher: they wait for its answer. */
     private val worker by lazy {
-        java.util.concurrent.ThreadPoolExecutor(0, 1, 30L, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { task ->
-            Thread(task, "ZeroXWareSheetExit")
-        }
+        ThreadPoolExecutor(0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue()) { Thread(it, "ZeroXWareSheetExit") }
     }
 
     fun install(loader: ClassLoader) {
         this.loader = loader
-        HookDiagnostics.optional("SheetExit", "shell task organizer") {
+        HookDiagnostics.optional(FEATURE, "shell task organizer") {
             val type = HookDiagnostics.findClass(ORGANIZER, false, loader)
             // Made as SystemUI starts; the task changes catch it too, should the module come later.
             val keep = object : DiagnosticHook() {
@@ -95,7 +97,7 @@ internal object SheetExit {
     fun play(context: Context, velocity: Float) {
         val top = focused()
         if (top == null) {
-            HookDiagnostics.event("SheetExit", "NOT_APPLIED", "no focused task")
+            HookDiagnostics.event(FEATURE, "NOT_APPLIED", "no focused task")
             return
         }
         when {
@@ -112,7 +114,7 @@ internal object SheetExit {
     private class Task(val id: Int, val home: Boolean, val standard: Boolean, val fullscreen: Boolean)
 
     /** The task with focus: under the sheet, which takes no focus from it. */
-    private fun focused(): Task? = HookDiagnostics.attempt("SheetExit", "focused task") {
+    private fun focused(): Task? = HookDiagnostics.attempt(FEATURE, "focused task") {
         val info = (organizer ?: return null).fieldValue("mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo ?: return null
         val type = call(info, "getActivityType") as? Int ?: info.fieldValue("topActivityType") as? Int ?: return null
         val mode = call(info, "getWindowingMode") as? Int
@@ -120,30 +122,33 @@ internal object SheetExit {
     }
 
     private fun launcher(velocity: Float) {
-        val callbacks = HookDiagnostics.attempt("SheetExit", "launcher callbacks") {
-            val list = HookDiagnostics.findClass(LAUNCHER_ANIM, false, loader ?: return).getField("callbackList").get(null) as java.util.ArrayList<*>
+        val callbacks = HookDiagnostics.attempt(FEATURE, "launcher callbacks") {
+            val animations = HookDiagnostics.findClass(LAUNCHER_ANIM, false, loader ?: return)
+            val list = animations.getField("callbackList").get(null) as ArrayList<*>
             val user = runCatching { ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int }.getOrDefault(0)
             synchronized(list) { list.toList() }
                 .filter { it!!.fieldValue("userId") == user }
                 .mapNotNull { info -> info!!.fieldValue("callback")?.let { it to (info.fieldValue("version") as? Int ?: 1) } }
         }
         if (callbacks.isNullOrEmpty()) {
-            HookDiagnostics.event("SheetExit", "NOT_APPLIED", "the launcher has no unlock callback")
+            HookDiagnostics.event(FEATURE, "NOT_APPLIED", "the launcher has no unlock callback")
             return
         }
         worker.execute {
-            for ((callback, version) in callbacks) HookDiagnostics.attempt("SheetExit", "launcher unlock animation") {
+            for ((callback, version) in callbacks) HookDiagnostics.attempt(FEATURE, "launcher unlock animation") {
                 val type = callback.javaClass
                 if (version >= WITH_ARGS) {
                     val args = Bundle().apply { putFloat("swipe_velocity", velocity) }
-                    type.getMethod("prepareForUnlockWithArgs", Int::class.javaPrimitiveType, Bundle::class.java).invoke(callback, SCENE_SWIPE, args)
+                    type.getMethod("prepareForUnlockWithArgs", Int::class.javaPrimitiveType, Bundle::class.java)
+                        .invoke(callback, SCENE_SWIPE, args)
                 } else {
                     type.getMethod("prepareForUnlock", Int::class.javaPrimitiveType).invoke(callback, SCENE_SWIPE)
                 }
-                type.getMethod("startUnlockAnimation", Long::class.javaPrimitiveType, Long::class.javaPrimitiveType).invoke(callback, 0L, 0L)
+                type.getMethod("startUnlockAnimation", Long::class.javaPrimitiveType, Long::class.javaPrimitiveType)
+                    .invoke(callback, 0L, 0L)
             }
         }
-        HookDiagnostics.applied("SheetExit", "launcher unlock animation")
+        HookDiagnostics.applied(FEATURE, "launcher unlock animation")
     }
 
     @RequiresApi(33)
@@ -163,7 +168,7 @@ internal object SheetExit {
             return
         }
         Choreographer.getInstance().postFrameCallback(frame)
-        HookDiagnostics.applied("SheetExit", "app zoom")
+        HookDiagnostics.applied(FEATURE, "app zoom")
     }
 
     private fun step(now: Long) {
@@ -171,7 +176,8 @@ internal object SheetExit {
         val dt = if (lastFrame == 0L) 1f / 60f else ((now - lastFrame) / 1e9f).coerceIn(0.001f, 0.05f)
         lastFrame = now
         // Another app came to the front meanwhile: in place at once.
-        if (((organizer ?: return end()).fieldValue("mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo)?.taskId != zoomTask) return end()
+        val front = organizer?.fieldValue("mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo
+        if (front?.taskId != zoomTask) return end()
         val omega = (2.0 * Math.PI / ZOOM_RESPONSE_S).toFloat()
         var left = dt
         while (left > 0f) {
@@ -204,7 +210,7 @@ internal object SheetExit {
             .setPosition(leash, at.x + width * (1f - scale) / 2f, at.y + height * (1f - scale) / 2f)
             .apply()
         true
-    }.onFailure { HookDiagnostics.event("SheetExit", "CALLBACK_ERROR", "app zoom", it) }.getOrDefault(false)
+    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "app zoom", it) }.getOrDefault(false)
 
     /** The task's leash and its position in its parent, from the shell's list. */
     private fun leash(task: Int): Pair<SurfaceControl, Point>? = runCatching {

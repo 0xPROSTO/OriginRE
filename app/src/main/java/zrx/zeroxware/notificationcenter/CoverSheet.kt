@@ -15,11 +15,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.TYPED_MAX
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.core.smoothstep
 import zrx.zeroxware.glass.SystemGlass
@@ -440,7 +440,9 @@ internal object CoverSheet {
 
     private fun step(now: Long) {
         val panel = panel
-        if (panel == null || !panel.isAttachedToWindow || !panel.isShown || VivoPanel.barState() != VivoPanel.SHADE || !SettingCache.on(SETTING)) {
+        if (panel == null || !panel.isAttachedToWindow || !panel.isShown ||
+            VivoPanel.barState() != VivoPanel.SHADE || !SettingCache.on(SETTING)
+        ) {
             reset()
             return
         }

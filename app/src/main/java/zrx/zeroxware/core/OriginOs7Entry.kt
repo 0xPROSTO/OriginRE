@@ -4,12 +4,14 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.XposedModuleInterface.SystemServerStartingParam
+import java.util.Collections
+import java.util.IdentityHashMap
 import zrx.zeroxware.system.ImeSwitchKey
 
 /** API 101 lifecycle enables the service; Vector 102 permits legacy hooks for target API 101. */
 class OriginOs7Entry : XposedModule() {
     private var process = ""
-    private val installed = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ClassLoader, Boolean>())
+    private val installed = Collections.newSetFromMap(IdentityHashMap<ClassLoader, Boolean>())
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         process = param.processName
         HookDiagnostics.processName = process
