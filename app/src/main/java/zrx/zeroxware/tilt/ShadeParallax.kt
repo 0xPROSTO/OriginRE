@@ -16,7 +16,6 @@ import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

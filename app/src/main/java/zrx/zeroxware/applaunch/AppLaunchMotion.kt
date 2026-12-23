@@ -1,7 +1,6 @@
 package zrx.zeroxware.applaunch
 
 import android.app.Activity
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -28,9 +27,10 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.isNight
 import zrx.zeroxware.core.smoothstep
+import zrx.zeroxware.launcher.LauncherActivity
 import zrx.zeroxware.launcher.LauncherNames
-import zrx.zeroxware.launcher.ShakeToFall
 
 /**
  * App open and close as a genie, like ColorOS 16 and iOS: the window pours out of the icon, its
@@ -436,14 +436,12 @@ internal object AppLaunchMotion {
 
     /** The launcher's activity: its window is where the genie's layer hangs. */
     private fun hookHome(loader: ClassLoader) {
-        runCatching {
-            HookBridge.hookAllMethods(ShakeToFall.lifecycle(loader), "onResume", object : DiagnosticHook() {
-                override fun afterSafe(param: MethodHookParam) {
-                    ShakeToFall.launcher(param)?.let { home = WeakReference(it) }
-                    if (SettingCache.on(SETTING)) GenieStage.warm()
-                }
-            })
-        }.onFailure { HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "launcher lifecycle: $it") }
+        HookDiagnostics.guarded(FEATURE, "launcher lifecycle") {
+            LauncherActivity.onResume(FEATURE, loader) {
+                home = WeakReference(it)
+                if (SettingCache.on(SETTING)) GenieStage.warm()
+            }
+        }
     }
 
     /**
@@ -660,10 +658,8 @@ internal object AppLaunchMotion {
         kick(run.cy, up.coerceIn(-FASTEST_CENTRE, FASTEST_CENTRE), run.full.centerY() - run.icon.centerY())
     }
 
-    private fun themeBackground(activity: Activity): Int {
-        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        return if (night) Color.BLACK else Color.WHITE
-    }
+    private fun themeBackground(activity: Activity): Int =
+        if (activity.resources.configuration.isNight) Color.BLACK else Color.WHITE
 
     /** The display's smallest corner radius (px), 0 if it has none. */
     private fun displayCorner(activity: Activity): Float = runCatching {

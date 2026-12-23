@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.provider.Settings
 import kotlin.math.roundToInt
-import zrx.zeroxware.app.dark
 
 /**
  * Colours of themed (Material You style) icons: the plate and the glyph, from the wallpaper

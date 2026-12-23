@@ -9,7 +9,6 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import kotlin.math.roundToInt
-import zrx.zeroxware.app.t
 
 /** Small pixel tools shared by the icon renderers, the icon pack reader and the converters. */
 internal object IconArt {

@@ -8,19 +8,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
-import java.lang.reflect.Method
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import zrx.zeroxware.app.t
 import zrx.zeroxware.app.typed
-import zrx.zeroxware.core.DiagnosticHook
-import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.children
 
 /**
  * Icons that jiggle while the home screen is being edited, as on iOS: every icon, folder and
@@ -47,9 +44,9 @@ internal object IconJiggle {
     const val STRENGTH_DEFAULT = 100
     val STRENGTHS = 25..300
 
-    /** States of `LauncherMain.getState()` (enum m8.o.d) in which icons jiggle. */
+    private const val FEATURE = "IconJiggle"
+    /** States of the launcher ([LauncherState]) in which icons jiggle. */
     private val JIGGLE_STATES = setOf("MENU", "MENU_DRAG", "MENU_FOLDER", "MENU_FOLDER_DRAG", "DRAG", "USER_FOLDER_DRAG")
-    private const val CELLS = "ShortcutAndWidgetContainer"
 
     /** Rocking amplitude of an icon at 100 % [SETTING_STRENGTH], degrees each way. */
     private const val ANGLE = 1.8f
@@ -73,8 +70,7 @@ internal object IconJiggle {
 
     private val installed = AtomicBoolean(false)
     private var home: WeakReference<Activity>? = null
-    private var stateGetter: Method? = null
-    private var stateAsked = false
+    private val state = LauncherState(FEATURE)
     private var running = false
     private var amount = 0f
     private var lastFrameNanos = 0L
@@ -95,18 +91,9 @@ internal object IconJiggle {
 
     fun install(loader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
-        val lifecycle = ShakeToFall.lifecycle(loader)
-        HookBridge.hookAllMethods(lifecycle, "onResume", object : DiagnosticHook() {
-            override fun afterSafe(param: MethodHookParam) {
-                ShakeToFall.launcher(param)?.let(::resumed)
-            }
-        })
-        HookBridge.hookAllMethods(lifecycle, "onPause", object : DiagnosticHook() {
-            override fun beforeSafe(param: MethodHookParam) {
-                if (ShakeToFall.launcher(param) != null) stop()
-            }
-        })
-        HookDiagnostics.event("IconJiggle", "REGISTERED", "launcher lifecycle")
+        LauncherActivity.onResume(FEATURE, loader, ::resumed)
+        LauncherActivity.onPause(FEATURE, loader) { stop() }
+        HookDiagnostics.event(FEATURE, "REGISTERED", "launcher lifecycle")
     }
 
     /**
@@ -118,24 +105,13 @@ internal object IconJiggle {
         home?.get()?.window?.decorView?.viewTreeObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(watcher)
         stop()
         home = WeakReference(activity)
-        stateAsked = false
         activity.window.decorView.viewTreeObserver.addOnPreDrawListener(watcher)
     }
 
     private fun jiggleWanted(): Boolean {
         if (!SettingCache.on(SETTING)) return false
         val activity = home?.get() ?: return false
-        return state(activity)?.name in JIGGLE_STATES
-    }
-
-    private fun state(activity: Activity): Enum<*>? {
-        if (!stateAsked) {
-            stateAsked = true
-            stateGetter = runCatching { activity.javaClass.getMethod("getState") }.getOrNull()
-            if (stateGetter == null) HookDiagnostics.event("IconJiggle", "UNSUPPORTED_SIGNATURE", "the launcher's getState()")
-        }
-        val getter = stateGetter ?: return null
-        return runCatching { getter.invoke(activity) as? Enum<*> }.getOrNull()
+        return state.of(activity)?.name in JIGGLE_STATES
     }
 
     private fun start() {
@@ -143,7 +119,7 @@ internal object IconJiggle {
         lastFrameNanos = 0L
         collectedAt = 0L
         Choreographer.getInstance().postFrameCallback(frame)
-        HookDiagnostics.applied("IconJiggle", "editing: icons jiggle")
+        HookDiagnostics.applied(FEATURE, "editing: icons jiggle")
     }
 
     /** Puts every view back at once (the launcher is leaving the screen). */
@@ -162,7 +138,10 @@ internal object IconJiggle {
 
     private fun step(now: Long) {
         val activity = home?.get()
-        if (activity == null) { stop(); return }
+        if (activity == null) {
+            stop()
+            return
+        }
         val dt = if (lastFrameNanos == 0L) 0f else (now - lastFrameNanos) / 1_000_000f
         lastFrameNanos = now
         val target = if (jiggleWanted()) 1f else 0f
@@ -208,11 +187,8 @@ internal object IconJiggle {
         val found = ArrayList<View>()
         fun walk(view: View) {
             if (view !is ViewGroup || view.visibility != View.VISIBLE) return
-            if (view.javaClass.name.endsWith(CELLS)) {
-                for (i in 0 until view.childCount) view.getChildAt(i).takeIf { it.visibility == View.VISIBLE }?.let(found::add)
-                return
-            }
-            for (i in 0 until view.childCount) walk(view.getChildAt(i))
+            if (LauncherActivity.isCells(view)) view.children.filterTo(found) { it.visibility == View.VISIBLE }
+            else view.children.forEach(::walk)
         }
         walk(activity.window.decorView)
         val keep = found.toHashSet()

@@ -10,7 +10,6 @@ import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Method
 import kotlin.math.min
 import kotlin.math.sqrt
-import zrx.zeroxware.app.inset
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics

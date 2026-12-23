@@ -8,15 +8,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
-import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
-import zrx.zeroxware.app.on
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.HookRouter
+import zrx.zeroxware.core.children
 import zrx.zeroxware.core.diagnosticMethod
+import zrx.zeroxware.launcher.LauncherActivity
 import zrx.zeroxware.launcher.LauncherNames
+import zrx.zeroxware.launcher.LauncherState
 import zrx.zeroxware.launcher.ShakeToFall
 
 /**
@@ -40,6 +42,7 @@ import zrx.zeroxware.launcher.ShakeToFall
  * held at becomes the starting point, so nothing jumps.
  */
 internal object IconParallax : TiltShift("IconParallax") {
+    private const val FEATURE = "IconParallax"
     const val SETTING = "zeroxware_icon_parallax"
     /** Percent of the default travel. */
     const val SETTING_STRENGTH = "zeroxware_icon_parallax_strength"
@@ -63,7 +66,7 @@ internal object IconParallax : TiltShift("IconParallax") {
     private fun folderMarker(loader: ClassLoader) = LauncherNames.pick(loader, "", "ob.l", "nb.l")
     private const val FOLDER_CLOSED = "close"
     private const val DRAG_LAYER = "com.bbk.launcher2.ui.DragLayer"
-    /** float (View, int[]): the view's place in the DragLayer by layout alone; P1 on 17.0.0.402, S1 on 17.0.0.422, Y1 from 17.0.0.454 on. */
+    /** float (View, int[]) of the DragLayer: the view's place in it by layout alone. */
     private fun layoutPlace(loader: ClassLoader) = LauncherNames.pick(loader, "", "P1", "S1", "Y1")
     private const val HOME_STATE = "WORKSPACE"
     private const val FOLDER_STATE = "FOLDER"
@@ -94,8 +97,7 @@ internal object IconParallax : TiltShift("IconParallax") {
     @Volatile
     private var settleUntil = 0L
     private var resumedAt = 0L
-    private var stateGetter: Method? = null
-    private var stateAsked = false
+    private val launcherState = LauncherState(FEATURE)
     /** The launcher's WORKSPACE state itself, once seen: told by reference from then on. */
     private var homeState: Any? = null
     private val ids = HashMap<String, Int>()
@@ -110,25 +112,16 @@ internal object IconParallax : TiltShift("IconParallax") {
 
     fun install(loader: ClassLoader) {
         if (!installed.compareAndSet(false, true)) return
-        val lifecycle = ShakeToFall.lifecycle(loader)
-        HookBridge.hookAllMethods(lifecycle, "onResume", object : DiagnosticHook() {
-            override fun afterSafe(param: MethodHookParam) {
-                ShakeToFall.launcher(param)?.let(::resumed)
-            }
-        })
-        HookBridge.hookAllMethods(lifecycle, "onPause", object : DiagnosticHook() {
-            override fun beforeSafe(param: MethodHookParam) {
-                if (ShakeToFall.launcher(param) != null) paused()
-            }
-        })
+        LauncherActivity.onResume(FEATURE, loader, ::resumed)
+        LauncherActivity.onPause(FEATURE, loader) { paused() }
         // These names are obfuscated and known from launcher 17.0.0.402 on: an older one holds the icons by its state alone.
         if (!LauncherNames.renamed(loader)) {
-            HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's animations are told apart from 17.0.0.402 on")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "the launcher's animations are told apart from 17.0.0.402 on")
             return
         }
-        runCatching { flights(loader) }.onFailure { HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the mark of a launch or close animation", it) }
-        runCatching { folders(loader) }.onFailure { HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the mark of a folder's animation", it) }
-        runCatching { places(loader) }.onFailure { HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's place of a view by layout", it) }
+        HookDiagnostics.guarded(FEATURE, "the mark of a launch or close animation") { flights(loader) }
+        HookDiagnostics.guarded(FEATURE, "the mark of a folder's animation") { folders(loader) }
+        HookDiagnostics.guarded(FEATURE, "the launcher's place of a view by layout") { places(loader) }
     }
 
     /**
@@ -159,7 +152,7 @@ internal object IconParallax : TiltShift("IconParallax") {
                     parent = parent.parent
                 }
                 if (parent !== root || place.size < 2 || place[0] != x || place[1] != y) {
-                    HookDiagnostics.event("IconParallax", "NOT_APPLIED", "$name is not the place by layout")
+                    HookDiagnostics.event(FEATURE, "NOT_APPLIED", "$name is not the place by layout")
                     return
                 }
                 place[0] += dx
@@ -185,11 +178,12 @@ internal object IconParallax : TiltShift("IconParallax") {
         })
     }
 
-    /** A folder is closed as far as the launcher's state goes when its closing animation only starts; the animator says when it ends. */
+    /** By the launcher's state a folder is closed when its closing animation only starts; the animator says when it ends. */
     private fun folders(loader: ClassLoader) {
         val animator = HookDiagnostics.findClass(folderMarker(loader), false, loader)
-        val launcher = HookDiagnostics.findClass(ShakeToFall.LAUNCHER_ACTIVITY, false, loader)
-        HookBridge.hookMethod(animator.diagnosticMethod("D", launcher, String::class.java, Boolean::class.javaPrimitiveType), object : DiagnosticHook() {
+        val launcher = HookDiagnostics.findClass(LauncherActivity.CLASS, false, loader)
+        val ended = animator.diagnosticMethod("D", launcher, String::class.java, Boolean::class.javaPrimitiveType)
+        HookBridge.hookMethod(ended, object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val reason = param.args[1] as? String ?: return
                 if (reason.contains(FOLDER_CLOSED, ignoreCase = true)) settleUntil = 0L
@@ -228,7 +222,7 @@ internal object IconParallax : TiltShift("IconParallax") {
     override fun busy(): Boolean {
         val activity = home?.get() ?: return true
         val now = SystemClock.uptimeMillis()
-        val state = state(activity)
+        val state = launcherState.of(activity)
         if (state != null && state !== homeState) {
             if (homeState == null && state.name == HOME_STATE) {
                 homeState = state
@@ -238,18 +232,8 @@ internal object IconParallax : TiltShift("IconParallax") {
                 return true
             }
         }
-        return now < closeUntil || now < openUntil || now < settleUntil || now - resumedAt < RESUME_MS || !activity.hasWindowFocus() || ShakeToFall.homeBusy()
-    }
-
-    /** The launcher's state (WORKSPACE, USER_FOLDER, MENU, DRAG, ...), null when it cannot be asked. */
-    private fun state(activity: Activity): Enum<*>? {
-        if (!stateAsked) {
-            stateAsked = true
-            stateGetter = runCatching { activity.javaClass.getMethod("getState") }.getOrNull()
-            if (stateGetter == null) HookDiagnostics.event("IconParallax", "UNSUPPORTED_SIGNATURE", "the launcher's getState()")
-        }
-        val getter = stateGetter ?: return null
-        return runCatching { getter.invoke(activity) as? Enum<*> }.getOrNull()
+        return now < closeUntil || now < openUntil || now < settleUntil || now - resumedAt < RESUME_MS ||
+            !activity.hasWindowFocus() || ShakeToFall.homeBusy()
     }
 
     override fun strength(resolver: ContentResolver): Int {
@@ -276,22 +260,15 @@ internal object IconParallax : TiltShift("IconParallax") {
         // Asked for every second while the icons move: a view found once is kept while it is attached.
         fun view(name: String): View? {
             views[name]?.get()?.takeIf { it.isAttachedToWindow }?.let { return it }
-            val id = ids.getOrPut(name) { activity.resources.getIdentifier(name, "id", ShakeToFall.LAUNCHER) }
+            val id = ids.getOrPut(name) { activity.resources.getIdentifier(name, "id", HookRouter.LAUNCHER) }
             if (id == 0) return null
             return activity.findViewById<View>(id)?.also { views[name] = WeakReference(it) }
         }
-        fun cells(layout: View) {
-            val group = layout as? ViewGroup ?: return
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i)
-                if (child is ViewGroup && child.javaClass.name.endsWith("ShortcutAndWidgetContainer")) return add(child, TiltKind.CELLS)
-            }
-        }
-        (view("workspace") as? ViewGroup)?.let { pages -> for (i in 0 until pages.childCount) cells(pages.getChildAt(i)) }
-        (view("hotseat") as? ViewGroup)?.let { dock ->
-            for (i in 0 until dock.childCount) dock.getChildAt(i).takeIf { "CellLayout" in it.javaClass.name }?.let(::cells)
-        }
+        val pages = (view("workspace") as? ViewGroup)?.children.orEmpty()
+        val dock = (view("hotseat") as? ViewGroup)?.children.orEmpty().filter { "CellLayout" in it.javaClass.name }
+        (pages + dock).mapNotNull(LauncherActivity::cells).forEach { add(it, TiltKind.CELLS) }
         if (dockBar) view("hotseat_background")?.let { add(it, TiltKind.DOCK) }
-        if (searchPill) listOf("slider_indicator_bg", "indicator_search_layout").forEach { name -> view(name)?.let { add(it, TiltKind.SEARCH) } }
+        if (!searchPill) return
+        for (name in listOf("slider_indicator_bg", "indicator_search_layout")) view(name)?.let { add(it, TiltKind.SEARCH) }
     }
 }

@@ -50,7 +50,6 @@ import kotlin.math.roundToInt
 import zrx.zeroxware.app.AppLanguage
 import zrx.zeroxware.app.MainViewModel
 import zrx.zeroxware.app.ZeroXTheme
-import zrx.zeroxware.app.dark
 import zrx.zeroxware.app.t
 import zrx.zeroxware.core.RootShell
 

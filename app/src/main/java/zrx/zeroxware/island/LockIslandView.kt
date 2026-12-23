@@ -15,8 +15,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
-import zrx.zeroxware.app.inset
-import zrx.zeroxware.app.t
 
 /**
  * The lock screen island ([LockIslandHook]), drawn after the iPhone's: a black capsule around the
