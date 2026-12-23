@@ -119,7 +119,9 @@ class LockClockView(context: Context) : FrameLayout(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         context.registerReceiver(tick, IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }, Context.RECEIVER_EXPORTED)
         update()
     }
@@ -145,12 +147,18 @@ class AnimeClockView(context: Context) : View(context) {
         /** Frame shown [elapsed] ms into the loop, and ms until the next one. */
         fun at(elapsed: Long): Pair<Int, Long> {
             var t = (elapsed % total).toInt()
-            durations.forEachIndexed { i, d -> if (t < d) return i to (d - t).toLong(); t -= d }
+            durations.forEachIndexed { i, d ->
+                if (t < d) return i to (d - t).toLong()
+                t -= d
+            }
             return 0 to durations[0].toLong()
         }
     }
 
-    private val paint = Paint().apply { isAntiAlias = false; isFilterBitmap = false }
+    private val paint = Paint().apply {
+        isAntiAlias = false
+        isFilterBitmap = false
+    }
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
     private val shown = IntArray(4) { -1 }
     private val pending = IntArray(4) { -1 }
@@ -176,7 +184,10 @@ class AnimeClockView(context: Context) : View(context) {
                 hop[i] = 0f
                 continue
             }
-            if (digits[i] != shown[i] && pending[i] != digits[i]) { pending[i] = digits[i]; swap(i) }
+            if (digits[i] != shown[i] && pending[i] != digits[i]) {
+                pending[i] = digits[i]
+                swap(i)
+            }
         }
         invalidate()
     }
@@ -218,7 +229,10 @@ class AnimeClockView(context: Context) : View(context) {
         if (visible) invalidate() else removeCallbacks(next)
     }
 
-    override fun onDetachedFromWindow() { removeCallbacks(next); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {
+        removeCallbacks(next)
+        super.onDetachedFromWindow()
+    }
 
     override fun onDraw(canvas: Canvas) {
         if (shown[0] < 0) return

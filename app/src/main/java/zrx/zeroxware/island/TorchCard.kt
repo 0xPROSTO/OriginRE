@@ -58,7 +58,11 @@ class TorchCard(context: Context) : View(context) {
     private var settle: ValueAnimator? = null
     private var appear: ValueAnimator? = null
 
-    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 1.7f * density }
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1.7f * density
+    }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glowPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -119,7 +123,11 @@ class TorchCard(context: Context) : View(context) {
         ValueAnimator.ofFloat(from, to).apply {
             duration = ms
             interpolator = ease
-            addUpdateListener { set(it.animatedValue as Float); glowDirty = true; invalidate() }
+            addUpdateListener {
+                set(it.animatedValue as Float)
+                glowDirty = true
+                invalidate()
+            }
             start()
         }
 

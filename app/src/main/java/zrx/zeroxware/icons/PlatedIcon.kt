@@ -128,13 +128,22 @@ internal class PlatedIcon private constructor(
             if (!kept[i]) continue
             val x = rim.x[i].toDouble()
             val y = rim.y[i].toDouble()
-            m[0] += 1.0; m[1] += x; m[2] += y; m[4] += x * x; m[5] += x * y; m[8] += y * y
+            m[0] += 1.0
+            m[1] += x
+            m[2] += y
+            m[4] += x * x
+            m[5] += x * y
+            m[8] += y * y
             for (k in 0..2) {
                 val c = channel(rim.colours[i], k).toDouble()
-                v[k][0] += c; v[k][1] += c * x; v[k][2] += c * y
+                v[k][0] += c
+                v[k][1] += c * x
+                v[k][2] += c * y
             }
         }
-        m[3] = m[1]; m[6] = m[2]; m[7] = m[5]
+        m[3] = m[1]
+        m[6] = m[2]
+        m[7] = m[5]
         val det = det3(m)
         if (abs(det) < 1e-9) return null
         // Cramer's rule: each unknown's column swapped for the channel's sums.

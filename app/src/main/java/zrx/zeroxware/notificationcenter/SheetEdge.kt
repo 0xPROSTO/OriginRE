@@ -43,7 +43,10 @@ internal object SheetEdge {
             monitor = type.getConstructor(String::class.java, Int::class.javaPrimitiveType).newInstance("ZeroXWareCoverSheet", display)
             val events = Proxy.newProxyInstance(listener.classLoader, arrayOf(listener)) { proxy, method, args ->
                 when (method.name) {
-                    "onInputEvent" -> { (args?.getOrNull(0) as? MotionEvent)?.let(::touch); null }
+                    "onInputEvent" -> {
+                        (args?.getOrNull(0) as? MotionEvent)?.let(::touch)
+                        null
+                    }
                     "hashCode" -> System.identityHashCode(proxy)
                     "equals" -> proxy === args?.getOrNull(0)
                     "toString" -> "ZeroXWareCoverSheetEdge"

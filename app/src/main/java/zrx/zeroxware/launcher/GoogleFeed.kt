@@ -216,7 +216,10 @@ internal object GoogleFeed {
     }
 
     private fun Parcel.writeTyped(value: Parcelable?) {
-        if (value == null) writeInt(0) else { writeInt(1); value.writeToParcel(this, 0) }
+        if (value == null) writeInt(0) else {
+            writeInt(1)
+            value.writeToParcel(this, 0)
+        }
     }
 
     /** vivo's `ILauncherOverlay`, answered by Google's overlay binder. */
@@ -294,14 +297,21 @@ internal object GoogleFeed {
             }
             val feed = FeedCallback(vivoCallback).also { callback = it }
             if (api < 3) {
-                send(WINDOW_ATTACHED) { it.writeTyped(params); it.writeStrongBinder(feed); it.writeInt(OPTIONS) }
+                send(WINDOW_ATTACHED) {
+                    it.writeTyped(params)
+                    it.writeStrongBinder(feed)
+                    it.writeInt(OPTIONS)
+                }
             } else {
                 val bundle = Bundle().apply {
                     putParcelable("layout_params", params)
                     (home?.get() ?: HookDiagnostics.currentApplication())?.resources?.configuration?.let { putParcelable("configuration", it) }
                     putInt("client_options", OPTIONS)
                 }
-                send(WINDOW_ATTACHED_2) { it.writeTyped(bundle); it.writeStrongBinder(feed) }
+                send(WINDOW_ATTACHED_2) {
+                    it.writeTyped(bundle)
+                    it.writeStrongBinder(feed)
+                }
             }
             HookDiagnostics.applied(TAG, "window attached, api $api")
         }
@@ -363,8 +373,14 @@ internal object GoogleFeed {
 
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             when (code) {
-                SCROLL_CHANGED -> { data.enforceInterface(GOOGLE_CALLBACK); scrolled(data.readFloat()) }
-                STATUS_CHANGED -> { data.enforceInterface(GOOGLE_CALLBACK); status(data.readInt()) }
+                SCROLL_CHANGED -> {
+                    data.enforceInterface(GOOGLE_CALLBACK)
+                    scrolled(data.readFloat())
+                }
+                STATUS_CHANGED -> {
+                    data.enforceInterface(GOOGLE_CALLBACK)
+                    status(data.readInt())
+                }
                 else -> return super.onTransact(code, data, reply, flags)
             }
             return true

@@ -214,7 +214,11 @@ internal class PileWorld(
         fun put(key: Long, jn: Float, jt: Float) {
             if ((size + 1) * 2 > keys.size) grow()
             val i = slot(key)
-            if (!used[i]) { used[i] = true; keys[i] = key; size++ }
+            if (!used[i]) {
+                used[i] = true
+                keys[i] = key
+                size++
+            }
             normal[i] = jn
             tangent[i] = jt
         }
@@ -230,9 +234,14 @@ internal class PileWorld(
         fun tangent(i: Int) = tangent[i]
 
         private fun grow() {
-            val oldKeys = keys; val oldN = normal; val oldT = tangent; val oldUsed = used
-            keys = LongArray(oldKeys.size * 2); normal = FloatArray(keys.size)
-            tangent = FloatArray(keys.size); used = BooleanArray(keys.size)
+            val oldKeys = keys
+            val oldN = normal
+            val oldT = tangent
+            val oldUsed = used
+            keys = LongArray(oldKeys.size * 2)
+            normal = FloatArray(keys.size)
+            tangent = FloatArray(keys.size)
+            used = BooleanArray(keys.size)
             size = 0
             for (i in oldKeys.indices) if (oldUsed[i]) put(oldKeys[i], oldN[i], oldT[i])
         }

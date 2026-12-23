@@ -33,7 +33,10 @@ internal object IconPicture {
         data ?: return null
         val fields = data.javaClass.allFields().toList()
         fields.firstOrNull { it.type.name == "android.graphics.GraphicBuffer" }
-            ?.let { f -> f.isAccessible = true; f.get(data) }
+            ?.let { f ->
+                f.isAccessible = true
+                f.get(data)
+            }
             ?.let { graphic -> copyOf(graphic) }
             ?.let { return it }
         val ids = fields.filter { it.type == Long::class.javaPrimitiveType }.mapNotNull { f ->

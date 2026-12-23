@@ -166,7 +166,10 @@ object AboutBannerHook {
             if (logoView == null && glowView == null) return
             val picture = picture() ?: return
             if (logoView != null) {
-                val own = ownLogo ?: card(logoView, picture).also { ownLogo = it; cardFailed = it == null }
+                val own = ownLogo ?: card(logoView, picture).also {
+                    ownLogo = it
+                    cardFailed = it == null
+                }
                 if (own != null) {
                     logoView.setImageDrawable(own)
                     (own as? AnimatedImageDrawable)?.start()
@@ -184,7 +187,10 @@ object AboutBannerHook {
 
         /** The preloaded animation goes to the first window; a drawable draws for one view only. */
         private fun card(view: ImageView, picture: Picture): Drawable? {
-            picture.animation?.let { picture.animation = null; return it }
+            picture.animation?.let {
+                picture.animation = null
+                return it
+            }
             if (picture.animated) animation()?.let { return it }
             return picture.card?.let { BitmapDrawable(view.resources, it) }
         }

@@ -117,16 +117,28 @@ internal object HwuiStrings {
         fun read(address: Long, size: Int): ByteArray {
             val buffer = ByteBuffer.allocate(size).order(ByteOrder.nativeOrder())
             var at = 0
-            while (at + 8 <= size) { buffer.putLong(at, getLong.invoke(unsafe, address + at) as Long); at += 8 }
-            while (at < size) { buffer.put(at, getByte.invoke(unsafe, address + at) as Byte); at++ }
+            while (at + 8 <= size) {
+                buffer.putLong(at, getLong.invoke(unsafe, address + at) as Long)
+                at += 8
+            }
+            while (at < size) {
+                buffer.put(at, getByte.invoke(unsafe, address + at) as Byte)
+                at++
+            }
             return buffer.array()
         }
 
         fun write(address: Long, bytes: ByteArray) {
             val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.nativeOrder())
             var at = 0
-            while (at + 8 <= bytes.size) { putLong.invoke(unsafe, address + at, buffer.getLong(at)); at += 8 }
-            while (at < bytes.size) { putByte.invoke(unsafe, address + at, bytes[at]); at++ }
+            while (at + 8 <= bytes.size) {
+                putLong.invoke(unsafe, address + at, buffer.getLong(at))
+                at += 8
+            }
+            while (at < bytes.size) {
+                putByte.invoke(unsafe, address + at, bytes[at])
+                at++
+            }
         }
     }
 }

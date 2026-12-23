@@ -93,7 +93,10 @@ object WidgetGlassHook {
                 }
             }
         }
-        if (!logged) { logged = true; HookDiagnostics.applied("WidgetGlassHook", "widget recoloured") }
+        if (!logged) {
+            logged = true
+            HookDiagnostics.applied("WidgetGlassHook", "widget recoloured")
+        }
     }
 
     @Volatile private var logged = false

@@ -83,7 +83,10 @@ object SettingsWindows {
     private fun attach(activity: Activity) {
         val decor = activity.window?.peekDecorView() ?: return
         // Back to a window already watched: its views may not lay out again, look them up now.
-        watchers[decor]?.let { it.onGlobalLayout(); return }
+        watchers[decor]?.let {
+            it.onGlobalLayout()
+            return
+        }
         val patches = features.mapNotNull { it.patch(activity) }
         if (patches.isEmpty()) return
         val watcher = Watcher(decor, patches)

@@ -235,7 +235,10 @@ internal object IslandCards {
             }
             runCatching { app.registerReceiver(this, filter, null, handler, Context.RECEIVER_EXPORTED) }
                 .onSuccess { HookDiagnostics.event(TAG, "REGISTERED", "bluetooth receiver") }
-                .onFailure { bluetoothStarted.set(false); throw it }
+                .onFailure {
+                    bluetoothStarted.set(false)
+                    throw it
+                }
         }
 
         override fun onReceive(context: Context, intent: Intent) {
@@ -476,9 +479,15 @@ internal object IslandCards {
                 abs((c and 0xFF) - (frame and 0xFF)), abs((c ushr 24) - (frame ushr 24)))
             return d > FRAME_TOLERANCE
         }
-        var x0 = size; var y0 = size; var x1 = -1; var y1 = -1
+        var x0 = size
+        var y0 = size
+        var x1 = -1
+        var y1 = -1
         for (y in 0 until size) for (x in 0 until size) if (differs(px[y * size + x])) {
-            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
+            if (x < x0) x0 = x
+            if (x > x1) x1 = x
+            if (y < y0) y0 = y
+            if (y > y1) y1 = y
         }
         if (x1 < 0) return
         val w = x1 - x0 + 1

@@ -96,7 +96,10 @@ private fun SliderBlock(
         local = default.toFloat()
         onChange(default)
     }
-    if (typing) ValueDialog(title, shown, default, range, typed, unit, help, { typing = false }) { local = it.toFloat(); onChange(it) }
+    if (typing) ValueDialog(title, shown, default, range, typed, unit, help, { typing = false }) {
+        local = it.toFloat()
+        onChange(it)
+    }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = if (ends != null) 12.dp else 4.dp)) {
         Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             RowTexts(title, null, Modifier.weight(1f), help)
@@ -120,7 +123,10 @@ private fun SliderBlock(
                 local = it
                 if (live) onChange(it.roundToInt())
             },
-            Modifier.semantics { contentDescription = title; stateDescription = "$shown$unit" },
+            Modifier.semantics {
+                contentDescription = title
+                stateDescription = "$shown$unit"
+            },
             onValueChangeFinished = { if (!live) onChange(local.roundToInt()) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             track = { state -> SliderTrack(state, range, default) }

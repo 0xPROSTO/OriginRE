@@ -8,19 +8,27 @@ import kotlin.math.min
 internal class Contact {
     var a: Body? = null
     lateinit var b: Body
-    var px = 0f; var py = 0f
-    var nx = 0f; var ny = 0f
+    var px = 0f
+    var py = 0f
+    var nx = 0f
+    var ny = 0f
     var pen = 0f
     /** Identifies the same touching feature across steps for warm starting. */
     var key = 0L
 
     // The solver's part, set by [PileWorld]: arms from the centres of mass, tangent, effective masses.
-    var rax = 0f; var ray = 0f; var rbx = 0f; var rby = 0f
-    var tx = 0f; var ty = 0f
-    var massN = 0f; var massT = 0f
+    var rax = 0f
+    var ray = 0f
+    var rbx = 0f
+    var rby = 0f
+    var tx = 0f
+    var ty = 0f
+    var massN = 0f
+    var massT = 0f
     /** Normal velocity the solver aims for: bounce when touching, gap / dt when speculative. */
     var target = 0f
-    var jn = 0f; var jt = 0f
+    var jn = 0f
+    var jt = 0f
 }
 
 /**
@@ -201,7 +209,10 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
             val oy = p.v[2 * i + 1]
             var sep = Float.MAX_VALUE
             for (j in 0 until 4) sep = min(sep, nx * (q.v[2 * j] - ox) + ny * (q.v[2 * j + 1] - oy))
-            if (sep > best) { best = sep; bestEdge = i }
+            if (sep > best) {
+                best = sep
+                bestEdge = i
+            }
         }
         return best
     }
@@ -214,7 +225,10 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
         var minDot = Float.MAX_VALUE
         for (i in 0 until 4) {
             val d = inc.n[2 * i] * nx + inc.n[2 * i + 1] * ny
-            if (d < minDot) { minDot = d; found = i }
+            if (d < minDot) {
+                minDot = d
+                found = i
+            }
         }
         return found
     }
@@ -225,14 +239,18 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
     /** Puts the [incident] edge of [inc] in [clip], cut to the span of [ref]'s [edge]; false when it lies beside it. */
     private fun clipToFace(ref: WorldBox, edge: Int, inc: WorldBox, incident: Int): Boolean {
         val next = (edge + 1) % 4
-        val v1x = ref.v[2 * edge]; val v1y = ref.v[2 * edge + 1]
-        val v2x = ref.v[2 * next]; val v2y = ref.v[2 * next + 1]
+        val v1x = ref.v[2 * edge]
+        val v1y = ref.v[2 * edge + 1]
+        val v2x = ref.v[2 * next]
+        val v2y = ref.v[2 * next + 1]
         val length = hypot(v2x - v1x, v2y - v1y)
         val tx = (v2x - v1x) / length
         val ty = (v2y - v1y) / length
         val end = (incident + 1) % 4
-        clip[0] = inc.v[2 * incident]; clip[1] = inc.v[2 * incident + 1]
-        clip[2] = inc.v[2 * end]; clip[3] = inc.v[2 * end + 1]
+        clip[0] = inc.v[2 * incident]
+        clip[1] = inc.v[2 * incident + 1]
+        clip[2] = inc.v[2 * end]
+        clip[3] = inc.v[2 * end + 1]
         return clipSegment(-tx, -ty, -(tx * v1x + ty * v1y)) && clipSegment(tx, ty, tx * v2x + ty * v2y)
     }
 
@@ -245,7 +263,13 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
             val t = d0 / (d0 - d1)
             val ix = clip[0] + (clip[2] - clip[0]) * t
             val iy = clip[1] + (clip[3] - clip[1]) * t
-            if (d0 > 0f) { clip[0] = ix; clip[1] = iy } else { clip[2] = ix; clip[3] = iy }
+            if (d0 > 0f) {
+                clip[0] = ix
+                clip[1] = iy
+            } else {
+                clip[2] = ix
+                clip[3] = iy
+            }
         }
         return true
     }
@@ -275,8 +299,10 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
             val py = from.v[2 * i + 1]
             for (j in 0 until 4) {
                 val next = (j + 1) % 4
-                val ax = to.v[2 * j]; val ay = to.v[2 * j + 1]
-                val ex = to.v[2 * next] - ax; val ey = to.v[2 * next + 1] - ay
+                val ax = to.v[2 * j]
+                val ay = to.v[2 * j + 1]
+                val ex = to.v[2 * next] - ax
+                val ey = to.v[2 * next + 1] - ay
                 val len = ex * ex + ey * ey
                 val t = if (len < 1e-6f) 0f else (((px - ax) * ex + (py - ay) * ey) / len).coerceIn(0f, 1f)
                 val cx = ax + ex * t
@@ -285,8 +311,18 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
                 if (gap >= nearGap) continue
                 nearGap = gap
                 nearCorner = t <= CORNER_T || t >= 1f - CORNER_T
-                if (fromIsA) { near[0] = px; near[1] = py; near[2] = cx; near[3] = cy }
-                else { near[0] = cx; near[1] = cy; near[2] = px; near[3] = py }
+                if (fromIsA) {
+                    near[0] = px
+                    near[1] = py
+                    near[2] = cx
+                    near[3] = cy
+                }
+                else {
+                    near[0] = cx
+                    near[1] = cy
+                    near[2] = px
+                    near[3] = py
+                }
                 nearFeature = (if (fromIsA) 0 else 16) + i * 4 + j
             }
         }
@@ -334,9 +370,12 @@ internal class PileContacts(private val bodies: List<Body>, private val density:
     private fun add(a: Body?, b: Body, px: Float, py: Float, nx: Float, ny: Float, pen: Float, key: Long) {
         if (count == contacts.size) contacts += Contact()
         val c = contacts[count++]
-        c.a = a; c.b = b
-        c.px = px; c.py = py
-        c.nx = nx; c.ny = ny
+        c.a = a
+        c.b = b
+        c.px = px
+        c.py = py
+        c.nx = nx
+        c.ny = ny
         c.pen = pen
         c.key = key
     }

@@ -165,7 +165,10 @@ object PlayerLyrics {
     private fun hookRegister(target: Any) {
         val binders = target.javaClass.allFields()
             .filter { Binder::class.java.isAssignableFrom(it.type) }
-            .mapNotNull { field -> runCatching { field.isAccessible = true; field.get(target) }.getOrNull() }
+            .mapNotNull { field -> runCatching {
+                field.isAccessible = true
+                field.get(target)
+            }.getOrNull() }
             .map { it.javaClass }
             .distinct().toList()
         val register = binders.flatMap { it.declaredMethods.asList() }

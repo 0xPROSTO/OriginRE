@@ -47,7 +47,10 @@ internal fun SearchScreen(state: UiState, model: MainViewModel, onBack: () -> Un
     val keyboard = LocalFocusManager.current
     // Not again on the way back from a found page.
     var asked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (!asked) { asked = true; focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (!asked) {
+        asked = true
+        focus.requestFocus()
+    } }
     val list = rememberLazyListState()
     val found = remember(query, state.icons.packs) { SettingsSearch(query, state, model).find() }
     val c = MaterialTheme.colorScheme

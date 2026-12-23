@@ -144,7 +144,10 @@ internal class VivoTransition private constructor(private val transition: Any, p
             data.javaClass.requireField("a").setBoolean(data, false)
             data.javaClass.allFields()
                 .filter { it.type == SurfaceControl::class.java }
-                .mapNotNull { f -> f.isAccessible = true; f.get(data) as? SurfaceControl }
+                .mapNotNull { f ->
+                    f.isAccessible = true
+                    f.get(data) as? SurfaceControl
+                }
                 .forEach { MorphGlass.clearBlur(it) }
         }.onFailure { HookDiagnostics.event(AppLaunchMotion.FEATURE, "NOT_APPLIED", "vivo's icon stays over the window: $it") }
     }
@@ -214,6 +217,9 @@ internal class VivoTransition private constructor(private val transition: Any, p
 
         /** What the fields of [owner] hold, the ones that can be read. */
         private fun valuesOf(owner: Any): Sequence<Any> =
-            owner.javaClass.allFields().mapNotNull { f -> runCatching { f.isAccessible = true; f.get(owner) }.getOrNull() }
+            owner.javaClass.allFields().mapNotNull { f -> runCatching {
+                f.isAccessible = true
+                f.get(owner)
+            }.getOrNull() }
     }
 }

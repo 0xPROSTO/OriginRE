@@ -53,7 +53,10 @@ object LockscreenClockHook {
         /** Scratch rectangle of [visibleArea]: it runs before every frame of the lock screen. */
         val leaf = android.graphics.RectF()
         var enabled = false
-        val follow = ViewTreeObserver.OnPreDrawListener { follow(this); true }
+        val follow = ViewTreeObserver.OnPreDrawListener {
+            follow(this)
+            true
+        }
     }
 
     fun install() {

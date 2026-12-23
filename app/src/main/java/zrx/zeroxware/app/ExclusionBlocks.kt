@@ -127,7 +127,10 @@ private fun AppPickerDialog(selected: Set<String>, onDismiss: () -> Unit, onChan
     var chosen by remember { mutableStateOf(selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton({ onChange(chosen); onDismiss() }) { Text(t("Готово", "Done")) } },
+        confirmButton = { TextButton({
+            onChange(chosen)
+            onDismiss()
+        }) { Text(t("Готово", "Done")) } },
         dismissButton = { TextButton(onDismiss) { Text(t("Отмена", "Cancel")) } },
         title = { Text(t("Приложения без островка", "Apps kept out")) },
         text = {

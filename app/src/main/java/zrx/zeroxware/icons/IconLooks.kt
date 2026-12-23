@@ -176,7 +176,10 @@ private fun LookTile(look: String, chosen: Boolean, used: Boolean, state: UiStat
     Column(
         modifier.clip(RoundedCornerShape(20.dp))
             .semantics(mergeDescendants = true) { if (used) stateDescription = t("На рабочем столе", "On the home screen") }
-            .selectable(chosen, role = Role.RadioButton) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); model.showLook(look) }
+            .selectable(chosen, role = Role.RadioButton) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                model.showLook(look)
+            }
             .padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

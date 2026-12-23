@@ -125,7 +125,11 @@ class IconConverter(private val context: Context) {
 
     private fun onGlass(draw: (Canvas) -> Unit): Bitmap = onPlate(SAMPLE_GLASS) { canvas ->
         draw(canvas)
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = SAMPLE_SIZE * 0.03f; color = SAMPLE_RIM }
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = SAMPLE_SIZE * 0.03f
+            color = SAMPLE_RIM
+        }
         canvas.drawPath(samplePlate(), rim)
     }
 
@@ -170,7 +174,10 @@ class IconConverter(private val context: Context) {
      * again under its key.
      */
     private fun convertAll(progress: (Int, Int) -> Unit, draw: (String) -> Bitmap): StagedIcons {
-        val stage = File(context.getExternalFilesDir(null), "staging").apply { deleteRecursively(); mkdirs() }
+        val stage = File(context.getExternalFilesDir(null), "staging").apply {
+            deleteRecursively()
+            mkdirs()
+        }
         val apps = launcherPackages().toList()
         val done = ArrayList<String>()
         apps.forEachIndexed { index, app ->

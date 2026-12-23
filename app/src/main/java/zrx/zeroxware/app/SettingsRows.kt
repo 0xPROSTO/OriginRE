@@ -113,7 +113,10 @@ private fun rememberFlash(flash: Boolean): Animatable<Float, AnimationVector1D> 
     val glow = remember { Animatable(0f) }
     LaunchedEffect(flash) {
         if (!flash) return@LaunchedEffect
-        repeat(2) { glow.animateTo(1f, tween(300)); glow.animateTo(0f, tween(500)) }
+        repeat(2) {
+            glow.animateTo(1f, tween(300))
+            glow.animateTo(0f, tween(500))
+        }
     }
     return glow
 }
@@ -185,7 +188,10 @@ fun SwitchRow(
     Segment(place, flash, pressed) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = rowHeight(summary))
-                .toggleable(checked, touch, ripple(), role = Role.Switch) { haptics.toggle(it); onChange(it) }
+                .toggleable(checked, touch, ripple(), role = Role.Switch) {
+                    haptics.toggle(it)
+                    onChange(it)
+                }
                 .padding(ROW_PADDING),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -274,9 +280,15 @@ fun MainSwitch(title: String, checked: Boolean, flash: Boolean = false, onChange
     val glow = rememberFlash(flash)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(corner.coerceAtLeast(0.dp))).background(container)
-            .drawWithContent { if (glow.value > 0f) drawRect(c.primary, alpha = glow.value * 0.24f); drawContent() }
+            .drawWithContent {
+                if (glow.value > 0f) drawRect(c.primary, alpha = glow.value * 0.24f)
+                drawContent()
+            }
             .semantics { contentDescription = title }
-            .toggleable(checked, touch, ripple(), role = Role.Switch) { haptics.toggle(it); onChange(it) }
+            .toggleable(checked, touch, ripple(), role = Role.Switch) {
+                haptics.toggle(it)
+                onChange(it)
+            }
             .heightIn(min = 64.dp).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

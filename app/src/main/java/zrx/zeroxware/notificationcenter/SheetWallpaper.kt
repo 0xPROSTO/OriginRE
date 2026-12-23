@@ -305,10 +305,16 @@ internal object SheetWallpaper {
         for (line in 0 until lines) {
             val base = line * stride
             fun at(i: Int) = from[base + i.coerceIn(0, length - 1) * step]
-            var a = 0; var r = 0; var g = 0; var b = 0
+            var a = 0
+            var r = 0
+            var g = 0
+            var b = 0
             for (k in -BLUR_RADIUS..BLUR_RADIUS) {
                 val c = at(k)
-                a += c ushr 24; r += c shr 16 and 0xFF; g += c shr 8 and 0xFF; b += c and 0xFF
+                a += c ushr 24
+                r += c shr 16 and 0xFF
+                g += c shr 8 and 0xFF
+                b += c and 0xFF
             }
             for (i in 0 until length) {
                 to[base + i * step] = (a / n shl 24) or (r / n shl 16) or (g / n shl 8) or (b / n)

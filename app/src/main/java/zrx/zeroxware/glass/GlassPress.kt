@@ -55,7 +55,10 @@ internal object GlassPress {
     private fun press(view: View, down: Boolean) {
         val style = GlassSettings.style(view.context)
         if (down && style.saver) return
-        val from = holds.remove(view)?.let { it.cancel(); it.animatedValue as? Float } ?: if (down) 0f else return
+        val from = holds.remove(view)?.let {
+            it.cancel()
+            it.animatedValue as? Float
+        } ?: if (down) 0f else return
         val to = if (down) 1f else 0f
         if (from == to) return
         val target = WeakReference(view)

@@ -246,7 +246,10 @@ internal class GenieLayer {
             if (egl == EGL14.EGL_NO_SURFACE) egl = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
             if (egl == EGL14.EGL_NO_SURFACE) {
                 surface.release()
-                runCatching { tx.reparent(sc, null).apply(); sc.release() }
+                runCatching {
+                    tx.reparent(sc, null).apply()
+                    sc.release()
+                }
                 return false
             }
             control = sc
@@ -523,7 +526,10 @@ internal class GenieLayer {
         window = EGL14.EGL_NO_SURFACE
         runCatching { output?.release() }
         output = null
-        control?.let { sc -> runCatching { if (sc.isValid) { tx.reparent(sc, null).apply(); sc.release() } } }
+        control?.let { sc -> runCatching { if (sc.isValid) {
+            tx.reparent(sc, null).apply()
+            sc.release()
+        } } }
         control = null
         width = 0
         height = 0

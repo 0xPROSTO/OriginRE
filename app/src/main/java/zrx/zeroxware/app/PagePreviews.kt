@@ -52,7 +52,11 @@ private fun ClockPreview(values: Values) {
         )
         else AndroidView(
             factory = { LockClockView(it).apply { addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> centre() } } },
-            update = { it.configure(scale * CLOCK_PREVIEW, date); it.tag = shift; it.centre() },
+            update = {
+                it.configure(scale * CLOCK_PREVIEW, date)
+                it.tag = shift
+                it.centre()
+            },
             modifier = Modifier.fillMaxSize()
         )
     }

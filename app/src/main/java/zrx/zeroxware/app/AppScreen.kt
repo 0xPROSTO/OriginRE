@@ -40,7 +40,10 @@ internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit,
                 Text(t("Значения из файла перезапишут текущие. Отменить нельзя — сначала сделайте экспорт.",
                     "The file's values replace the current ones. There is no undo: export first."))
             },
-            confirmButton = { TextButton({ loaded = null; model.importSettings(uri) }) { Text(t("Заменить", "Replace")) } },
+            confirmButton = { TextButton({
+                loaded = null
+                model.importSettings(uri)
+            }) { Text(t("Заменить", "Replace")) } },
             dismissButton = { TextButton({ loaded = null }) { Text(t("Отмена", "Cancel")) } }
         )
     }

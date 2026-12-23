@@ -360,7 +360,10 @@ internal object CoverSheet {
         // Added again once the system has taken the window away (its view then has no parent).
         if (wallView?.get()?.parent == null) wallView = SheetWall.open(holder.context)?.let(::WeakReference)
         ControlCenter.find(holder)
-        wallView?.get()?.let { it.alpha = 0f; it.visibility = View.GONE }
+        wallView?.get()?.let {
+            it.alpha = 0f
+            it.visibility = View.GONE
+        }
         paneView?.get()?.let {
             it.translationY = -panel.height.toFloat() - it.extra
             it.visibility = View.VISIBLE

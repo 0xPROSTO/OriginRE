@@ -84,7 +84,10 @@ internal class LiveIconPack(private val context: Context) {
             val front = ((own as? AdaptiveIconDrawable) ?: (source as? AdaptiveIconDrawable))?.takeIf { it.background != null }?.foreground
             if (front != null) {
                 onPackMask(front, pack.mask, side)?.let {
-                    if (!pack.toldBackground) { pack.toldBackground = true; Log.i(TAG, "pack mask under $packageName") }
+                    if (!pack.toldBackground) {
+                        pack.toldBackground = true
+                        Log.i(TAG, "pack mask under $packageName")
+                    }
                     return it
                 }
             }
@@ -94,7 +97,10 @@ internal class LiveIconPack(private val context: Context) {
             val drawn = own?.let { runCatching { draw(it, side) }.getOrNull() }
             val result = runCatching { inPackColor(drawn ?: original, color) }.getOrNull()
             drawn?.recycle()
-            if (result != null && !pack.toldRecolor) { pack.toldRecolor = true; Log.i(TAG, "pack colour on $packageName") }
+            if (result != null && !pack.toldRecolor) {
+                pack.toldRecolor = true
+                Log.i(TAG, "pack colour on $packageName")
+            }
             return result
         }
         return null
@@ -145,7 +151,10 @@ internal class LiveIconPack(private val context: Context) {
         with(Canvas(out)) {
             front.setBounds(-bleed, -bleed, side + bleed, side + bleed)
             front.draw(this)
-            drawBitmap(shape, 0f, 0f, Paint().apply { isAntiAlias = true; blendMode = BlendMode.DST_IN })
+            drawBitmap(shape, 0f, 0f, Paint().apply {
+                isAntiAlias = true
+                blendMode = BlendMode.DST_IN
+            })
         }
         shape.recycle()
         out

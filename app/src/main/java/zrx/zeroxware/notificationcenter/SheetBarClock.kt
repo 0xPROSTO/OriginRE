@@ -62,7 +62,10 @@ internal object SheetBarClock {
     private val redraw = Runnable { copy.invalidateSelf() }
     /** The status bar drew: the copy draws again, after it (not from inside its draw). */
     private val barDrew = ViewTreeObserver.OnDrawListener {
-        root?.get()?.let { it.removeCallbacks(redraw); it.post(redraw) }
+        root?.get()?.let {
+            it.removeCallbacks(redraw)
+            it.post(redraw)
+        }
     }
     /** Gone once vivo shows its own clock again (or after [BACK_MS]), unless a new sheet came. */
     private val back = object : Runnable {

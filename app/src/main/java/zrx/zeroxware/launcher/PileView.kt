@@ -216,7 +216,10 @@ internal class PileView(context: Context, private val shaker: Shaker) : View(con
     fun finish() {
         if (finished) return
         finished = true
-        homeFlight?.let { it.removeAllListeners(); it.cancel() }
+        homeFlight?.let {
+            it.removeAllListeners()
+            it.cancel()
+        }
         homeFlight = null
         running = false
         Choreographer.getInstance().removeFrameCallback(ticker)

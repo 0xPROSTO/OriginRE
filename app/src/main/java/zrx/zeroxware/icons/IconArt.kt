@@ -110,7 +110,10 @@ internal object IconArt {
         var b = 0
         var n = 0
         for (i in rim) if (bucket(pixels[i]) == topBucket) {
-            r += (pixels[i] shr 16) and 0xFF; g += (pixels[i] shr 8) and 0xFF; b += pixels[i] and 0xFF; n++
+            r += (pixels[i] shr 16) and 0xFF
+            g += (pixels[i] shr 8) and 0xFF
+            b += pixels[i] and 0xFF
+            n++
         }
         val backdrop = Color.rgb(r / n, g / n, b / n)
         val light = luma(backdrop) * 255f > 185f

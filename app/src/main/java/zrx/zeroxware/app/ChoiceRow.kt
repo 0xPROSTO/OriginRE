@@ -75,7 +75,10 @@ fun ConnectedChoice(options: List<String>, selected: Int, onSelect: (Int) -> Uni
         options.forEachIndexed { i, label ->
             ToggleButton(
                 checked = i == selected,
-                onCheckedChange = { if (i != selected) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onSelect(i) } },
+                onCheckedChange = { if (i != selected) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onSelect(i)
+                } },
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
                 colors = ToggleButtonDefaults.toggleButtonColors(containerColor = MaterialTheme.colorScheme.inset),
                 contentPadding = PaddingValues(horizontal = 8.dp),
@@ -125,7 +128,10 @@ fun Swatch(chosen: Boolean, onClick: () -> Unit, label: String, content: @Compos
         Modifier.size(48.dp).clip(CircleShape)
             .border(if (chosen) 2.dp else 1.dp, if (chosen) c.primary else c.outline, CircleShape)
             .semantics { contentDescription = label }
-            .selectable(chosen, role = Role.RadioButton) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onClick() }
+            .selectable(chosen, role = Role.RadioButton) {
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClick()
+            }
             .padding(inset.coerceAtLeast(0.dp)).clip(CircleShape),
         contentAlignment = Alignment.Center
     ) {

@@ -27,7 +27,10 @@ internal class GlassPreviewView(context: Context) : FrameLayout(context) {
         private set
 
     private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF; strokeWidth = 2f * density }
+    private val stripePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x66FFFFFF
+        strokeWidth = 2f * density
+    }
 
     init {
         setWillNotDraw(false)

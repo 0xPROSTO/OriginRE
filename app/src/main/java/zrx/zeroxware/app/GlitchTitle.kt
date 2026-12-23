@@ -92,7 +92,10 @@ internal fun GlitchTitle(text: String, modifier: Modifier = Modifier) {
     }
     val light = !MaterialTheme.colorScheme.dark
     val caps = text.uppercase()
-    BoxWithConstraints(modifier.clearAndSetSemantics { contentDescription = text; heading() }) {
+    BoxWithConstraints(modifier.clearAndSetSemantics {
+        contentDescription = text
+        heading()
+    }) {
         val density = LocalDensity.current
         val own = if (base.fontSize.isSpecified) base.fontSize else 28.sp
         val fontSize = if (own < BIG_FROM) own else with(density) {

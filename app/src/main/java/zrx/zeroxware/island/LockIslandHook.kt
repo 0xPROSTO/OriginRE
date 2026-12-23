@@ -243,7 +243,10 @@ internal object LockIslandHook {
     }.getOrDefault(true)
 
     private fun ensureWindow(): LockIslandView? {
-        view?.let { setWindowShown(true); return it }
+        view?.let {
+            setWindowShown(true)
+            return it
+        }
         val application = app ?: return null
         return HookDiagnostics.attempt("LockIslandHook", "lock island window") {
             val manager = application.getSystemService(WindowManager::class.java)

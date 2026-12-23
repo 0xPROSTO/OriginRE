@@ -34,7 +34,10 @@ object HookDiagnostics {
 
     private fun scheduleFlush(delayMs: Long = 800) {
         if (flushScheduled.compareAndSet(false, true)) {
-            writer.schedule({ flushScheduled.set(false); flush() }, delayMs, TimeUnit.MILLISECONDS)
+            writer.schedule({
+                flushScheduled.set(false)
+                flush()
+            }, delayMs, TimeUnit.MILLISECONDS)
         }
     }
 
@@ -277,7 +280,10 @@ abstract class DiagnosticHook(priority: Int = 50, owner: String? = null) : XC_Me
 /** The Xposed bridge with every hook's registration written to [HookDiagnostics]. */
 object HookBridge {
     fun log(text: String) = XposedBridge.log(text)
-    fun log(error: Throwable) { XposedBridge.log(error); Log.e("ZeroXWare", "hook error", error) }
+    fun log(error: Throwable) {
+        XposedBridge.log(error)
+        Log.e("ZeroXWare", "hook error", error)
+    }
     fun hookMethod(member: Member, callback: XC_MethodHook): XC_MethodHook.Unhook {
         val feature = (callback as? DiagnosticHook)?.feature ?: HookDiagnostics.feature()
         HookDiagnostics.event(feature, "METHOD_FOUND", member.toString())

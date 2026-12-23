@@ -101,10 +101,14 @@ internal open class Body(val index: Int, val parts: Array<Part>, var x: Float, v
                 box.v[2 * k + 1] = my + CORNER_SIGNS[2 * k] * ay + CORNER_SIGNS[2 * k + 1] * by
             }
             // Edge normals: up, right, down, left of the turned box.
-            box.n[0] = s; box.n[1] = -c
-            box.n[2] = c; box.n[3] = s
-            box.n[4] = -s; box.n[5] = c
-            box.n[6] = -c; box.n[7] = -s
+            box.n[0] = s
+            box.n[1] = -c
+            box.n[2] = c
+            box.n[3] = s
+            box.n[4] = -s
+            box.n[5] = c
+            box.n[6] = -c
+            box.n[7] = -s
             box.r = p.r
         }
     }

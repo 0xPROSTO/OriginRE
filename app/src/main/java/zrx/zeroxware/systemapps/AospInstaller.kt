@@ -101,7 +101,10 @@ object AospInstaller {
             accent?.let { bar.indeterminateTintList = it }
         } else {
             bar.progressDrawable = drawable("progress_horizontal_material") ?: return
-            accent?.let { bar.progressTintList = it; bar.progressBackgroundTintList = it }
+            accent?.let {
+                bar.progressTintList = it
+                bar.progressBackgroundTintList = it
+            }
         }
         HookDiagnostics.applied(FEATURE, "Material progress bar")
     }

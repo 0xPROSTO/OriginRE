@@ -74,7 +74,10 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
         private fun draw(vararg layers: Drawable?): IntArray {
             val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            for (layer in layers) layer?.run { setBounds(0, 0, side, side); draw(canvas) }
+            for (layer in layers) layer?.run {
+                setBounds(0, 0, side, side)
+                draw(canvas)
+            }
             return IconArt.pixelsOf(bitmap).also { bitmap.recycle() }
         }
 
@@ -137,7 +140,10 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
             val palette = Palette.of(px, solid) ?: return null
             val rimVotes = IntArray(PALETTE)
             var rimCount = 0
-            for (i in 0 until count) if (rim[i]) { rimVotes[palette.closest(px[i])]++; rimCount++ }
+            for (i in 0 until count) if (rim[i]) {
+                rimVotes[palette.closest(px[i])]++
+                rimCount++
+            }
             if (rimCount == 0) return null
             val isPlate = BooleanArray(PALETTE) { rimVotes[it] >= rimCount * RIM_SHARE }
             if (isPlate.all { it } || isPlate.none { it }) return null
@@ -166,7 +172,10 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
                 val row = y * side
                 var run = 0
                 val left = IntArray(side)
-                for (x in 0 until side) { run = if (shape[row + x]) run + 1 else 0; left[x] = run }
+                for (x in 0 until side) {
+                    run = if (shape[row + x]) run + 1 else 0
+                    left[x] = run
+                }
                 run = 0
                 for (x in side - 1 downTo 0) {
                     run = if (shape[row + x]) run + 1 else 0
@@ -177,7 +186,10 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
             val up = IntArray(side)
             for (x in 0 until side) {
                 var run = 0
-                for (y in 0 until side) { run = if (across[y * side + x]) run + 1 else 0; up[y] = run }
+                for (y in 0 until side) {
+                    run = if (across[y * side + x]) run + 1 else 0
+                    up[y] = run
+                }
                 run = 0
                 for (y in side - 1 downTo 0) {
                     run = if (across[y * side + x]) run + 1 else 0
@@ -196,7 +208,10 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
             }
             var low = 255
             var high = 0
-            for (v in level) { if (v < low) low = v; if (v > high) high = v }
+            for (v in level) {
+                if (v < low) low = v
+                if (v > high) high = v
+            }
             val out = ByteArray(count) { level[it].toByte() }
             if (low >= high) return out
             // The rows above and below the visible icon tell whether its surroundings are light.
@@ -260,7 +275,10 @@ internal class GlyphMask private constructor(private val mask: Bitmap) : Drawabl
                     sum.forEach { it.fill(0.0) }
                     for (c in samples) {
                         val acc = sum[palette.closest(c)]
-                        acc[0] += 1.0; acc[1] += ((c shr 16) and 0xFF).toDouble(); acc[2] += ((c shr 8) and 0xFF).toDouble(); acc[3] += (c and 0xFF).toDouble()
+                        acc[0] += 1.0
+                        acc[1] += ((c shr 16) and 0xFF).toDouble()
+                        acc[2] += ((c shr 8) and 0xFF).toDouble()
+                        acc[3] += (c and 0xFF).toDouble()
                     }
                     for (k in 0 until PALETTE) if (sum[k][0] > 0) {
                         // Whole channel values, as colours are, so the iteration settles the same way.

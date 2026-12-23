@@ -32,7 +32,10 @@ internal object SystemUiAccess {
         }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "activity starter", it) }.isSuccess
         if (!started) {
             runCatching { context.startActivity(intent) }
-                .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "open $what", it); return }
+                .onFailure {
+                    HookDiagnostics.event(CoverSheet.FEATURE, "NOT_APPLIED", "open $what", it)
+                    return
+                }
         }
         HookDiagnostics.applied(CoverSheet.FEATURE, "$what opened")
     }

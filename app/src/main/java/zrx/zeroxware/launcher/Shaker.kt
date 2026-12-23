@@ -166,7 +166,10 @@ internal abstract class Shaker(context: Context, val feature: String) : SensorEv
         val pile = falling
         if (pile == null) {
             // Asked to snap while a pile is still flying home: that one ends now.
-            if (!animated) homing?.let { homing = null; it.finish() }
+            if (!animated) homing?.let {
+                homing = null
+                it.finish()
+            }
             return
         }
         falling = null
