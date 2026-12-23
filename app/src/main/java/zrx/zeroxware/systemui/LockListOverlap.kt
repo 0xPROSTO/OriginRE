@@ -3,9 +3,7 @@ package zrx.zeroxware.systemui
 import android.view.View
 import android.view.ViewGroup
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
-import de.robv.android.xposed.XposedBridge
 import java.lang.reflect.Field
-import java.lang.reflect.Member
 import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
@@ -66,7 +64,8 @@ internal class LockListOverlap private constructor(private val loader: ClassLoad
     private fun moveClipLine() {
         val holder = algorithm.getDeclaredField("mLayoutStrategy").type
         val byState = runCatching { holder.getMethod("getClippingDrawStart", ambientType) }.getOrNull()
-        val getters = byState?.let(::listOf) ?: STRATEGIES.map { find("$VIVO_STACK_PACKAGE.strategy.$it").getDeclaredMethod("getClippingDrawStart") }
+        val getters = byState?.let(::listOf)
+            ?: STRATEGIES.map { find("$VIVO_STACK_PACKAGE.strategy.$it").getDeclaredMethod("getClippingDrawStart") }
         for (getter in getters) HookBridge.hookMethod(getter, object : DiagnosticHook(owner = FEATURE) {
             override fun afterSafe(param: MethodHookParam) {
                 val keyguard = if (param.args.isNotEmpty()) isOnKeyguard(param.args[0]) else laying.get() == true
@@ -124,14 +123,15 @@ internal class LockListOverlap private constructor(private val loader: ClassLoad
     }
 
     private fun deoptimizeLayout(stack: ViewGroup) {
-        runCatching { XposedBridge::class.java.getDeclaredMethod("deoptimizeMethod", Member::class.java).invoke(null, layout) }
-            .onFailure { return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "deoptimize lock screen layout", it) }
+        if (!HookBridge.deoptimize(FEATURE, layout)) return
         HookDiagnostics.applied(FEATURE, "lock screen layout never asked for the clip line, deoptimized")
         // Not from within this pass: the list clears its update request after it.
         stack.post {
             HookDiagnostics.attempt(FEATURE, "lock screen relayout") {
-                stack.javaClass.hierarchy().firstNotNullOf { type -> runCatching { type.getDeclaredMethod("requestChildrenUpdate") }.getOrNull() }
-                    .apply { isAccessible = true }.invoke(stack)
+                val update = stack.javaClass.hierarchy().firstNotNullOf { type ->
+                    runCatching { type.getDeclaredMethod("requestChildrenUpdate") }.getOrNull()
+                }
+                update.apply { isAccessible = true }.invoke(stack)
             }
         }
     }

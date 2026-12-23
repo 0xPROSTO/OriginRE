@@ -109,8 +109,10 @@ object Island {
         })
         val templates = type(TEMPLATES, loader)
         val layout = templates.diagnosticMethod("getTemplateLayoutId", StatusBarNotification::class.java, INT)
-        deoptimize(layout)
-        deoptimize(type(CUSTOM_TEMPLATE, loader).diagnosticMethod("applyContent", StatusBarNotification::class.java, INT, BOOLEAN))
+        val content = type(CUSTOM_TEMPLATE, loader)
+            .diagnosticMethod("applyContent", StatusBarNotification::class.java, INT, BOOLEAN)
+        HookBridge.deoptimize(TAG, layout)
+        HookBridge.deoptimize(TAG, content)
         hook(templates.diagnosticMethod("isLiveNotification", StatusBarNotification::class.java), before = { param ->
             val sbn = param.args[0] as? StatusBarNotification
             if (sbn != null && rendered(sbn)) param.result = true
@@ -269,15 +271,6 @@ object Island {
     /** "Any progress" is on and [sbn]'s app is not excluded from it. */
     private fun progressFrom(sbn: StatusBarNotification) =
         anyProgress() && sbn.packageName !in ProgressExclusions.read()
-
-    /** Asks ART to drop compiled code for [method], so callers that inlined it see the hook. */
-    private fun deoptimize(method: Member) {
-        runCatching {
-            de.robv.android.xposed.XposedBridge::class.java
-                .getDeclaredMethod("deoptimizeMethod", Member::class.java)
-                .invoke(null, method)
-        }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "deoptimize ${method.name}", it) }
-    }
 
     internal fun application(): Application? = HookDiagnostics.currentApplication()
 
