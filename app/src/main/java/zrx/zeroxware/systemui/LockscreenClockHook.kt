@@ -2,6 +2,7 @@ package zrx.zeroxware.systemui
 
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.RectF
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -9,12 +10,16 @@ import android.view.ViewTreeObserver
 import android.widget.RelativeLayout
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 import zrx.zeroxware.app.Keys
 import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.core.VivoPlugin
+import zrx.zeroxware.core.children
 import zrx.zeroxware.core.fieldValue
 import zrx.zeroxware.core.onGlobalChange
 
@@ -35,23 +40,23 @@ import zrx.zeroxware.core.onGlobalChange
  */
 object LockscreenClockHook {
     private const val OS_VIEW = "com.vivo.systemuiplugin.keyguard.legacy.keyguard.views.keyguardstyleos5.KeyguardOsView"
-    private const val PLUGIN_PACKAGE = "com.vivo.systemuiplugin"
     /** vivo's keyguard host in the shade window, gone over an unlocked phone. */
     private const val KEYGUARD_HOST = "com.vivo.keyguard.views.KeyguardHostContainer"
     private val EMPTY = Rect()
     private val containers = mutableListOf<WeakReference<Attached>>()
     private var observing = false
-    private val hooked = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
+    private val hooked = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     /** Native clock styles that draw nothing while the anime clock shows. */
-    private val silenced = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+    private val silenced = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
+    @Volatile private var reported = false
 
     private class Attached(val container: ViewGroup, val deep: ViewGroup?, val clock: LockClockView) {
         var source: WeakReference<View>? = null
         var widgets: WeakReference<View>? = null
         var offset = 0f
-        val area = android.graphics.RectF()
+        val area = RectF()
         /** Scratch rectangle of [visibleArea]: it runs before every frame of the lock screen. */
-        val leaf = android.graphics.RectF()
+        val leaf = RectF()
         var enabled = false
         val follow = ViewTreeObserver.OnPreDrawListener {
             follow(this)
@@ -81,7 +86,6 @@ object LockscreenClockHook {
             })
         }
     }
-
 
     private fun attach(container: ViewGroup, deep: ViewGroup?) {
         val context = container.context
@@ -125,11 +129,10 @@ object LockscreenClockHook {
         // unlock swipe and in the expanded list, and a view drawn directly skips its own clip.
         val clip = if (enabled) EMPTY else null
         listOfNotNull(attached.container, attached.deep).forEach { group ->
-            for (i in 0 until group.childCount) {
-                val child = group.getChildAt(i)
+            for (child in group.children) {
                 if (child === attached.clock) continue
                 child.clipBounds = clip
-                if (child is ViewGroup) for (j in 0 until child.childCount) child.getChildAt(j).clipBounds = clip
+                if (child is ViewGroup) child.children.forEach { it.clipBounds = clip }
                 if (enabled) silenced += child else silenced -= child
                 child.invalidate()
             }
@@ -160,9 +163,10 @@ object LockscreenClockHook {
         val container = attached.container
         val source = attached.source?.get()?.takeIf { it.parent === container } ?: pickSource(attached)
         val area = attached.area.apply { setEmpty() }
-        val alpha = if (source != null && source.visibility == View.VISIBLE) visibleArea(source, container, source.alpha, area, attached.leaf) else 0f
+        val alpha = if (source?.visibility == View.VISIBLE) visibleArea(source, container, source.alpha, area, attached.leaf) else 0f
         val density = clock.resources.displayMetrics.density
-        val widgets = attached.widgets?.get()?.takeIf { it.isAttachedToWindow } ?: findWidgets(clock)?.also { attached.widgets = WeakReference(it) }
+        val widgets = attached.widgets?.get()?.takeIf { it.isAttachedToWindow }
+            ?: findWidgets(clock)?.also { attached.widgets = WeakReference(it) }
         val floor = widgets?.takeIf { shownInKeyguard(it) && it.height > 0 }?.let { relativeTop(it, container) - 12 * density }
         if (floor != null && area.bottom > floor) area.bottom = floor
         val shown = !area.isEmpty && alpha > 0.01f
@@ -198,7 +202,7 @@ object LockscreenClockHook {
      * Grows [area] (container coordinates) by the leaves of [view] that draw something, and
      * returns the strongest opacity among them, [alpha] being the product of the ancestors'.
      */
-    private fun visibleArea(view: View, container: View, alpha: Float, area: android.graphics.RectF, rect: android.graphics.RectF): Float {
+    private fun visibleArea(view: View, container: View, alpha: Float, area: RectF, rect: RectF): Float {
         if (view.visibility != View.VISIBLE || alpha < 0.01f || view.width == 0 || view.height == 0) return 0f
         if (view is ViewGroup && view.childCount > 0) {
             var best = 0f
@@ -224,15 +228,15 @@ object LockscreenClockHook {
     /** The native clock: a clock or time view of the container, else its tallest child under the top. */
     private fun pickSource(attached: Attached): View? {
         val container = attached.container
-        val children = (0 until container.childCount).map(container::getChildAt).filter { it !== attached.clock && it.height > 0 }
+        val children = container.children.filter { it !== attached.clock && it.height > 0 }.toList()
         val named = children.filter { it.javaClass.name.substringAfterLast('.').contains(Regex("Clock|Time", RegexOption.IGNORE_CASE)) }
-        val source = (named.ifEmpty { children.filter { it.top > 0 } }).maxByOrNull { it.height } ?: return null
+        val source = named.ifEmpty { children.filter { it.top > 0 } }.maxByOrNull { it.height } ?: return null
         attached.source = WeakReference(source)
         return source
     }
 
     private fun findWidgets(view: View): View? {
-        val id = view.resources.getIdentifier("vivo_keyguard_widget_group", "id", PLUGIN_PACKAGE)
+        val id = view.resources.getIdentifier("vivo_keyguard_widget_group", "id", HookRouter.PLUGIN)
         return if (id == 0) null else view.rootView.findViewById(id)
     }
 
@@ -242,16 +246,13 @@ object LockscreenClockHook {
         return (a[1] - b[1]).toFloat()
     }
 
-    @Volatile private var reported = false
-
-
     /** Once per process: the container's children, to check which one is followed. */
     private fun reportChildren(attached: Attached) {
         if (reported) return
         reported = true
         attached.container.post {
             val container = attached.container
-            val text = (0 until container.childCount).map(container::getChildAt).joinToString("; ") { child ->
+            val text = container.children.joinToString("; ") { child ->
                 val name = runCatching { child.resources.getResourceEntryName(child.id) }.getOrDefault("-")
                 "${child.javaClass.name.substringAfterLast('.')}#$name top=${child.top} h=${child.height} v=${child.visibility}"
             }

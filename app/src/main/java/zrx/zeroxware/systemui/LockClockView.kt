@@ -11,6 +11,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.util.TypedValue
@@ -18,30 +21,32 @@ import android.view.Gravity
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import java.util.Calendar
 import kotlin.math.min
 import zrx.zeroxware.core.ModuleAssets
 
 /**
  * The lock screen clock: the anime face, optionally under the date (as AniTime shows it), both
- * scaled together from their top centre. The same view runs inside
- * SystemUI (added and positioned by [LockscreenClockHook]) and in the app's preview, so what the
- * settings show is what the lock screen draws.
+ * scaled together from their top centre. The same view runs inside SystemUI (added and positioned
+ * by [LockscreenClockHook]) and in the app's preview, so what the settings show is what the lock
+ * screen draws.
  */
 @SuppressLint("ViewConstructor")
 class LockClockView(context: Context) : FrameLayout(context) {
     private val anime = AnimeClockView(context)
-    private val date = android.widget.TextView(context).apply {
+    private val date = TextView(context).apply {
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER_HORIZONTAL
         setShadowLayer(6f, 0f, 1f, Color.argb(70, 0, 0, 0))
         visibility = GONE
     }
     /** The date and the face, scaled as one. */
-    private val face = android.widget.LinearLayout(context).apply {
-        orientation = android.widget.LinearLayout.VERTICAL
+    private val face = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
         clipChildren = false
         clipToPadding = false
     }
@@ -55,8 +60,8 @@ class LockClockView(context: Context) : FrameLayout(context) {
     init {
         clipChildren = false
         clipToPadding = false
-        face.addView(date, android.widget.LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        face.addView(anime, android.widget.LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        face.addView(date, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        face.addView(anime, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(face, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP))
     }
 
@@ -164,8 +169,8 @@ class AnimeClockView(context: Context) : View(context) {
     private val pending = IntArray(4) { -1 }
     private val since = LongArray(4)
     private val hop = FloatArray(4)
-    private val src = android.graphics.Rect()
-    private val dst = android.graphics.RectF()
+    private val src = Rect()
+    private val dst = RectF()
     private var visible = false
     private val next = Runnable { invalidate() }
     private val bounce = OvershootInterpolator(2.2f)
@@ -211,16 +216,15 @@ class AnimeClockView(context: Context) : View(context) {
         }
     }
 
-    private fun unit(): Float {
+    /** Side of one sprite pixel on the screen for a clock [width] wide. */
+    private fun unit(width: Int): Float {
         val maxUnit = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.45f, resources.displayMetrics)
         return min(width * 0.9f / COLUMNS, maxUnit)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val maxUnit = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 1.45f, resources.displayMetrics)
-        val unit = min(width * 0.9f / COLUMNS, maxUnit)
-        setMeasuredDimension(width, (unit * (SPRITE_H + 6)).toInt())
+        setMeasuredDimension(width, (unit(width) * (SPRITE_H + 6)).toInt())
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
@@ -237,7 +241,7 @@ class AnimeClockView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if (shown[0] < 0) return
         val sprites = sprites(context) ?: return
-        val unit = unit()
+        val unit = unit(width)
         val left = (width - unit * COLUMNS) / 2f
         val top = unit * 2
         val now = SystemClock.uptimeMillis()
@@ -266,26 +270,30 @@ class AnimeClockView(context: Context) : View(context) {
         const val GAP = 3f
         /** Extra space between the hours and the minutes, where a colon would be. */
         const val PAIR_GAP = 8f
+        const val DEFAULT_FRAME_MS = 100
         const val COLUMNS = SPRITE_W * 4 + GAP * 3 + PAIR_GAP
 
         @Volatile var cache: List<Sprite>? = null
 
         /** The ten sprites, decoded once per process from the module APK. */
         fun sprites(context: Context): List<Sprite>? = cache ?: synchronized(this) {
-            cache ?: run {
-                val files = ModuleAssets.read(context, (0..9).map { "aniclock/$it.png" } + "aniclock/frames.txt")
-                val table = files["aniclock/frames.txt"]?.toString(Charsets.UTF_8) ?: return null
-                val sprites = table.lines().filter { it.isNotBlank() }.map { line ->
-                    val (digit, size, timings) = line.split(':')
-                    val frameWidth = size.substringBefore('x').toInt()
-                    val bytes = files["aniclock/$digit.png"] ?: return null
-                    val strip = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-                    val durations = timings.split(',').map { it.trim().toInt() }.toIntArray()
-                    val frames = (0 until strip.width / frameWidth).map { Bitmap.createBitmap(strip, it * frameWidth, 0, frameWidth, strip.height) }
-                    Sprite(frames, durations.copyOf(frames.size).also { d -> for (k in d.indices) if (d[k] <= 0) d[k] = 100 })
-                }
-                if (sprites.size == 10) sprites.also { cache = it } else null
+            cache ?: decode(context)?.also { cache = it }
+        }
+
+        /** frames.txt has a line per digit: `digit:WIDTHxHEIGHT:ms,ms,…`, the size being one frame's. */
+        private fun decode(context: Context): List<Sprite>? {
+            val files = ModuleAssets.read(context, (0..9).map { "aniclock/$it.png" } + "aniclock/frames.txt")
+            val table = files["aniclock/frames.txt"]?.toString(Charsets.UTF_8) ?: return null
+            val sprites = table.lines().filter { it.isNotBlank() }.map { line ->
+                val (digit, size, timings) = line.split(':')
+                val bytes = files["aniclock/$digit.png"] ?: return null
+                val strip = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+                val width = size.substringBefore('x').toInt()
+                val frames = List(strip.width / width) { Bitmap.createBitmap(strip, it * width, 0, width, strip.height) }
+                val durations = timings.split(',').map { it.trim().toInt() }
+                Sprite(frames, IntArray(frames.size) { i -> durations.getOrNull(i)?.takeIf { it > 0 } ?: DEFAULT_FRAME_MS })
             }
+            return sprites.takeIf { it.size == 10 }
         }
     }
 }

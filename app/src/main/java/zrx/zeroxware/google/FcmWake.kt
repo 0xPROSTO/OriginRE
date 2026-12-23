@@ -18,8 +18,7 @@ import zrx.zeroxware.system.ServerSettings
  * (only they may send it: `com.google.android.c2dm.permission.SEND`). When the app is not running,
  * `BroadcastQueueImpl.scheduleReceiverColdLocked` asks vivo's `VivoBroadcastQueueModernImpl.filterBroadcastIfNeed`
  * (vivo-services.jar) first, and for an app vivo keeps from starting on its own (`mForbidAppsName`,
- * i Manager's Autostart, `bg_start_up_apps`) the broadcast is dropped: "skip for auto start" (09.12.2026,
- * Twitch on the X300). An app that runs, frozen or not, gets it. vivo lets these pushes through
+ * i Manager's Autostart, `bg_start_up_apps`) the broadcast is dropped: "skip for auto start". An app that runs, frozen or not, gets it. vivo lets these pushes through
  * itself on its Taiwan firmware (`ro.product.customize.bbk` = TW puts the action with Play services as
  * the sender into `UNFILTER_ACTION_MAP`); with [SETTING] on the CN build does the same: a RECEIVE sent
  * by Play services' uid is not filtered. Every other broadcast stays under vivo's autostart control.

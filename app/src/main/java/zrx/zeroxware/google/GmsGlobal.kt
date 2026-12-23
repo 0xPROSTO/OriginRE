@@ -76,13 +76,18 @@ object GmsGlobal {
                         // ParceledListSlice is hidden from the SDK; its list is the server's own, made per call.
                         @Suppress("UNCHECKED_CAST")
                         val features = slice.javaClass.getMethod("getList").invoke(slice) as MutableList<Any?>
-                        if (features.removeAll { (it as? FeatureInfo)?.name == CHINA }) HookDiagnostics.applied(FEATURE, "$CHINA left out of the feature list for Play services")
+                        if (features.removeAll { (it as? FeatureInfo)?.name == CHINA }) {
+                            HookDiagnostics.applied(FEATURE, "$CHINA left out of the feature list for Play services")
+                        }
                     }
                 }
             })
         }.getOrDefault(emptySet())
-        if (has.isEmpty() || list.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "hasSystemFeature ${has.size}, getSystemAvailableFeatures ${list.size}")
-        else HookDiagnostics.event(FEATURE, "INSTALLED", "system_server")
+        if (has.isEmpty() || list.isEmpty()) {
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "hasSystemFeature ${has.size}, getSystemAvailableFeatures ${list.size}")
+        } else {
+            HookDiagnostics.event(FEATURE, "INSTALLED", "system_server")
+        }
     }
 
     private fun active() = ServerSettings.on(SETTING) && !ServerSettings.on(HookDiagnostics.killSwitch(FEATURE))
@@ -121,6 +126,7 @@ object GmsGlobal {
         val manager = context.getSystemService(ActivityManager::class.java) ?: return@attempt
         val processes = manager.runningAppProcesses.orEmpty().filter { it.uid % PER_USER_RANGE == id }
         processes.forEach { Process.killProcess(it.pid) }
-        HookDiagnostics.applied(FEATURE, "China mode ${if (on) "off" else "on"}: Play services restarted (${processes.joinToString { it.processName }})")
+        val names = processes.joinToString { it.processName }
+        HookDiagnostics.applied(FEATURE, "China mode ${if (on) "off" else "on"}: Play services restarted ($names)")
     }
 }

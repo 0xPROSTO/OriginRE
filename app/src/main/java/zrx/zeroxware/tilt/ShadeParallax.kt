@@ -14,13 +14,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.children
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.launcher.ShakeToFall
+
+private const val FEATURE = "ShadeParallax"
 
 /**
  * The tilt shift of [IconParallax] in SystemUI's shade window, on two switches.
@@ -51,7 +56,7 @@ import zrx.zeroxware.launcher.ShakeToFall
  * of that moment as its place. A finger on it has vivo's spring write its translation and scale on
  * every frame, around the translation it was touched at: until the spring is done it is [taken].
  */
-internal object ShadeParallax : TiltShift("ShadeParallax") {
+internal object ShadeParallax : TiltShift(FEATURE) {
     const val SETTING_PANEL = "zeroxware_panel_parallax"
     /** Percent of the default travel. */
     const val SETTING_PANEL_STRENGTH = "zeroxware_panel_parallax_strength"
@@ -72,8 +77,12 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
     )
     private const val HEADER = "vivo_qs_header"
     private const val CLEAR = "vivo_notification_clear_all"
-    /** VivoQSHeader's own ways to translate itself; the opening animation also sets the translation directly and is watched. */
-    private val HEADER_MOVES = listOf("setHeaderTranslationX", "setHeaderTranslationY", "setTranslationHorizontal", "setTranslationVertical")
+    /**
+     * VivoQSHeader's own ways to translate itself; the opening animation also sets the translation
+     * directly and is watched.
+     */
+    private val HEADER_MOVES =
+        listOf("setHeaderTranslationX", "setHeaderTranslationY", "setTranslationHorizontal", "setTranslationVertical")
     private const val SEARCH_DEPTH = 14
     /** A view that is not there yet (the panel is built on its first opening) is looked for this often. */
     private const val SEARCH_MS = 3_000L
@@ -90,7 +99,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
     private var searchedAt = 0L
     /** Entry names of view ids, "" for an id without one. */
     private val entries = SparseArray<String>()
-    private val told = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
+    private val told = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     /** The names of [NAMES] whose kind is switched on. */
     private var wanted = emptyMap<String, TiltKind>()
     private var loader: ClassLoader? = null
@@ -105,7 +114,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
         if (now - lookedAt > LOOK_MS) {
             lookedAt = now
             // Nothing thrown here may reach the window's drawing.
-            HookDiagnostics.attempt("ShadeParallax", "looking for a view that shifts") { look() }
+            HookDiagnostics.attempt(FEATURE, "looking for a view that shifts") { look() }
         }
         true
     }
@@ -124,7 +133,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
         }
         HookBridge.hookAllMethods(type, "onAttachedToWindow", seen)
         HookBridge.hookAllMethods(type, "onVisibilityChanged", seen)
-        HookDiagnostics.event("ShadeParallax", "REGISTERED", "shade window and its visibility")
+        HookDiagnostics.event(FEATURE, "REGISTERED", "shade window and its visibility")
     }
 
     private fun tellList(loader: ClassLoader) {
@@ -206,7 +215,10 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
         }
     }
 
-    /** The sensor is kept only while a view that shifts can be seen; looked at as the window draws, which it does whenever one shows or hides. */
+    /**
+     * The sensor is kept only while a view that shifts can be seen; looked at as the window draws,
+     * which it does whenever one shows or hides.
+     */
     private fun look() {
         var seen = false
         collect { view, _ -> if (view.isShown) seen = true }
@@ -236,7 +248,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
             // Without these the list is watched like the other views and twitches as vivo resets it.
             listTold = true
             runCatching { tellList(loader ?: javaClass.classLoader!!) }
-                .onFailure { HookDiagnostics.event("ShadeParallax", "UNSUPPORTED_SIGNATURE", "the list's own translation methods", it) }
+                .onFailure { HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "the list's own translation methods", it) }
         }
         return max(panel, screen)
     }
@@ -268,7 +280,9 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
                 if (lock != 0 && Looper.myLooper() == Looper.getMainLooper()) (param.thisObject as? View)?.let(::ownerMoved)
             }
         }
-        for (name in HEADER_MOVES) runCatching { HookBridge.hookMethod(type.diagnosticMethod(name, Float::class.javaPrimitiveType), moved) }
+        for (name in HEADER_MOVES) {
+            runCatching { HookBridge.hookMethod(type.diagnosticMethod(name, Float::class.javaPrimitiveType), moved) }
+        }
     }
 
     private fun tellButton(type: Class<*>) {
@@ -285,8 +299,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
     }
 
     private fun search(group: ViewGroup, depth: Int) {
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
+        for (child in group.children) {
             val name = entry(child)
             if (name in NAMES) {
                 found[name] = WeakReference(child)

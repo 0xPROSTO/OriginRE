@@ -1,10 +1,11 @@
 package zrx.zeroxware.google
 
+import android.app.Instrumentation
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Binder
 import android.os.Build
-import android.provider.Settings
 import android.view.MotionEvent
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.Field
@@ -15,8 +16,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.onGlobalChange
+import zrx.zeroxware.core.requireField
 import zrx.zeroxware.system.ServerSettings
 
 /**
@@ -39,8 +42,8 @@ import zrx.zeroxware.system.ServerSettings
  * `config_defaultContextualSearchPackageName` is set, and the CN build leaves it empty. The service
  * is started at boot with [SETTING] on, or on the spot when it is turned on later; it then sends the
  * screenshot to the Google app (its constructor also writes that package to `Settings.Secure`
- * `contextual_search_package`), and the launcher may call it (it lacks ACCESS_CONTEXTUAL_SEARCH). Testing without
- * the launcher: `cmd contextual_search` (the service's shell command).
+ * `contextual_search_package`), and the launcher may call it (it lacks ACCESS_CONTEXTUAL_SEARCH).
+ * Testing without the launcher: `cmd contextual_search` (the service's shell command).
  *
  * In the Google app ([installGoogle]): Google turns Circle to Search on per device on its servers
  * ("Omni invocation failed: not enabled"); with [SETTING_PIXEL] the app sees a Pixel's make and model.
@@ -69,13 +72,10 @@ object CircleSearch {
     private const val ENTRY_NAV_HANDLE = 1
     /** System components the service lets start a search: SystemUI, the launcher. */
     private const val CALLER_PERMISSION = "android.permission.STATUS_BAR"
-    private const val LAUNCHER = "com.bbk.launcher2"
 
     private val inSystemServer = AtomicBoolean(false)
     private val inLauncher = AtomicBoolean(false)
     private val inGoogle = AtomicBoolean(false)
-
-    // ------------------------------------------------------------------ system_server
 
     fun installSystemServer(loader: ClassLoader) {
         if (!inSystemServer.compareAndSet(false, true)) return
@@ -100,7 +100,7 @@ object CircleSearch {
                 if (!ServerSettings.on(SETTING)) return
                 val context = ServerSettings.context() ?: return
                 val allowed = context.checkCallingPermission(CALLER_PERMISSION) == PackageManager.PERMISSION_GRANTED ||
-                    context.packageManager.getNameForUid(android.os.Binder.getCallingUid()) == LAUNCHER
+                    context.packageManager.getNameForUid(Binder.getCallingUid()) == HookRouter.LAUNCHER
                 if (!allowed) return
                 param.result = null
                 HookDiagnostics.applied(FEATURE, "contextual search started by a system component")
@@ -117,8 +117,11 @@ object CircleSearch {
                 }
             })
         }
-        if (name.isEmpty() || permission.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$SERVICE_CLASS: package ${name.size}, permission ${permission.size}")
-        else HookDiagnostics.event(FEATURE, "INSTALLED", "system_server")
+        if (name.isEmpty() || permission.isEmpty()) {
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$SERVICE_CLASS: package ${name.size}, permission ${permission.size}")
+        } else {
+            HookDiagnostics.event(FEATURE, "INSTALLED", "system_server")
+        }
     }
 
     /** `SystemServiceManager.startService(Class)`, on system_server's main thread; skipped once the service runs. */
@@ -126,7 +129,9 @@ object CircleSearch {
         val registry = Class.forName("android.os.ServiceManager")
         if (registry.getMethod("checkService", String::class.java).invoke(null, SERVICE) != null) return@attempt
         val manager = loader.loadClass(SERVICE_MANAGER)
-        val services = loader.loadClass("com.android.server.LocalServices").getMethod("getService", Class::class.java).invoke(null, manager)
+        val services = loader.loadClass("com.android.server.LocalServices")
+            .getMethod("getService", Class::class.java)
+            .invoke(null, manager)
             ?: return@attempt HookDiagnostics.event(FEATURE, "NOT_APPLIED", "no SystemServiceManager in LocalServices")
         manager.getMethod("startService", Class::class.java).invoke(services, service)
         HookDiagnostics.applied(FEATURE, "contextual search service started")
@@ -136,8 +141,6 @@ object CircleSearch {
         context.packageManager.queryIntentActivities(Intent(ACTION).setPackage(GOOGLE), PackageManager.MATCH_ALL).isNotEmpty()
     }.getOrDefault(false)
 
-    // ------------------------------------------------------------------ launcher
-
     private const val CONSUMER = "com.android.quickstep.circlesearch.CircleSearchInputConsumer"
     private const val GLOBAL_CONSUMER = "com.android.quickstep.circlesearch.GoogleCircleSearchInputConsumer"
     private const val CONTROLLER = "com.android.quickstep.circlesearch.GoogleCircleSearchController"
@@ -145,7 +148,9 @@ object CircleSearch {
     private const val DELEGATE = "com.android.quickstep.inputconsumers.DelegateInputConsumer"
 
     /** The search call waits on the screenshot in system_server: not on the launcher's main thread. */
-    private val starter by lazy { Executors.newSingleThreadExecutor { Thread(it, "ZeroXWareCircleSearch").apply { isDaemon = true } } }
+    private val starter by lazy {
+        Executors.newSingleThreadExecutor { Thread(it, "ZeroXWareCircleSearch").apply { isDaemon = true } }
+    }
 
     fun installLauncher(loader: ClassLoader) {
         if (!inLauncher.compareAndSet(false, true)) return
@@ -172,8 +177,8 @@ object CircleSearch {
      */
     private fun hookRegion(loader: ClassLoader) {
         val mode = HookDiagnostics.findClass(NAV_MODE, false, loader)
-        val dragging = mode.getDeclaredField("mIsStartDrag").apply { isAccessible = true }
-        val helperField = mode.getDeclaredField("mNavigationTouchRegionHelper").apply { isAccessible = true }
+        val dragging = mode.requireField("mIsStartDrag")
+        val helperField = mode.requireField("mNavigationTouchRegionHelper")
         val buttons = mode.getDeclaredMethod("isNavibarMode")
         val inRegion = helperField.type.getDeclaredMethod("isTouchInCircleSearArea", MotionEvent::class.java)
         val hooked = HookBridge.hookAllMethods(mode, "canCircleSearchAction", object : DiagnosticHook() {
@@ -198,10 +203,10 @@ object CircleSearch {
         val consumer = HookDiagnostics.findClass(CONSUMER, false, loader)
         val global = HookDiagnostics.findClass(GLOBAL_CONSUMER, false, loader)
         val base = HookDiagnostics.findClass(DELEGATE, false, loader)
-        val delegate = base.getDeclaredField("mDelegate").apply { isAccessible = true }
-        val monitor = base.getDeclaredField("mInputMonitor").apply { isAccessible = true }
-        val state = base.getDeclaredField("mState").apply { isAccessible = true }
-        val contextField = consumer.getDeclaredField("mContext").apply { isAccessible = true }
+        val delegate = base.requireField("mDelegate")
+        val monitor = base.requireField("mInputMonitor")
+        val state = base.requireField("mState")
+        val contextField = consumer.requireField("mContext")
         val make = global.declaredConstructors.single { it.parameterTypes.size == 3 }.apply { isAccessible = true }
         val onMotion = global.getMethod("onMotionEvent", MotionEvent::class.java)
         val twins = WeakHashMap<Any, Any>()
@@ -219,7 +224,9 @@ object CircleSearch {
                 onMotion.invoke(twin, event)
                 state.setInt(self, state.getInt(twin))
                 param.result = null
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) HookDiagnostics.applied(FEATURE, "gesture bar long press goes to Google's consumer")
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    HookDiagnostics.applied(FEATURE, "gesture bar long press goes to Google's consumer")
+                }
             }
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONSUMER#onMotionEvent")
@@ -229,14 +236,14 @@ object CircleSearch {
     private fun start(context: Context, entry: Int) = HookDiagnostics.attempt(FEATURE, "start Circle to Search in ${context.packageName}") {
         val type = Class.forName("android.app.contextualsearch.ContextualSearchManager")
         val manager = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-        val binder = type.getDeclaredField("mService").apply { isAccessible = true }.get(manager)
-        if (binder == null) return@attempt HookDiagnostics.event(FEATURE, "NOT_APPLIED",
-            "no contextual search service: System Framework not in the module's scope, or not restarted since", once = false)
+        val binder = type.requireField("mService").get(manager)
+        if (binder == null) {
+            val why = "no contextual search service: System Framework not in the module's scope, or not restarted since"
+            return@attempt HookDiagnostics.event(FEATURE, "NOT_APPLIED", why, once = false)
+        }
         type.getMethod("startContextualSearch", Int::class.javaPrimitiveType).invoke(manager, entry)
         HookDiagnostics.applied(FEATURE, "Circle to Search started (entrypoint $entry)")
     }
-
-    // ------------------------------------------------------------------ Google app
 
     /** A Pixel 9 Pro's make and model, as Google's own Circle to Search devices report them. */
     private val PIXEL = linkedMapOf("MANUFACTURER" to "Google", "BRAND" to "google", "MODEL" to "Pixel 9 Pro", "DEVICE" to "caiman")
@@ -266,7 +273,7 @@ object CircleSearch {
         if (!inGoogle.compareAndSet(false, true)) return
         // Before, not after: newApplication makes the Application (its class initializer) and attaches
         // it (`attachBaseContext`) before it returns, and what the app reads there must see a Pixel.
-        HookBridge.hookAllMethods(android.app.Instrumentation::class.java, "newApplication", object : DiagnosticHook() {
+        HookBridge.hookAllMethods(Instrumentation::class.java, "newApplication", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 watchGoogle(param.args.lastOrNull() as? Context ?: return)
             }
@@ -313,14 +320,14 @@ object CircleSearch {
     /**
      * ART on Android 17 refuses to set a static final field even when it is accessible, as the JDK
      * does ("Cannot set public static final field … Build.MANUFACTURER"), and clearing `final` on
-     * the [Field] object does not help either. A static
-     * field lives in its [Class] object at the field's offset, which ART's Unsafe writes as is.
+     * the [Field] object does not help either. A static field lives in its [Class] object at the
+     * field's offset, which ART's Unsafe writes as is.
      */
     private fun setStatic(field: Field, value: Any?) {
         if (!Modifier.isFinal(field.modifiers)) return field.set(null, value)
-        val offset = Field::class.java.getDeclaredField("offset").apply { isAccessible = true }.getInt(field)
+        val offset = Field::class.java.requireField("offset").getInt(field)
         val type = Class.forName("sun.misc.Unsafe")
-        val unsafe = type.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        val unsafe = type.requireField("theUnsafe").get(null)
         type.getMethod("putObject", Any::class.java, Long::class.javaPrimitiveType, Any::class.java)
             .invoke(unsafe, field.declaringClass, offset.toLong(), value)
     }

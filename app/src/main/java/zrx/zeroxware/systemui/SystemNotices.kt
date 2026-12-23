@@ -11,6 +11,7 @@ import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.HookRouter
 
 /**
  * "App X detected this screenshot" and "copied to the clipboard" notices.
@@ -42,10 +43,15 @@ internal object SystemNotices {
     /** Held by SmartShot (and system apps); other apps cannot fake the screenshot list. */
     const val SENDER_PERMISSION = "android.permission.STATUS_BAR_SERVICE"
 
+    private const val CLIPBOARD_LISTENER = "com.android.systemui.clipboardoverlay.ClipboardListener"
+    private const val MAX_PREVIEW = 60
+
+    /** AOSP's ClipboardListener once SystemUI built it; see [installClipboardListener]. */
+    @Volatile private var aospListener: Any? = null
+
     fun mode(resolver: ContentResolver, key: String) = Settings.Global.getInt(resolver, key, OFF)
 
-    // ---------------------------------------------------------------- SmartShot
-
+    /** In SmartShot: passes on the list of apps that were told about the screenshot. */
     fun installSmartShot() {
         val proxy = HookDiagnostics.findClass("android.view.IWindowManager\$Stub\$Proxy")
         HookBridge.hookAllMethods(proxy, "notifyScreenshotListeners", object : DiagnosticHook() {
@@ -53,26 +59,19 @@ internal object SystemNotices {
                 val apps = (param.result as? List<*>)?.mapNotNull { (it as? ComponentName)?.packageName }?.distinct().orEmpty()
                 HookDiagnostics.event(TAG, "CALLBACK", "screenshot listeners: ${apps.joinToString()}")
                 if (apps.isEmpty()) return
-                val context = application() ?: return
+                val context = HookDiagnostics.currentApplication() ?: return
                 if (mode(context.contentResolver, SETTING_SCREENSHOT) == OFF) return
                 context.sendBroadcast(Intent(ACTION_SCREENSHOT_DETECTED)
-                    .setPackage("com.android.systemui")
+                    .setPackage(HookRouter.SYSTEMUI)
                     .putExtra(EXTRA_PACKAGES, apps.toTypedArray())
                     .addFlags(Intent.FLAG_RECEIVER_FOREGROUND))
             }
         })
     }
 
-    private fun application(): Context? = HookDiagnostics.currentApplication()
-
-    // ---------------------------------------------------------------- SystemUI
-
-    /** AOSP's ClipboardListener once SystemUI built it; see [installClipboardListener]. */
-    @Volatile private var aospListener: Any? = null
-
-    /** Keeps the AOSP listener vivo builds but never starts. */
+    /** In SystemUI: keeps the AOSP listener vivo builds but never starts. */
     fun installClipboardListener(loader: ClassLoader) {
-        val type = runCatching { HookDiagnostics.findClass("com.android.systemui.clipboardoverlay.ClipboardListener", false, loader) }.getOrNull() ?: return
+        val type = runCatching { HookDiagnostics.findClass(CLIPBOARD_LISTENER, false, loader) }.getOrNull() ?: return
         HookBridge.hookAllConstructors(type, object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 aospListener = param.thisObject
@@ -109,6 +108,4 @@ internal object SystemNotices {
         val pm = context.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
-
-    private const val MAX_PREVIEW = 60
 }

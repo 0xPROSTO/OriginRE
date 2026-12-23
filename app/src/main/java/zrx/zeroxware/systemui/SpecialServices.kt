@@ -2,16 +2,21 @@ package zrx.zeroxware.systemui
 
 import android.app.Dialog
 import android.content.res.Resources
+import android.text.TextPaint
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.HookRouter
+import zrx.zeroxware.core.children
+import zrx.zeroxware.core.hierarchy
 
 /**
  * "Службы" become "спецслужбы" in SystemUI's running services UI:
@@ -30,6 +35,7 @@ import zrx.zeroxware.core.HookRouter
  * Other locales have no "служб" and stay as they are.
  */
 object SpecialServices {
+    private const val FEATURE = "SpecialServices"
     private const val PLURAL = "vivo_running_services_description"
     private const val ROW = "com.vivo.systemui.serviceAndPermission.VivoFrontServiceView"
     private const val FGS_MANAGER = "com.android.systemui.qs.FgsManagerControllerImpl"
@@ -41,13 +47,13 @@ object SpecialServices {
     private val WORD = Regex("(?<![Сс]пец)([Сс])лужб")
 
     /** `Resources` and `TextView` are the framework's: one hook per process, whatever loader [install] gets next. */
-    private val frameworkHooked = java.util.concurrent.atomic.AtomicBoolean()
+    private val frameworkHooked = AtomicBoolean()
 
     /** 0 until resolved, -1 when SystemUI has no such plural. */
     @Volatile private var pluralId = 0
 
     /** [base, last size set here] per row text; the module's R ids are not safe as view tag keys in SystemUI. */
-    private val baseSizes = java.util.WeakHashMap<TextView, FloatArray>()
+    private val baseSizes = WeakHashMap<TextView, FloatArray>()
 
     /** The row text whose `setMaxWidth` is due inside the current `onMeasure`, and the cap it gets instead. */
     private class Widen(val view: TextView, val max: Int)
@@ -58,8 +64,8 @@ object SpecialServices {
             installPlural()
             installMaxWidth()
         }
-        HookDiagnostics.guarded("SpecialServices", "row fit") { installRowFit(loader) }
-        HookDiagnostics.guarded("SpecialServices", "dialog") { installDialog(loader) }
+        HookDiagnostics.guarded(FEATURE, "row fit") { installRowFit(loader) }
+        HookDiagnostics.guarded(FEATURE, "dialog") { installDialog(loader) }
     }
 
     fun swap(text: CharSequence): CharSequence =
@@ -76,7 +82,7 @@ object SpecialServices {
                 param.result = swap(text).toString()
             }
         })
-        HookDiagnostics.applied("SpecialServices", "Resources.getQuantityString")
+        HookDiagnostics.applied(FEATURE, "Resources.getQuantityString")
     }
 
     /** vivo's `onMeasure` calls `TextView.setMaxWidth` from SystemUI code, so that call is hookable. */
@@ -88,7 +94,7 @@ object SpecialServices {
                 if (param.thisObject === pending.view) param.args[0] = pending.max
             }
         })
-        HookDiagnostics.applied("SpecialServices", "TextView.setMaxWidth")
+        HookDiagnostics.applied(FEATURE, "TextView.setMaxWidth")
     }
 
     private fun installRowFit(loader: ClassLoader) {
@@ -112,7 +118,7 @@ object SpecialServices {
 
             override fun afterSafe(param: MethodHookParam) = widen.set(null)
         })
-        HookDiagnostics.applied("SpecialServices", "VivoFrontServiceView.onMeasure")
+        HookDiagnostics.applied(FEATURE, "VivoFrontServiceView.onMeasure")
     }
 
     /** vivo's size for [view]; a size vivo sets itself (theme, font scale) becomes the new base. */
@@ -133,7 +139,7 @@ object SpecialServices {
     /** [base] if the text fits [max] px at it, else a smaller size that fits, never below [MIN_SCALE]. */
     private fun fitted(view: TextView, max: Int, base: Float): Float {
         val room = max - view.totalPaddingLeft - view.totalPaddingRight - SLACK_PX
-        val paint = android.text.TextPaint(view.paint).apply { textSize = base }
+        val paint = TextPaint(view.paint).apply { textSize = base }
         val needed = paint.measureText(view.text, 0, view.text.length)
         return if (needed <= room || room <= 0) base else (base * room / needed).coerceAtLeast(base * MIN_SCALE)
     }
@@ -152,31 +158,25 @@ object SpecialServices {
             }
         }
         show.forEach { HookBridge.hookMethod(it, hook) }
-        HookDiagnostics.applied("SpecialServices", "FgsManagerControllerImpl.${show.first().name}")
+        HookDiagnostics.applied(FEATURE, "FgsManagerControllerImpl.${show.first().name}")
     }
 
     private fun rewrite(view: View) {
         if (isRecycler(view)) return
         when (view) {
             is TextView -> view.text?.let { text -> swap(text).takeIf { it !== text }?.let(view::setText) }
-            is ViewGroup -> for (i in 0 until view.childCount) rewrite(view.getChildAt(i))
+            is ViewGroup -> view.children.forEach(::rewrite)
         }
     }
 
     /** App rows are bound later by the adapter and carry app labels; SystemUI's RecyclerView is its own class, matched by name. */
-    private fun isRecycler(view: View): Boolean {
-        var type: Class<*>? = view.javaClass
-        while (type != null && type != ViewGroup::class.java) {
-            if (type.name == "androidx.recyclerview.widget.RecyclerView") return true
-            type = type.superclass
-        }
-        return false
-    }
+    private fun isRecycler(view: View) = view.javaClass.hierarchy().any { it.name == "androidx.recyclerview.widget.RecyclerView" }
 
     /** Read from SystemUI's own resources: a plugin's `Resources` passing through here may not know the id. */
     private fun pluralId(): Int {
         pluralId.takeIf { it != 0 }?.let { return it }
         val resources = HookDiagnostics.currentApplication()?.resources ?: return 0
-        return resources.getIdentifier(PLURAL, "plurals", HookRouter.SYSTEMUI).let { if (it == 0) -1 else it }.also { pluralId = it }
+        val id = resources.getIdentifier(PLURAL, "plurals", HookRouter.SYSTEMUI)
+        return (if (id == 0) -1 else id).also { pluralId = it }
     }
 }
