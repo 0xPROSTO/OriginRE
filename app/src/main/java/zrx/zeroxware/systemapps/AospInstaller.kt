@@ -71,7 +71,7 @@ object AospInstaller {
                 HookDiagnostics.applied(FEATURE, "install request sent to AOSP's installer")
             }
         })
-        runCatching { fixProgressBars(loader) }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "progress bars", it) }
+        HookDiagnostics.guarded(FEATURE, "progress bars") { fixProgressBars(loader) }
     }
 
     private fun fixProgressBars(loader: ClassLoader) {

@@ -90,8 +90,8 @@ object ImeSwitchKey {
             }
         })
         if (hooked.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$NAV_BAR#$QUICK_SWITCH")
-        runCatching { installBarTint() }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "bar tint", it) }
-        runCatching { installSwap() }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "button swap", it) }
+        HookDiagnostics.guarded(FEATURE, "bar tint") { installBarTint() }
+        HookDiagnostics.guarded(FEATURE, "button swap") { installSwap() }
     }
 
     /**

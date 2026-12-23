@@ -164,8 +164,8 @@ object CircleSearch {
             }
         })
         if (omni.isEmpty()) return HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$CONTROLLER#invokeOmni")
-        runCatching { hookRegion(loader) }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "circle search region", it) }
-        runCatching { hookConsumer(loader) }.onFailure { HookDiagnostics.event(FEATURE, "INSTALL_ERROR", "circle search consumer", it) }
+        HookDiagnostics.guarded(FEATURE, "circle search region") { hookRegion(loader) }
+        HookDiagnostics.guarded(FEATURE, "circle search consumer") { hookConsumer(loader) }
     }
 
     /**

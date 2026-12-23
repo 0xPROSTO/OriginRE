@@ -58,10 +58,8 @@ object SpecialServices {
             installPlural()
             installMaxWidth()
         }
-        runCatching { installRowFit(loader) }
-            .onFailure { HookDiagnostics.event("SpecialServices", "INSTALL_ERROR", "row fit: $it", it) }
-        runCatching { installDialog(loader) }
-            .onFailure { HookDiagnostics.event("SpecialServices", "INSTALL_ERROR", "dialog: $it", it) }
+        HookDiagnostics.guarded("SpecialServices", "row fit") { installRowFit(loader) }
+        HookDiagnostics.guarded("SpecialServices", "dialog") { installDialog(loader) }
     }
 
     fun swap(text: CharSequence): CharSequence =

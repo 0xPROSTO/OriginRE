@@ -112,6 +112,11 @@ object HookDiagnostics {
 
     fun applied(feature: String, detail: String) = event(feature, "APPLIED", detail)
 
+    /** Installs one [part] of a [feature] on its own: when it fails, the rest goes on without it. */
+    inline fun guarded(feature: String, part: String, install: () -> Unit) {
+        runCatching(install).onFailure { event(feature, "INSTALL_ERROR", part, it) }
+    }
+
     /**
      * `settings put global zeroxware_disable_<Feature> 1` switches a feature's callbacks off.
      * Read once, as soon as the process has an Application; takes effect after a restart.
