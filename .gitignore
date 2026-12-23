@@ -17,6 +17,7 @@ captures/
 *.dex
 *.png
 !app/src/**/*.png
+!docs/images/*.png
 local.properties
 
 # Device dumps, decompiled sources and logs (personal data)
