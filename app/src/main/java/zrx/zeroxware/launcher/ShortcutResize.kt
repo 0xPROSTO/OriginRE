@@ -202,13 +202,13 @@ internal object ShortcutResize {
      * on a plate of one colour (Vector's statue on near black), which comes out clear here, softly
      * at the logo's edge. A picture without a plate of one colour stays as it is (null on failure).
      */
-    private fun withoutPlate(source: Bitmap, width: Int, height: Int): Bitmap? = runCatching {
+    private fun withoutPlate(source: Bitmap, width: Int, height: Int): Bitmap? = HookDiagnostics.attempt(TAG, "shortcut picture without its plate") {
         val readable = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
         val bitmap = Bitmap.createScaledBitmap(readable, width, height, true).let { if (it.isMutable && it !== readable) it else it.copy(Bitmap.Config.ARGB_8888, true) }
         if (readable !== source) readable.recycle()
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val plate = plateColour(pixels, width, height) ?: return@runCatching bitmap
+        val plate = plateColour(pixels, width, height) ?: return@attempt bitmap
         for (i in pixels.indices) {
             val c = pixels[i]
             val alpha = c ushr 24
@@ -218,7 +218,7 @@ internal object ShortcutResize {
         }
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         bitmap
-    }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "shortcut picture without its plate", it) }.getOrNull()
+    }
 
     /**
      * The plate's colour: what lies along the picture's edges a little inside (the middle of each

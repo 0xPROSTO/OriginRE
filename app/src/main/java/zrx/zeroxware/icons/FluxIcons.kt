@@ -100,7 +100,7 @@ internal object FluxIcons {
      * The Flux icon over vivo's [original] bitmap, at its size: the shape stands where vivo's
      * plate stands, [look]'s size to vivo's as OnePlus's size to its default.
      */
-    fun render(context: Context, original: Bitmap, component: ComponentName, look: Look): Bitmap? = runCatching {
+    fun render(context: Context, original: Bitmap, component: ComponentName, look: Look): Bitmap? = HookDiagnostics.attempt("FluxIcons", "render ${component.flattenToShortString()}") {
         val width = original.width
         val height = original.height
         if (width <= 0 || height <= 0) return null
@@ -118,7 +118,7 @@ internal object FluxIcons {
         canvas.restoreToCount(layer)
         mask.recycle()
         result
-    }.onFailure { HookDiagnostics.event("FluxIcons", "CALLBACK_ERROR", "render ${component.flattenToShortString()}", it) }.getOrNull()
+    }
 
     /** The box of the shape on vivo's [plate], [grow] times its size: a square plate's longer side both ways, else the plate itself. */
     private fun shapeBox(plate: Rect, grow: Float): RectF {

@@ -70,8 +70,8 @@ import zrx.zeroxware.app.UiState
 import zrx.zeroxware.app.Values
 import zrx.zeroxware.app.inset
 import zrx.zeroxware.app.on
-import zrx.zeroxware.app.t
 import zrx.zeroxware.app.row
+import zrx.zeroxware.app.t
 import zrx.zeroxware.app.text
 
 /** How the home screen's icons look. Only one look is in use at a time; the icon page chooses it. */

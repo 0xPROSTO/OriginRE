@@ -153,7 +153,7 @@ object ThemedIcons {
      */
     internal fun renderGlassFlux(
         context: Context, original: Bitmap, component: ComponentName, scale: Float, style: FluxIcons.GlassStyle, tint: PlateTint = PlateTint.GLASS
-    ): Bitmap? = runCatching {
+    ): Bitmap? = HookDiagnostics.attempt("ThemedIcons", "glass Flux ${component.flattenToShortString()}") {
         val plate = GlassPlate.of(original) ?: return null
         val bounds = plate.bounds
         val half = plate.side * scaled(scale) / 2f
@@ -174,7 +174,7 @@ object ThemedIcons {
         glyph.recycle()
         plate.register(result)
         result
-    }.onFailure { HookDiagnostics.event("ThemedIcons", "CALLBACK_ERROR", "glass Flux ${component.flattenToShortString()}", it) }.getOrNull()
+    }
 
     /**
      * Graphite for vivo's coloured extras on glass icons (notification dots, shortcut badges):

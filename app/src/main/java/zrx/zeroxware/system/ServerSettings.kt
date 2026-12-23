@@ -1,7 +1,6 @@
 package zrx.zeroxware.system
 
 import android.content.Context
-import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -15,6 +14,7 @@ import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * `Settings.Global` switches in system_server, which has no Application for [SettingCache].
@@ -83,13 +83,13 @@ internal object ServerSettings {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val phase = param.args.lastOrNull() as? Int ?: return
                 if (phase < PHASE_ACTIVITY_MANAGER_READY || ready != null) return
-                runCatching {
+                HookDiagnostics.attempt("ServerSettings", "boot phase $phase") {
                     val context = systemContext() ?: return
                     ready = context
                     keys.forEach { (key, entry) -> load(context, key, entry, true) }
                     HookDiagnostics.event("ServerSettings", "APPLIED", "settings read at boot phase $phase: ${values.keys.sorted()}")
                     mark(context)
-                }.onFailure { HookDiagnostics.event("ServerSettings", "CALLBACK_ERROR", "boot phase $phase", it) }
+                }
             }
         })
         if (done.isEmpty()) HookDiagnostics.event("ServerSettings", "UNSUPPORTED_SIGNATURE", "$SERVICE_MANAGER#startBootPhase")
@@ -105,14 +105,12 @@ internal object ServerSettings {
 
     private fun load(context: Context, key: String, entry: Key, notify: Boolean) {
         if (observed.add(key)) runCatching {
-            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(key), false, object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) = load(context, key, entry, false)
-            })
+            context.contentResolver.onGlobalChange(key) { load(context, key, entry, false) }
         }.onFailure { observed.remove(key); HookDiagnostics.event("ServerSettings", "NOT_APPLIED", "observe $key", it) }
         val value = read(context, key, entry.default)
         val before = values.put(key, value)
         if (notify || before != value) entry.listeners.forEach { listener ->
-            runCatching { listener(value) }.onFailure { HookDiagnostics.event("ServerSettings", "CALLBACK_ERROR", key, it) }
+            HookDiagnostics.attempt("ServerSettings", key) { listener(value) }
         }
     }
 

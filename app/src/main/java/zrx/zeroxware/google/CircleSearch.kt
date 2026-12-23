@@ -3,10 +3,7 @@ package zrx.zeroxware.google
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.database.ContentObserver
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.view.MotionEvent
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
@@ -20,6 +17,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.onGlobalChange
 import zrx.zeroxware.system.ServerSettings
 
 /**
@@ -125,15 +123,15 @@ object CircleSearch {
     }
 
     /** `SystemServiceManager.startService(Class)`, on system_server's main thread; skipped once the service runs. */
-    private fun startService(loader: ClassLoader, service: Class<*>) = runCatching {
+    private fun startService(loader: ClassLoader, service: Class<*>) = HookDiagnostics.attempt(FEATURE, "start contextual search service") {
         val registry = Class.forName("android.os.ServiceManager")
-        if (registry.getMethod("checkService", String::class.java).invoke(null, SERVICE) != null) return@runCatching
+        if (registry.getMethod("checkService", String::class.java).invoke(null, SERVICE) != null) return@attempt
         val manager = loader.loadClass(SERVICE_MANAGER)
         val services = loader.loadClass("com.android.server.LocalServices").getMethod("getService", Class::class.java).invoke(null, manager)
-            ?: return@runCatching HookDiagnostics.event(FEATURE, "NOT_APPLIED", "no SystemServiceManager in LocalServices")
+            ?: return@attempt HookDiagnostics.event(FEATURE, "NOT_APPLIED", "no SystemServiceManager in LocalServices")
         manager.getMethod("startService", Class::class.java).invoke(services, service)
         HookDiagnostics.applied(FEATURE, "contextual search service started")
-    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "start contextual search service", it) }
+    }
 
     private fun googleResolves(context: Context) = runCatching {
         context.packageManager.queryIntentActivities(Intent(ACTION).setPackage(GOOGLE), PackageManager.MATCH_ALL).isNotEmpty()
@@ -229,15 +227,15 @@ object CircleSearch {
     }
 
     /** `new ContextualSearchManager()` looks the service up again: the cached system service keeps a missing binder. */
-    private fun start(context: Context, entry: Int) = runCatching {
+    private fun start(context: Context, entry: Int) = HookDiagnostics.attempt(FEATURE, "start Circle to Search in ${context.packageName}") {
         val type = Class.forName("android.app.contextualsearch.ContextualSearchManager")
         val manager = type.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
         val binder = type.getDeclaredField("mService").apply { isAccessible = true }.get(manager)
-        if (binder == null) return@runCatching HookDiagnostics.event(FEATURE, "NOT_APPLIED",
+        if (binder == null) return@attempt HookDiagnostics.event(FEATURE, "NOT_APPLIED",
             "no contextual search service: System Framework not in the module's scope, or not restarted since", once = false)
         type.getMethod("startContextualSearch", Int::class.javaPrimitiveType).invoke(manager, entry)
         HookDiagnostics.applied(FEATURE, "Circle to Search started (entrypoint $entry)")
-    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "start Circle to Search in ${context.packageName}", it) }
+    }
 
     // ------------------------------------------------------------------ Google app
 
@@ -298,23 +296,20 @@ object CircleSearch {
         }
         apply()
         runCatching {
-            val observer = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(selfChange: Boolean) = apply() }
-            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false, observer)
-            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING_PIXEL), false, observer)
-            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(HookDiagnostics.killSwitch(FEATURE)), false, observer)
+            context.contentResolver.onGlobalChange(SETTING, SETTING_PIXEL, HookDiagnostics.killSwitch(FEATURE)) { apply() }
         }.onFailure { HookDiagnostics.event(FEATURE, "NOT_APPLIED", "observe switches in the Google app", it) }
     }
 
-    @Synchronized private fun spoof(on: Boolean) = runCatching {
+    @Synchronized private fun spoof(on: Boolean) = HookDiagnostics.attempt(FEATURE, "Build fields") {
         for ((name, value) in PIXEL) {
             val field = Build::class.java.getDeclaredField(name).apply { isAccessible = true }
             if (name !in real) real[name] = field.get(null) as? String ?: continue
             val want = if (on) value else real[name]
             setStatic(field, want)
-            if (field.get(null) != want) return@runCatching HookDiagnostics.event(FEATURE, "NOT_APPLIED", "Build.$name still ${field.get(null)}")
+            if (field.get(null) != want) return@attempt HookDiagnostics.event(FEATURE, "NOT_APPLIED", "Build.$name still ${field.get(null)}")
         }
         if (on) HookDiagnostics.applied(FEATURE, "Google app sees a Pixel")
-    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "Build fields", it) }
+    }
 
     /**
      * ART on Android 17 refuses to set a static final field even when it is accessible, as the JDK

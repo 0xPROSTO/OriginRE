@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -20,6 +19,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * Highlights that follow the phone, like iOS 26's glass: the light edge of vivo's glass stays lit
@@ -127,9 +127,7 @@ internal object GlassMotion {
                 push(0f)
             }
         }
-        app.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false, object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) = update()
-        })
+        app.contentResolver.onGlobalChange(SETTING, handler = handler) { update() }
         app.registerReceiver(object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = update()
         }, IntentFilter(Intent.ACTION_SCREEN_ON).apply {

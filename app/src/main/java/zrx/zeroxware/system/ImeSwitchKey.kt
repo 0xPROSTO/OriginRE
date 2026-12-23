@@ -2,7 +2,6 @@ package zrx.zeroxware.system
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -10,7 +9,6 @@ import android.inputmethodservice.InputMethodService
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.PixelCopy
 import android.view.View
@@ -117,17 +115,19 @@ object ImeSwitchKey {
             val service = parent?.let(navService::get) ?: return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "globe not linked to its bar after relayout")
             setService.invoke(parent, service)
         }
+        fun layOutAgain(bar: View) = HookDiagnostics.attempt(FEATURE, "button swap relayout") {
+            clearViews.invoke(bar)
+            // A null layout makes inflateLayout ask getDefaultLayout, the hook below, again.
+            inflateLayout.invoke(bar, *arrayOf<Any?>(null))
+            relink(bar)
+        }
         val hooked = HookBridge.hookAllMethods(inflater, "getDefaultLayout", object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
                 val layout = param.result as? String ?: return
                 val view = param.thisObject as? View ?: return
                 inflaters[view] = true
-                watchSwap(view) {
-                    // A null layout makes inflateLayout ask getDefaultLayout, this hook, again.
-                    for (bar in inflaters.keys.toList()) runCatching { clearViews.invoke(bar); inflateLayout.invoke(bar, *arrayOf<Any?>(null)); relink(bar) }
-                        .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "button swap relayout", it) }
-                }
-                if (swapOn != true) return
+                if (!watchingSwap) watchingSwap = SettingCache.onChange(SETTING_SWAP) { inflaters.keys.toList().forEach(::layOutAgain) }
+                if (!SettingCache.on(SETTING_SWAP)) return
                 val groups = layout.split(';')
                 if (groups.size != 3) return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "bar layout $layout")
                 param.result = "${groups[2]};${groups[1]};${groups[0]}"
@@ -140,26 +140,7 @@ object ImeSwitchKey {
     /** The keyboard bars' layout views of this process (main thread only). */
     private val inflaters = WeakHashMap<View, Boolean>()
 
-    /** [SETTING_SWAP], read by the observer itself: [SettingCache]'s own may not have run yet. */
-    @Volatile private var swapOn: Boolean? = null
-
-    /** Reads [SETTING_SWAP] once and lays the bars out again on each change (main thread). */
-    private fun watchSwap(view: View, relayout: () -> Unit) {
-        if (swapOn != null) return
-        val resolver = view.context.contentResolver
-        fun read() = runCatching { Settings.Global.getInt(resolver, SETTING_SWAP, 0) == 1 }.getOrDefault(false)
-        swapOn = read()
-        runCatching {
-            resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_SWAP), false, object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    val now = read()
-                    if (now == swapOn) return
-                    swapOn = now
-                    relayout()
-                }
-            })
-        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_APPLIED", "observe $SETTING_SWAP", it) }
-    }
+    private var watchingSwap = false
 
     /**
      * The bar's buttons (globe, hide) are dark or light by vivo's `NavigationBarController

@@ -10,10 +10,10 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.ui.graphics.vector.ImageVector
 import zrx.zeroxware.applaunch.AppLaunchMotion
-import zrx.zeroxware.glass.GlassMotion
-import zrx.zeroxware.glass.GlassShader
 import zrx.zeroxware.glass.AppleTheme
+import zrx.zeroxware.glass.GlassMotion
 import zrx.zeroxware.glass.GlassSettings
+import zrx.zeroxware.glass.GlassShader
 import zrx.zeroxware.google.CircleSearch
 import zrx.zeroxware.google.FcmWake
 import zrx.zeroxware.google.GmsGlobal
@@ -36,9 +36,9 @@ import zrx.zeroxware.launcher.IconJiggle
 import zrx.zeroxware.launcher.ShakeToFall
 import zrx.zeroxware.launcher.ShortcutResize
 import zrx.zeroxware.notificationcenter.ClearAllButton
-import zrx.zeroxware.notificationcenter.SheetLock
 import zrx.zeroxware.notificationcenter.CoverSheet
 import zrx.zeroxware.notificationcenter.SheetList
+import zrx.zeroxware.notificationcenter.SheetLock
 import zrx.zeroxware.system.EdgeKeys
 import zrx.zeroxware.system.ImeSwitchKey
 import zrx.zeroxware.system.SoftRebootSlide

@@ -2,7 +2,6 @@ package zrx.zeroxware.island
 
 import android.content.Context
 import android.content.res.Configuration
-import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -16,6 +15,7 @@ import zrx.zeroxware.core.ClassWatcher
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * Moves the island up or down by whole pixels. vivo lays its island window (`SmartIsland`,
@@ -94,13 +94,10 @@ object IslandOffset {
         val first = observing.compareAndSet(false, true)
         listeners.add(onChange)
         if (!first) return
-        app.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false,
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    offset = read(app)
-                    synchronized(listeners) { listeners.toList() }.forEach { runCatching(it) }
-                }
-            })
+        app.contentResolver.onGlobalChange(SETTING) {
+            offset = read(app)
+            synchronized(listeners) { listeners.toList() }.forEach { runCatching(it) }
+        }
     }
 
     fun current(): Int = offset

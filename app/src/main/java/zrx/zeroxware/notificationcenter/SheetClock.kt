@@ -232,14 +232,14 @@ internal object SheetClock {
     /** Opens vivo's clock or calendar. */
     fun open(context: Context, part: ClockPart) {
         val name = part.name.lowercase()
-        val intent = runCatching {
+        val intent = HookDiagnostics.attempt(CoverSheet.FEATURE, "$name intent") {
             val apps = context.packageManager
             when (part) {
                 ClockPart.TIME -> apps.getLaunchIntentForPackage(CLOCK_APP) ?: Intent(AlarmClock.ACTION_SHOW_ALARMS)
                 ClockPart.DATE -> apps.getLaunchIntentForPackage(CALENDAR_APP) ?: Intent(Intent.ACTION_VIEW,
                     CalendarContract.CONTENT_URI.buildUpon().appendPath("time").appendPath(System.currentTimeMillis().toString()).build())
             }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "$name intent", it) }.getOrNull() ?: return
+        } ?: return
         SystemUiAccess.start(context, intent, name)
     }
 

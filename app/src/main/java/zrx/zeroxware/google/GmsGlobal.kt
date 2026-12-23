@@ -73,12 +73,12 @@ object GmsGlobal {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val slice = param.result ?: return
                     if (param.throwable != null || !active() || !fromGms()) return
-                    runCatching {
+                    HookDiagnostics.attempt(FEATURE, "getSystemAvailableFeatures") {
                         // ParceledListSlice is hidden from the SDK; its list is the server's own, made per call.
                         @Suppress("UNCHECKED_CAST")
                         val features = slice.javaClass.getMethod("getList").invoke(slice) as MutableList<Any?>
                         if (features.removeAll { (it as? FeatureInfo)?.name == CHINA }) HookDiagnostics.applied(FEATURE, "$CHINA left out of the feature list for Play services")
-                    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "getSystemAvailableFeatures", it) }
+                    }
                 }
             })
         }.getOrDefault(emptySet())
@@ -117,11 +117,11 @@ object GmsGlobal {
         restartGms(context, now)
     }
 
-    private fun restartGms(context: Context, on: Boolean) = runCatching {
-        val id = gmsAppId.takeIf { it >= 0 } ?: resolveGms() ?: return@runCatching
-        val manager = context.getSystemService(ActivityManager::class.java) ?: return@runCatching
+    private fun restartGms(context: Context, on: Boolean) = HookDiagnostics.attempt(FEATURE, "restart Play services") {
+        val id = gmsAppId.takeIf { it >= 0 } ?: resolveGms() ?: return@attempt
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return@attempt
         val processes = manager.runningAppProcesses.orEmpty().filter { it.uid % PER_USER_RANGE == id }
         processes.forEach { Process.killProcess(it.pid) }
         HookDiagnostics.applied(FEATURE, "China mode ${if (on) "off" else "on"}: Play services restarted (${processes.joinToString { it.processName }})")
-    }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "restart Play services", it) }
+    }
 }

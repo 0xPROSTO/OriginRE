@@ -129,8 +129,7 @@ internal object SheetTouch {
     /** vivo gets a cancel for the touch in [event]: the shade window passes it on to everything it sent the touch to. */
     private fun cancelVivo(window: View, event: MotionEvent) {
         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
-        runCatching { window.dispatchTouchEvent(cancel) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "cancel", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "cancel") { window.dispatchTouchEvent(cancel) }
         cancel.recycle()
     }
 
@@ -138,9 +137,7 @@ internal object SheetTouch {
     private fun shifted(window: View, event: MotionEvent, dx: Float): Boolean? {
         val moved = MotionEvent.obtain(event).apply { offsetLocation(dx, 0f) }
         // The hook skips its own reentry: the moved copy goes to vivo as it is.
-        return runCatching { window.dispatchTouchEvent(moved) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "touch beside the cards", it) }
-            .getOrNull()
+        return HookDiagnostics.attempt(CoverSheet.FEATURE, "touch beside the cards") { window.dispatchTouchEvent(moved) }
             .also { moved.recycle() }
     }
 

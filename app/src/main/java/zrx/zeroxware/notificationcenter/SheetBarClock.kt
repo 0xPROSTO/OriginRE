@@ -77,9 +77,9 @@ internal object SheetBarClock {
     /** A sheet comes over [shade]; [lock]: in the lock screen look. */
     fun show(shade: View, lock: Boolean) {
         val shadeRoot = shade.rootView as? ViewGroup ?: return
-        val own = runCatching {
+        val own = HookDiagnostics.optional(CoverSheet.FEATURE, "status bar clock") {
             SystemUiAccess.dependency(SPLIT_STATUS_BAR)?.let { it.javaClass.getField("mClock").get(it) as? View }
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "status bar clock", it) }.getOrNull()
+        }
         if (own == null) {
             detach()
             return
@@ -98,10 +98,10 @@ internal object SheetBarClock {
             barRoot.viewTreeObserver.addOnDrawListener(barDrew)
             bar = WeakReference(barRoot)
         }
-        if (island == null) runCatching {
+        if (island == null) HookDiagnostics.optional(CoverSheet.FEATURE, "island clock hiding") {
             island = SystemUiAccess.dependency(ISLAND_POLICY)
             islandHides = island?.javaClass?.getField("mStatusBarHideForIsland")
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "island clock hiding", it) }
+        }
         alpha = 1f
         share = 0f
         carrier = if (lock) SheetLock.carrier()?.let(::WeakReference) else null

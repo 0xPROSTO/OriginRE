@@ -4,12 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.provider.Settings
 import android.view.View
 import java.lang.reflect.Method
 import zrx.zeroxware.app.TYPED_MAX
@@ -17,6 +15,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.HookRouter
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * Look of vivo's glass material wherever it is drawn in a hooked process: the white edge strokes
@@ -229,12 +228,9 @@ internal object GlassStyleHook {
         val app = context.applicationContext ?: context
         val main = Handler(Looper.getMainLooper())
         if (inSystemUi() || inLauncher()) {
-            main.post { runCatching { GlassMotion.start(context) }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "glass motion", it) } }
+            main.post { HookDiagnostics.attempt(FEATURE, "glass motion") { GlassMotion.start(context) } }
         }
-        val observer = object : ContentObserver(main) {
-            override fun onChange(selfChange: Boolean) = restyle()
-        }
-        GlassSettings.KEYS.forEach { app.contentResolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer) }
+        app.contentResolver.onGlobalChange(*GlassSettings.KEYS.toTypedArray(), handler = main) { restyle() }
         // Battery saver on or off changes the glass the shader draws.
         runCatching {
             app.registerReceiver(object : BroadcastReceiver() {

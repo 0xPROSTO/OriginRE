@@ -1,16 +1,10 @@
 package zrx.zeroxware.launcher
 
-import android.content.Context
-import android.database.ContentObserver
 import android.graphics.drawable.Drawable
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
@@ -43,7 +37,7 @@ internal object HomeDeclutter {
 
     /** Each folder corner's plate as vivo set it, to put back when the setting goes off. */
     private val plates = Collections.synchronizedMap(WeakHashMap<View, Drawable?>())
-    private val observing = AtomicBoolean(false)
+    private var observing = false
 
     fun install(loader: ClassLoader) {
         runCatching { installBadge(loader) }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "shortcut badge", it) }
@@ -76,7 +70,7 @@ internal object HomeDeclutter {
             override fun afterSafe(param: MethodHookParam) {
                 val view = param.thisObject as? View ?: return
                 plates[view] = param.args[0] as? Drawable
-                observe(view.context.applicationContext)
+                observe()
                 if (view.background != null && SettingCache.on(SETTING_FOLDER_PLATE)) {
                     view.background = null
                     HookDiagnostics.applied(TAG, "folder plate off")
@@ -86,22 +80,13 @@ internal object HomeDeclutter {
     }
 
     /** Puts the plates back, or takes them away, when the setting changes. */
-    private fun observe(context: Context) {
-        if (!observing.compareAndSet(false, true)) return
-        val resolver = context.contentResolver
-        runCatching {
-            resolver.registerContentObserver(Settings.Global.getUriFor(SETTING_FOLDER_PLATE), false,
-                object : ContentObserver(Handler(Looper.getMainLooper())) {
-                    override fun onChange(selfChange: Boolean) {
-                        val hide = Settings.Global.getInt(resolver, SETTING_FOLDER_PLATE, 0) == 1
-                        val live = synchronized(plates) { plates.entries.map { it.key to it.value } }
-                        live.forEach { (view, plate) -> view.background = if (hide) null else plate }
-                        HookDiagnostics.event(TAG, "APPLIED", "folder plates ${if (hide) "off" else "back"}: ${live.size}", once = false)
-                    }
-                })
-        }.onFailure {
-            observing.set(false)
-            HookDiagnostics.event(TAG, "NOT_APPLIED", "observe $SETTING_FOLDER_PLATE", it)
+    private fun observe() {
+        if (observing) return
+        observing = SettingCache.onChange(SETTING_FOLDER_PLATE) {
+            val hide = SettingCache.on(SETTING_FOLDER_PLATE)
+            val live = synchronized(plates) { plates.entries.map { it.key to it.value } }
+            live.forEach { (view, plate) -> view.background = if (hide) null else plate }
+            HookDiagnostics.event(TAG, "APPLIED", "folder plates ${if (hide) "off" else "back"}: ${live.size}", once = false)
         }
     }
 }

@@ -141,9 +141,8 @@ internal class YandexRoute private constructor(
 
         private fun inflate(app: Application, remote: RemoteViews?): Map<String, View> {
             if (remote == null) return emptyMap()
-            val root = runCatching { remote.apply(app, FrameLayout(app)) }
-                .onFailure { HookDiagnostics.event(YandexMapsIsland.FEATURE, "CALLBACK_ERROR", "inflate RemoteViews", it) }
-                .getOrNull() ?: return emptyMap()
+            val root = HookDiagnostics.attempt(YandexMapsIsland.FEATURE, "inflate RemoteViews") { remote.apply(app, FrameLayout(app)) }
+                ?: return emptyMap()
             return HashMap<String, View>(24).also { collectVisible(root, it) }
         }
 

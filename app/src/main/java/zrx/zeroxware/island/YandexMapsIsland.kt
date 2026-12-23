@@ -145,11 +145,11 @@ internal object YandexMapsIsland {
     }
 
     private fun deleteCard(loader: ClassLoader, key: String) {
-        runCatching {
+        HookDiagnostics.attempt(FEATURE, "delete nav card") {
             val policy = HookDiagnostics.findClass(Island.POLICY, false, loader)
             policy.diagnosticMethod("sendIslandDelete", String::class.java).apply { isAccessible = true }.invoke(null, key)
             HookDiagnostics.applied(FEATURE, "nav card removed")
-        }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "delete nav card", it) }
+        }
     }
 
     /** The maneuver arrow in the collapsed island goes without vivo's rounded frame for app icons. */

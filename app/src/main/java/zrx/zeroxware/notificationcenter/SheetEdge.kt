@@ -67,10 +67,8 @@ internal object SheetEdge {
         val made = monitor
         receiver = null
         monitor = null
-        runCatching { events?.javaClass?.getMethod("dispose")?.invoke(events) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "bottom edge receiver", it) }
-        runCatching { made?.javaClass?.getMethod("dispose")?.invoke(made) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "bottom edge monitor", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "bottom edge receiver") { events?.javaClass?.getMethod("dispose")?.invoke(events) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "bottom edge monitor") { made?.javaClass?.getMethod("dispose")?.invoke(made) }
     }
 
     private fun touch(event: MotionEvent) {

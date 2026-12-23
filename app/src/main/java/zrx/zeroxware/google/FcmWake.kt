@@ -49,7 +49,7 @@ object FcmWake {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (!ServerSettings.on(SETTING) || ServerSettings.on(HookDiagnostics.killSwitch(FEATURE))) return
                 val record = param.args.getOrNull(0) ?: return
-                runCatching {
+                HookDiagnostics.attempt(FEATURE, "filterBroadcastIfNeed") {
                     val intent = field(record, "intent", intentField) { intentField = it }.get(record) as? Intent ?: return
                     if (intent.action != RECEIVE) return
                     val uid = field(record, "callingUid", uidField) { uidField = it }.getInt(record)
@@ -57,7 +57,7 @@ object FcmWake {
                     param.result = false
                     val target = (param.args.getOrNull(1) as? ResolveInfo)?.activityInfo?.packageName
                     HookDiagnostics.applied(FEATURE, "push from Play services starts $target")
-                }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "filterBroadcastIfNeed", it) }
+                }
             }
         })
         if (hooks.isEmpty()) HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$FILTER#filterBroadcastIfNeed")

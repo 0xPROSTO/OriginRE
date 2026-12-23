@@ -75,7 +75,7 @@ internal object SheetExit {
 
     fun install(loader: ClassLoader) {
         this.loader = loader
-        runCatching {
+        HookDiagnostics.optional("SheetExit", "shell task organizer") {
             val type = HookDiagnostics.findClass(ORGANIZER, false, loader)
             // Made as SystemUI starts; the task changes catch it too, should the module come later.
             val keep = object : DiagnosticHook() {
@@ -85,7 +85,7 @@ internal object SheetExit {
             }
             HookBridge.hookAllConstructors(type, keep)
             HookBridge.hookAllMethods(type, "onTaskInfoChanged", keep)
-        }.onFailure { HookDiagnostics.event("SheetExit", "NOT_FOUND", "shell task organizer", it) }
+        }
     }
 
     /**
@@ -112,27 +112,27 @@ internal object SheetExit {
     private class Task(val id: Int, val home: Boolean, val standard: Boolean, val fullscreen: Boolean)
 
     /** The task with focus: under the sheet, which takes no focus from it. */
-    private fun focused(): Task? = runCatching {
+    private fun focused(): Task? = HookDiagnostics.attempt("SheetExit", "focused task") {
         val info = (organizer ?: return null).fieldValue("mLastFocusedTaskInfo") as? ActivityManager.RunningTaskInfo ?: return null
         val type = call(info, "getActivityType") as? Int ?: info.fieldValue("topActivityType") as? Int ?: return null
         val mode = call(info, "getWindowingMode") as? Int
         Task(info.taskId, type == ACTIVITY_TYPE_HOME, type == ACTIVITY_TYPE_STANDARD, mode == WINDOWING_MODE_FULLSCREEN)
-    }.onFailure { HookDiagnostics.event("SheetExit", "CALLBACK_ERROR", "focused task", it) }.getOrNull()
+    }
 
     private fun launcher(velocity: Float) {
-        val callbacks = runCatching {
+        val callbacks = HookDiagnostics.attempt("SheetExit", "launcher callbacks") {
             val list = HookDiagnostics.findClass(LAUNCHER_ANIM, false, loader ?: return).getField("callbackList").get(null) as java.util.ArrayList<*>
             val user = runCatching { ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int }.getOrDefault(0)
             synchronized(list) { list.toList() }
                 .filter { it!!.fieldValue("userId") == user }
                 .mapNotNull { info -> info!!.fieldValue("callback")?.let { it to (info.fieldValue("version") as? Int ?: 1) } }
-        }.onFailure { HookDiagnostics.event("SheetExit", "CALLBACK_ERROR", "launcher callbacks", it) }.getOrNull()
+        }
         if (callbacks.isNullOrEmpty()) {
             HookDiagnostics.event("SheetExit", "NOT_APPLIED", "the launcher has no unlock callback")
             return
         }
         worker.execute {
-            for ((callback, version) in callbacks) runCatching {
+            for ((callback, version) in callbacks) HookDiagnostics.attempt("SheetExit", "launcher unlock animation") {
                 val type = callback.javaClass
                 if (version >= WITH_ARGS) {
                     val args = Bundle().apply { putFloat("swipe_velocity", velocity) }
@@ -141,7 +141,7 @@ internal object SheetExit {
                     type.getMethod("prepareForUnlock", Int::class.javaPrimitiveType).invoke(callback, SCENE_SWIPE)
                 }
                 type.getMethod("startUnlockAnimation", Long::class.javaPrimitiveType, Long::class.javaPrimitiveType).invoke(callback, 0L, 0L)
-            }.onFailure { HookDiagnostics.event("SheetExit", "CALLBACK_ERROR", "launcher unlock animation", it) }
+            }
         }
         HookDiagnostics.applied("SheetExit", "launcher unlock animation")
     }

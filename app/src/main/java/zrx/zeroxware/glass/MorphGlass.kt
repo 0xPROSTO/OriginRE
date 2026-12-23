@@ -76,12 +76,12 @@ internal object MorphGlass {
     private fun blurBehind(layer: SurfaceControl, radius: Int) {
         val setter = blurRadiusSetter ?: return
         if (!layer.isValid) return
-        runCatching {
+        HookDiagnostics.attempt(TAG, "blur behind the morph") {
             SurfaceControl.Transaction().use { transaction ->
                 setter.invoke(transaction, layer, radius)
                 transaction.apply()
             }
-        }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "blur behind the morph", it) }
+        }
     }
 
     /**
@@ -103,15 +103,15 @@ internal object MorphGlass {
         }
         val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
         val picture = (iconOf(view) as? BitmapDrawable)?.bitmap
-        runCatching {
+        HookDiagnostics.attempt(TAG, "copy the live glass") {
             val request = PixelCopy.Request.Builder.ofWindow(view).setSourceRect(rect).setDestinationBitmap(bitmap).build()
             PixelCopy.request(request, copier) { result ->
-                runCatching {
+                HookDiagnostics.attempt(TAG, "keep the live glass copy") {
                     if (result.status == PixelCopy.SUCCESS) keep(view, bitmap, key, picture)
                     else HookDiagnostics.event(TAG, "SNAPSHOT", "copy failed: ${result.status}")
-                }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "keep the live glass copy", it) }
+                }
             }
-        }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "copy the live glass", it) }
+        }
     }
 
     private fun inWindow(view: View, region: RectF): Rect {

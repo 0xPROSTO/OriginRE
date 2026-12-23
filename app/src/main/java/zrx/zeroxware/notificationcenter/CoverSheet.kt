@@ -233,7 +233,7 @@ internal object CoverSheet {
 
     /** vivo says when the panel is fully collapsed, also when it is hidden at once (no blur update then). */
     private fun hookPanelState(loader: ClassLoader) {
-        runCatching {
+        HookDiagnostics.optional(FEATURE, "panel state") {
             val state = HookDiagnostics.findClass(VivoPanel.HOLDER_STATE, false, loader)
             HookBridge.hookMethod(state.diagnosticMethod("setPanelViewState", Int::class.javaPrimitiveType), object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) {
@@ -243,11 +243,11 @@ internal object CoverSheet {
                     if (leaving && panel?.let(ControlCenter::sliding) != true) reset() else schedule()
                 }
             })
-        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "panel state", it) }
+        }
     }
 
     private fun hookTouches(loader: ClassLoader) {
-        runCatching {
+        HookDiagnostics.optional(FEATURE, "shade window touches") {
             val window = HookDiagnostics.findClass(SHADE_WINDOW, false, loader)
             HookBridge.hookMethod(window.diagnosticMethod("dispatchTouchEvent", MotionEvent::class.java), object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
@@ -256,7 +256,7 @@ internal object CoverSheet {
                     SheetTouch.dispatch(view, event)?.let { param.result = it }
                 }
             })
-        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "shade window touches", it) }
+        }
     }
 
     fun landscape(view: View) = view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE

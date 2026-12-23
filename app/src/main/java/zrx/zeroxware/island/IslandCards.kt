@@ -12,7 +12,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
@@ -37,6 +36,7 @@ import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.R
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.onGlobalChange
 import zrx.zeroxware.icons.IconArt
 import zrx.zeroxware.systemui.SystemNotices
 
@@ -188,12 +188,7 @@ internal object IslandCards {
         // [TorchCard] lives in vivo's island process and keeps a stepless brightness only as the
         // finger lifts, with no coarse level change after it: the setting it writes is the sign.
         if (torchLevelWatch.compareAndSet(false, true)) guard("torch level setting") {
-            app.contentResolver.registerContentObserver(Settings.Global.getUriFor(torch.levelSetting), false,
-                object : ContentObserver(handler) {
-                    override fun onChange(selfChange: Boolean) {
-                        repostTorch?.invoke()
-                    }
-                })
+            app.contentResolver.onGlobalChange(torch.levelSetting, handler = handler) { repostTorch?.invoke() }
         }
         guard("torch callback") { torch.listen(callback, handler) }
     }
@@ -378,8 +373,7 @@ internal object IslandCards {
                     return
                 }
             }
-            val clip = runCatching { clipboard.primaryClip }
-                .onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "clipboard read", it) }.getOrNull()
+            val clip = HookDiagnostics.attempt(TAG, "clipboard read") { clipboard.primaryClip }
             // A locked phone keeps the clip to itself (null): the card then only says it was copied.
             val preview = clip?.let { SystemNotices.preview(app, it) } ?: "Скопировано в буфер обмена"
             val title = SystemNotices.clipSource(clipboard)?.let { "Скопировано из «${SystemNotices.appLabel(app, it)}»" } ?: "Скопировано"
@@ -418,10 +412,10 @@ internal object IslandCards {
         }
 
         /** [pkg]'s launcher icon as a bitmap the island can show. */
-        private fun appIcon(pkg: String): Icon? = runCatching {
+        private fun appIcon(pkg: String): Icon? = HookDiagnostics.attempt(TAG, "icon of $pkg") {
             val size = (app.resources.displayMetrics.density * APP_ICON_DP).toInt().coerceAtLeast(1)
             Icon.createWithBitmap(coverIcon(lightIcon(pkg) ?: app.packageManager.getApplicationIcon(pkg), size))
-        }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "icon of $pkg", it) }.getOrNull()
+        }
 
         /**
          * [pkg]'s icon from its day resources. SystemUI runs in night mode, where Google's adaptive

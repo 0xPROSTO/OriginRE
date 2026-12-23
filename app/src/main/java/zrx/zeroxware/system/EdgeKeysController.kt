@@ -143,8 +143,7 @@ internal class EdgeKeysController(private val context: Context) {
         val view = overlay ?: return@post
         overlay = null
         view.clear()
-        runCatching { context.getSystemService(WindowManager::class.java).removeViewImmediate(view) }
-            .onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "remove dents on sleep", it) }
+        HookDiagnostics.attempt("EdgeKeys", "remove dents on sleep") { context.getSystemService(WindowManager::class.java).removeViewImmediate(view) }
     }
 
     private fun onSetting(name: String?) {
@@ -220,7 +219,7 @@ internal class EdgeKeysController(private val context: Context) {
      * vivo sleeps on the power key's release unless its gesture detector dropped the press, which
      * it does when another key goes down meanwhile. KEYCODE_UNKNOWN is that key: nothing binds it.
      */
-    private fun dropPowerGesture() = runCatching {
+    private fun dropPowerGesture() = HookDiagnostics.attempt("EdgeKeys", "drop power gesture") {
         val input = context.getSystemService(InputManager::class.java)
         val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
         val time = SystemClock.uptimeMillis()
@@ -230,7 +229,7 @@ internal class EdgeKeysController(private val context: Context) {
             inject.invoke(input, event, INJECT_ASYNC)
         }
         HookDiagnostics.applied("EdgeKeys", "power gesture dropped for assistant")
-    }.onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "drop power gesture", it) }
+    }
 
     /**
      * On the lock screen vivo has no long press, so the release after the assistant opened still
@@ -240,10 +239,10 @@ internal class EdgeKeysController(private val context: Context) {
         if (SystemClock.uptimeMillis() - assistantAt > ASSIST_SLEEP_GRACE_MS) return
         assistantAt = 0L
         main.post {
-            runCatching {
+            HookDiagnostics.attempt("EdgeKeys", "assistant wake") {
                 PowerManager::class.java.getMethod("wakeUp", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
                     .invoke(context.getSystemService(PowerManager::class.java), SystemClock.uptimeMillis(), WAKE_REASON_APPLICATION, "zeroxware:assistant")
-            }.onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "assistant wake", it) }
+            }
             main.postDelayed({ openAssistant(); assistantAt = 0L }, 350L)
         }
     }
@@ -256,9 +255,9 @@ internal class EdgeKeysController(private val context: Context) {
         val viaManager = manager != null && runCatching {
             manager.javaClass.getMethod("startAssist", Bundle::class.java).invoke(manager, extras)
         }.onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "startAssist", it) }.isSuccess
-        if (!viaManager) runCatching {
+        if (!viaManager) HookDiagnostics.attempt("EdgeKeys", "assist intent") {
             context.startActivity(Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtras(extras))
-        }.onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "assist intent", it) }
+        }
         HookDiagnostics.applied("EdgeKeys", "assistant opened by power hold (manager=${manager != null})")
     }
 

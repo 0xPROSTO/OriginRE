@@ -38,7 +38,7 @@ internal object VivoPanel {
         val expandAgain = optional("runFlingDragHeightAnimation") { vivo.getMethod(it, Boolean::class.javaPrimitiveType) }
 
         private fun <T> optional(name: String, find: (String) -> T): T? =
-            runCatching { find(name) }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", name, it) }.getOrNull()
+            HookDiagnostics.optional(CoverSheet.FEATURE, name) { find(name) }
     }
 
     private var controller: Any? = null
@@ -86,14 +86,13 @@ internal object VivoPanel {
     /** The panel is gone at once. */
     fun collapse() {
         val f = fields ?: return
-        runCatching { f.instantCollapse.invoke(controller) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "instantCollapse", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "instantCollapse") { f.instantCollapse.invoke(controller) }
         // vivo's own reset of its panel state (as when the control center takes a collapsing panel):
         // without it vivo still counts the panel as shown and plays its exit animation on the next opening.
-        runCatching {
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "instanceCollapsePanelView") {
             f.resetVivo?.invoke(controller)
             f.earlyEnter?.setBoolean(controller, false)
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "instanceCollapsePanelView", it) }
+        }
     }
 
     /**
@@ -104,8 +103,7 @@ internal object VivoPanel {
      */
     fun keepOpen() {
         if (!collapsing() || progress < OPEN) return
-        runCatching { fields?.expandAgain?.invoke(controller, true) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "panel open again", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "panel open again") { fields?.expandAgain?.invoke(controller, true) }
     }
 
     /**
@@ -117,14 +115,14 @@ internal object VivoPanel {
      */
     fun stillList() {
         val f = fields ?: return
-        runCatching {
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "list spring") {
             f.needSpring?.setBoolean(controller, false)
             for (field in f.springSystems) {
                 val system = field.get(controller) ?: continue
                 system.javaClass.getMethod("releaseSpring").invoke(system)
                 system.javaClass.methods.firstOrNull { it.name.startsWith("resetLocation") && it.parameterTypes.isEmpty() }?.invoke(system)
             }
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "list spring", it) }
+        }
     }
 
     /** From this [progress] on the panel counts as open. */

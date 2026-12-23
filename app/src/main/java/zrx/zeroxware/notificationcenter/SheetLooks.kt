@@ -50,7 +50,7 @@ internal object SheetCards {
     private val cards = java.util.WeakHashMap<View, Boolean>()
 
     fun install(loader: ClassLoader) {
-        runCatching {
+        HookDiagnostics.optional(CoverSheet.FEATURE, "card looks") {
             val card = Class.forName(CARD, false, loader)
             val looks = LOOKS.mapNotNull { runCatching { Class.forName(it, false, loader) }.getOrNull() }
             fun look(vararg types: Class<*>?) = looks.firstNotNullOfOrNull { type ->
@@ -74,7 +74,7 @@ internal object SheetCards {
                 Class.forName("com.vivo.blur.VivoNotificationBlurController", false, loader).getMethod("getContentType").invoke(null)
             }.getOrNull()
             HookDiagnostics.event(CoverSheet.FEATURE, "REGISTERED", "card looks in ${shade.declaringClass.name}/${lockLook?.declaringClass?.name} (lock screen content type $content)")
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "card looks", it) }
+        }
     }
 
     fun onSheet(on: Boolean, shellGlass: Boolean = true) {
@@ -84,14 +84,14 @@ internal object SheetCards {
         // Detached cards too: a row out of the list keeps its look and may come back into it.
         for ((card, lock) in cards.entries.toList()) {
             if (lock == on) continue
-            runCatching {
+            HookDiagnostics.attempt(CoverSheet.FEATURE, "card look") {
                 // A card vivo set up for the shade since may have become a heads-up one.
-                if (backgroundType?.invoke(card) != 0) return@runCatching
+                if (backgroundType?.invoke(card) != 0) return@attempt
                 ShellGlass.pane(card, on && shell)
                 if (on) lockLook?.invoke(null, card, AWAKE) else shadeLook?.invoke(null, card)
                 cards[card] = on
                 card.invalidate()
-            }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "card look", it) }
+            }
         }
     }
 }
@@ -119,7 +119,7 @@ internal object SheetClearAll {
     private val buttons = java.util.WeakHashMap<View, Boolean>()
 
     fun install(loader: ClassLoader) {
-        runCatching {
+        HookDiagnostics.optional(CoverSheet.FEATURE, "clear all button look") {
             val button = Class.forName(BUTTON, false, loader)
             val update = button.getMethod("updateBlurVisible")
             val builder = Class.forName(BUILDER, false, loader)
@@ -155,7 +155,7 @@ internal object SheetClearAll {
                 }
             })
             setUp = update
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "clear all button look", it) }
+        }
     }
 
     fun onSheet(on: Boolean) {
@@ -164,10 +164,10 @@ internal object SheetClearAll {
         val update = setUp ?: return
         for ((button, look) in buttons.entries.toList()) {
             if (look == on) continue
-            runCatching {
+            HookDiagnostics.attempt(CoverSheet.FEATURE, "clear all button look") {
                 update.invoke(button)
                 button.invalidate()
-            }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "clear all button look", it) }
+            }
         }
     }
 }
@@ -193,8 +193,7 @@ internal object PaneGlass {
         }
         ShellGlass.pane(view)
         View::class.java.getMethod("setMaterial", i, i).invoke(view, 0, 2)
-        runCatching { call("setMaterialFPS", 120) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "View.setMaterialFPS", it) }
+        HookDiagnostics.optional(CoverSheet.FEATURE, "View.setMaterialFPS") { call("setMaterialFPS", 120) }
         runCatching { call("chooseMaterialBlurIteration", 4) }
         call("setGlassEffectCustomized", 140f, 60f)
         call("setGlassEffectInnerStrokeLight", -1, 0.45f, 0f, 1f, 1f, 4, 0.4f)
@@ -211,8 +210,7 @@ internal object PaneGlass {
 
     /** Drops the material: unseen it would still sample and blur on every frame. */
     fun clear(view: View) {
-        runCatching { View::class.java.getMethod("clearMaterial").invoke(view) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "pane glass off", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "pane glass off") { View::class.java.getMethod("clearMaterial").invoke(view) }
     }
 
     /** The material is drawn past View.alpha and has an alpha of its own; the view's own drawing keeps its alpha. */

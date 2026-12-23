@@ -14,8 +14,6 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
@@ -37,6 +35,7 @@ import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * "Shake to fall": a shake on the home screen lets every icon, folder, widget and dock icon drop
@@ -226,16 +225,12 @@ internal abstract class Shaker(context: Context, val feature: String) : SensorEv
     }
 
     private fun watchTest(context: Context) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                readFixedGravity(context)
-                HookDiagnostics.event(feature, "TEST_TRIGGER", "listening=$listening gravity=${fixedGravity?.joinToString()}")
-                if (listening) toggle()
-            }
-        }
         val resolver = context.contentResolver
-        resolver.registerContentObserver(Settings.Global.getUriFor(ShakeToFall.SETTING_TEST), false, observer)
-        testWatch = resolver to observer
+        testWatch = resolver to resolver.onGlobalChange(ShakeToFall.SETTING_TEST) {
+            readFixedGravity(context)
+            HookDiagnostics.event(feature, "TEST_TRIGGER", "listening=$listening gravity=${fixedGravity?.joinToString()}")
+            if (listening) toggle()
+        }
     }
 
     private fun readFixedGravity(context: Context) {

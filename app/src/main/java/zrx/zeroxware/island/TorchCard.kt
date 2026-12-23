@@ -380,7 +380,7 @@ class TorchCard(context: Context) : View(context) {
     private fun send(wanted: Int) {
         sent = wanted
         sentAt = SystemClock.uptimeMillis()
-        runCatching { torch.set(true, wanted) }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "torch brightness", it) }
+        HookDiagnostics.attempt(TAG, "torch brightness") { torch.set(true, wanted) }
     }
 
     override fun performClick(): Boolean {
@@ -408,18 +408,18 @@ class TorchCard(context: Context) : View(context) {
     private fun switchTo(on: Boolean, wanted: Int) {
         enabled = on
         level = wanted
-        runCatching {
+        HookDiagnostics.attempt(TAG, "switch torch") {
             torch.set(on, wanted)
             sent = if (on) wanted else 0
             sentAt = SystemClock.uptimeMillis()
             keep(on, wanted)
-        }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "switch torch", it) }
+        }
         refresh()
     }
 
     /** Keeps the torch's state for the island cards and checks the level it burns at. */
     private fun keep(on: Boolean, wanted: Int) {
-        runCatching {
+        HookDiagnostics.attempt(TAG, "keep torch") {
             Settings.Global.putInt(context.contentResolver, SETTING_ON, if (on) 1 else 0)
             Settings.Global.putInt(context.contentResolver, torch.levelSetting, wanted)
             val burning = if (on && maximum > 1) torch.level(-1) else -1
@@ -429,7 +429,7 @@ class TorchCard(context: Context) : View(context) {
                 burning == wanted -> HookDiagnostics.applied(TAG, if (stepless) "level $scale" else "level $wanted $scale")
                 else -> HookDiagnostics.event(TAG, "NOT_APPLIED", "level requested=$wanted actual=$burning $scale")
             }
-        }.onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "keep torch", it) }
+        }
     }
 
     companion object {

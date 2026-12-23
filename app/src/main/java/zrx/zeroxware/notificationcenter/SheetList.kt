@@ -108,7 +108,7 @@ internal object SheetList {
 
     fun install(loader: ClassLoader, barState: () -> Int) {
         this.barState = barState
-        runCatching {
+        HookDiagnostics.optional(CoverSheet.FEATURE, "list top padding") {
             val type = HookDiagnostics.findClass(STACK, false, loader)
             val update = type.diagnosticMethod("updateTopPadding", Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
             updateTopPadding = update
@@ -121,9 +121,8 @@ internal object SheetList {
                     if (on) param.args[0] = padding?.invoke() ?: if (exact) top.toFloat() else max(wanted, top.toFloat())
                 }
             })
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "list top padding", it) }
-        runCatching { installBottom(loader) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "list at the bottom", it) }
+        }
+        HookDiagnostics.optional(CoverSheet.FEATURE, "list at the bottom") { installBottom(loader) }
     }
 
     private fun installBottom(loader: ClassLoader) {
@@ -199,8 +198,7 @@ internal object SheetList {
         hideHeading(stack)
         pad()
         // Also when the padding stays as it was.
-        runCatching { if (bottom) fields?.updateContent?.invoke(stack) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "list at the bottom", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "list at the bottom") { if (bottom) fields?.updateContent?.invoke(stack) }
     }
 
     /**
@@ -254,11 +252,11 @@ internal object SheetList {
         val stack = list?.get()
         val f = fields
         if (stack != null && f != null && putBottom >= 0) {
-            runCatching {
+            HookDiagnostics.attempt(CoverSheet.FEATURE, "list at the bottom") {
                 if (f.bottomPadding.getInt(stack) == putBottom) f.bottomPadding.setInt(stack, baseBottom)
                 f.updateContent.invoke(stack)
                 f.redraw.invoke(stack)
-            }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "list at the bottom", it) }
+            }
         }
         putBottom = -1
         pad()
@@ -268,8 +266,7 @@ internal object SheetList {
     private fun pad() {
         val stack = list?.get() ?: return
         if (basePadding.isNaN()) return
-        runCatching { updateTopPadding?.invoke(stack, basePadding, false) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "list top padding", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "list top padding") { updateTopPadding?.invoke(stack, basePadding, false) }
     }
 
     /** Before every draw of the shade window while the sheet is on: vivo shows its heading again on its own. */
@@ -280,8 +277,7 @@ internal object SheetList {
         if (baseWidth != NO_WIDTH) moveBeside(stack)
         if (bottom) {
             // The clear all button is laid out after the list.
-            runCatching { place(stack) }
-                .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "list at the bottom", it) }
+            HookDiagnostics.attempt(CoverSheet.FEATURE, "list at the bottom") { place(stack) }
         }
     }
 

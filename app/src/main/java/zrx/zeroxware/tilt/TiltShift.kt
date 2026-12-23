@@ -2,7 +2,6 @@ package zrx.zeroxware.tilt
 
 import android.content.ContentResolver
 import android.content.Context
-import android.database.ContentObserver
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -23,6 +22,7 @@ import kotlin.math.sign
 import kotlin.math.tanh
 import zrx.zeroxware.app.TYPED_MAX
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.onGlobalChange
 
 /** What a shifting view is; its owner gives each kind its share of the shift. */
 internal enum class TiltKind { CELLS, DOCK, SEARCH, TILES, LOCK }
@@ -172,10 +172,7 @@ internal abstract class TiltShift(private val tag: String) : SensorEventListener
         sensors = context.getSystemService(SensorManager::class.java)
         gravity = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY)
         if (gravity == null) HookDiagnostics.event(tag, "UNSUPPORTED_SIGNATURE", "no gravity sensor")
-        val observer = object : ContentObserver(handler) {
-            override fun onChange(selfChange: Boolean) = read(context)
-        }
-        keys.forEach { context.contentResolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer) }
+        context.contentResolver.onGlobalChange(*keys.toTypedArray(), handler = handler) { read(context) }
     }
 
     private fun read(context: Context) {

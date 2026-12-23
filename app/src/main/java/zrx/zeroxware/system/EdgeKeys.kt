@@ -179,8 +179,7 @@ object EdgeKeys {
                 putExtra(EXTRA_DOWN, down)
                 putExtra(EXTRA_KEY, key)
             }
-            runCatching { context.sendBroadcastAsUser(edge, everyone) }
-                .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "key broadcast", it) }
+            HookDiagnostics.attempt(FEATURE, "key broadcast") { context.sendBroadcastAsUser(edge, everyone) }
         }
 
         /** UserHandle.ALL is hidden from the SDK. */
@@ -203,10 +202,8 @@ object EdgeKeys {
             override fun afterSafe(param: MethodHookParam) {
                 val app = param.args.firstOrNull() as? Application ?: return
                 if (app.packageName != SYSTEMUI || Application.getProcessName() != SYSTEMUI) return
-                runCatching { controller = EdgeKeysController(app).also { it.start() } }
-                    .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "SystemUI start", it) }
-                runCatching { PredictiveBack.syncInSystemUi(app) }
-                    .onFailure { HookDiagnostics.event("PredictiveBack", "CALLBACK_ERROR", "SystemUI start", it) }
+                HookDiagnostics.attempt(FEATURE, "SystemUI start") { controller = EdgeKeysController(app).also { it.start() } }
+                HookDiagnostics.attempt("PredictiveBack", "SystemUI start") { PredictiveBack.syncInSystemUi(app) }
             }
         })
         hookVolumeChanges(loader)
@@ -221,7 +218,7 @@ object EdgeKeys {
      * Fallback without system_server or the daemon: a volume key reaches SystemUI's volume
      * controller as a change with key flags; slider drags and apps carry neither flag.
      */
-    private fun hookVolumeChanges(loader: ClassLoader) = runCatching {
+    private fun hookVolumeChanges(loader: ClassLoader) = HookDiagnostics.optional(FEATURE, "volume controller") {
         val callbacks = HookDiagnostics.findClass("com.android.systemui.volume.VolumeDialogControllerImpl\$VC", false, loader)
         HookBridge.hookAllMethods(callbacks, "volumeChanged", object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
@@ -231,7 +228,7 @@ object EdgeKeys {
                 controller?.onVolumeKey(stream) ?: HookDiagnostics.event(FEATURE, "NOT_APPLIED", "volume key before SystemUI start")
             }
         })
-    }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "volume controller", it) }
+    }
 
     /** PowerManager's sleep reason of the power key. */
     private const val POWER_SLEEP_REASON = 4
@@ -242,7 +239,7 @@ object EdgeKeys {
      * also undo the release after the power-hold assistant. A wake or sleep press is not guessed
      * into a dent: the screen is dark during the one and goes dark after the other.
      */
-    private fun hookPowerWakefulness(loader: ClassLoader) = runCatching {
+    private fun hookPowerWakefulness(loader: ClassLoader) = HookDiagnostics.optional(FEATURE, "keyguard service binder") {
         val binder = HookDiagnostics.findClass("com.android.systemui.keyguard.KeyguardService\$2", false, loader)
         val hook = object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
@@ -258,7 +255,7 @@ object EdgeKeys {
         }
         HookBridge.hookAllMethods(binder, "onStartedWakingUp", hook)
         HookBridge.hookAllMethods(binder, "onStartedGoingToSleep", hook)
-    }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "keyguard service binder", it) }
+    }
 
     /**
      * Keeps SystemUI's AssistManager for the power-hold assistant, and swallows vivo's power menu
@@ -266,13 +263,13 @@ object EdgeKeys {
      * its menu after ~400 ms.
      */
     private fun hookAssistant(loader: ClassLoader) {
-        runCatching {
+        HookDiagnostics.optional(FEATURE, "assist manager") {
             val manager = HookDiagnostics.findClass("com.android.systemui.assist.AssistManager", false, loader)
             HookBridge.hookAllConstructors(manager, object : DiagnosticHook() {
                 override fun afterSafe(param: MethodHookParam) { assistManager = java.lang.ref.WeakReference(param.thisObject) }
             })
-        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "assist manager", it) }
-        runCatching {
+        }
+        HookDiagnostics.optional(FEATURE, "global actions") {
             val menu = HookDiagnostics.findClass("com.android.systemui.globalactions.GlobalActionsComponent", false, loader)
             val swallow = object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
@@ -282,6 +279,6 @@ object EdgeKeys {
                 }
             }
             for (name in listOf("handleShowGlobalActionsMenu", "handleShowOrHideGlobalActionsMenu")) HookBridge.hookAllMethods(menu, name, swallow)
-        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "global actions", it) }
+        }
     }
 }

@@ -175,18 +175,17 @@ internal object SheetWallpaper {
     }.getOrNull()
 
     private val screenshot: Pair<Any, Method>? by lazy {
-        runCatching {
+        HookDiagnostics.optional(CoverSheet.FEATURE, "wallpaper screenshot") {
             val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, Context.WINDOW_SERVICE)
             val service = Class.forName("android.view.IWindowManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)!!
             service to Class.forName("android.view.IWindowManager").getMethod("screenshotWallpaper")
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "wallpaper screenshot", it) }.getOrNull()
+        }
     }
 
     /** Takes the live wallpaper's frame as it is on screen; false while it is not (an app covers it). */
     private fun take(app: Context, id: Int, from: Kind): Boolean {
         val (service, method) = screenshot ?: return false
-        val frame = runCatching { method.invoke(service) as? Bitmap }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "wallpaper screenshot", it) }.getOrNull() ?: return false
+        val frame = HookDiagnostics.attempt(CoverSheet.FEATURE, "wallpaper screenshot") { method.invoke(service) as? Bitmap } ?: return false
         // In landscape the wallpaper is cropped for it: the sheet's picture is upright.
         if (frame.width > frame.height) return false
         val picture = frame.copy(Bitmap.Config.ARGB_8888, true) ?: return false

@@ -106,7 +106,7 @@ internal object ShadeParallax : TiltShift("ShadeParallax") {
         if (now - lookedAt > LOOK_MS) {
             lookedAt = now
             // Nothing thrown here may reach the window's drawing.
-            runCatching { look() }.onFailure { HookDiagnostics.event("ShadeParallax", "CALLBACK_ERROR", "looking for a view that shifts", it) }
+            HookDiagnostics.attempt("ShadeParallax", "looking for a view that shifts") { look() }
         }
         true
     }

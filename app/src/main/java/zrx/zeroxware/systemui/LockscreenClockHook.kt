@@ -1,10 +1,7 @@
 package zrx.zeroxware.systemui
 
 import android.content.Context
-import android.database.ContentObserver
 import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +16,7 @@ import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
 import zrx.zeroxware.core.fieldValue
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * Anime clock on the OriginOS 7 lock screen. vivo's legacy keyguard (KeyguardOsView) keeps the
@@ -112,13 +110,8 @@ object LockscreenClockHook {
     private fun observe(context: Context) {
         if (observing) return
         observing = true
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                synchronized(containers) { containers.mapNotNull { it.get() } }.forEach(::apply)
-            }
-        }
-        listOf(Keys.LOCK_CLOCK_ANIME, Keys.LOCK_CLOCK_SCALE, Keys.LOCK_CLOCK_OFFSET, Keys.LOCK_CLOCK_DATE).forEach {
-            context.contentResolver.registerContentObserver(Settings.Global.getUriFor(it), false, observer)
+        context.contentResolver.onGlobalChange(Keys.LOCK_CLOCK_ANIME, Keys.LOCK_CLOCK_SCALE, Keys.LOCK_CLOCK_OFFSET, Keys.LOCK_CLOCK_DATE) {
+            synchronized(containers) { containers.mapNotNull { it.get() } }.forEach(::apply)
         }
     }
 

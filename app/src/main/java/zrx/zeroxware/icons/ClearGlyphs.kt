@@ -64,8 +64,7 @@ internal object ClearGlyphs {
             custom != null -> "${custom.name}@${custom.lastModified()}"
             // No icon of its own (a pinned shortcut to a component that is not there, or has no
             // icon): the glyph is made from vivo's picture and must change with it.
-            activity == null || activity.iconResource == 0 -> runCatching { "vivo's ${fingerprint(original, square)}" }
-                .onFailure { HookDiagnostics.event("ClearGlyphs", "CALLBACK_ERROR", "vivo's picture of ${component.flattenToShortString()}", it) }.getOrNull()
+            activity == null || activity.iconResource == 0 -> HookDiagnostics.attempt("ClearGlyphs", "vivo's picture of ${component.flattenToShortString()}") { "vivo's ${fingerprint(original, square)}" }
             else -> null
         }
         val glyph = GlyphStore.glyph(context, component, size, picture) {

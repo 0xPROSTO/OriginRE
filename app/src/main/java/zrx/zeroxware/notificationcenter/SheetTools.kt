@@ -254,8 +254,7 @@ internal object SheetTools {
 
     private fun info(): Any? {
         val tools = KeyguardViews.tools ?: return null
-        return runCatching { tools.javaClass.getMethod(button.getter).invoke(tools) }
-            .onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "quick tool info", it) }.getOrNull()
+        return HookDiagnostics.optional(FEATURE, "quick tool info") { tools.javaClass.getMethod(button.getter).invoke(tools) }
     }
 
     /** The torch on or off, the camera, or the app vivo's button starts. */
@@ -271,8 +270,7 @@ internal object SheetTools {
             }
             "None" in kind -> Unit
             else -> {
-                val intent = runCatching { info.javaClass.getMethod("launch", Context::class.java).invoke(info, context) as? Intent }
-                    .onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "quick tool $kind", it) }.getOrNull()
+                val intent = HookDiagnostics.attempt(FEATURE, "quick tool $kind") { info.javaClass.getMethod("launch", Context::class.java).invoke(info, context) as? Intent }
                 if (intent != null) SystemUiAccess.start(context, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), kind)
                 else HookDiagnostics.event(FEATURE, "NOT_APPLIED", "quick tool $kind ($raw): nothing to start")
             }
@@ -280,11 +278,11 @@ internal object SheetTools {
     }
 
     private fun switchTorch(context: Context) {
-        runCatching {
+        HookDiagnostics.attempt(FEATURE, "torch") {
             val light = torch ?: Torch(context).also { torch = it }
             val level = Settings.Global.getInt(context.contentResolver, light.levelSetting, light.levels).coerceIn(1, light.levels)
             light.set(!torchOn, level)
             HookDiagnostics.applied(FEATURE, "torch ${if (torchOn) "off" else "on"}")
-        }.onFailure { HookDiagnostics.event(FEATURE, "CALLBACK_ERROR", "torch", it) }
+        }
     }
 }

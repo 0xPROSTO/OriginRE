@@ -117,6 +117,14 @@ object HookDiagnostics {
         runCatching(install).onFailure { event(feature, "INSTALL_ERROR", part, it) }
     }
 
+    /** What [find] finds in the firmware, or null: [what] is not there on every one, and its absence is only noted. */
+    inline fun <T> optional(feature: String, what: String, find: () -> T): T? =
+        runCatching(find).onFailure { event(feature, "NOT_FOUND", what, it) }.getOrNull()
+
+    /** Does one thing at run time; a failure goes to the log under [what] and gives null. */
+    inline fun <T> attempt(feature: String, what: String, action: () -> T): T? =
+        runCatching(action).onFailure { event(feature, "CALLBACK_ERROR", what, it) }.getOrNull()
+
     /**
      * `settings put global zeroxware_disable_<Feature> 1` switches a feature's callbacks off.
      * Read once, as soon as the process has an Application; takes effect after a restart.

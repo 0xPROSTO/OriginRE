@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -28,6 +27,7 @@ import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
 import zrx.zeroxware.core.diagnosticMethod
+import zrx.zeroxware.core.onGlobalChange
 
 /**
  * An iPhone-like island on the lock screen ([LockIslandView]): a capsule around the camera with a
@@ -137,14 +137,11 @@ internal object LockIslandHook {
         app = application
         power = application.getSystemService(PowerManager::class.java)
         enabled = readEnabled(application)
-        application.contentResolver.registerContentObserver(Settings.Global.getUriFor(SETTING), false,
-            object : ContentObserver(main) {
-                override fun onChange(selfChange: Boolean) {
-                    enabled = readEnabled(application)
-                    synchronized(faceViews) { faceViews.toList() }.forEach(::conceal)
-                    if (!enabled) hideNow() else update()
-                }
-            })
+        application.contentResolver.onGlobalChange(SETTING, handler = main) {
+            enabled = readEnabled(application)
+            synchronized(faceViews) { faceViews.toList() }.forEach(::conceal)
+            if (!enabled) hideNow() else update()
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == Intent.ACTION_SCREEN_OFF) {
@@ -248,7 +245,7 @@ internal object LockIslandHook {
     private fun ensureWindow(): LockIslandView? {
         view?.let { setWindowShown(true); return it }
         val application = app ?: return null
-        return runCatching {
+        return HookDiagnostics.attempt("LockIslandHook", "lock island window") {
             val manager = application.getSystemService(WindowManager::class.java)
             val metrics = manager.currentWindowMetrics
             val bounds = metrics.bounds
@@ -290,7 +287,7 @@ internal object LockIslandHook {
             HookDiagnostics.applied("LockIslandHook", "window added cutout=${cutout != null}")
             setWindowShown(true)
             island
-        }.onFailure { HookDiagnostics.event("LockIslandHook", "CALLBACK_ERROR", "lock island window", it) }.getOrNull()
+        }
     }
 
     /** The island offset setting changed: move the window with vivo's island. */
@@ -298,8 +295,7 @@ internal object LockIslandHook {
         val island = view ?: return
         val params = island.layoutParams as? WindowManager.LayoutParams ?: return
         if (!IslandOffset.place(params, IslandOffset.current())) return
-        runCatching { app?.getSystemService(WindowManager::class.java)?.updateViewLayout(island, params) }
-            .onFailure { HookDiagnostics.event("LockIslandHook", "CALLBACK_ERROR", "lock island offset", it) }
+        HookDiagnostics.attempt("LockIslandHook", "lock island offset") { app?.getSystemService(WindowManager::class.java)?.updateViewLayout(island, params) }
     }
 
     private fun setWindowShown(shown: Boolean) {

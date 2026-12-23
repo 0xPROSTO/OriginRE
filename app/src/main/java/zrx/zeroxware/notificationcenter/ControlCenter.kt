@@ -52,7 +52,7 @@ internal object ControlCenter {
                 param.args[0] = value * blurShare
             }
         })
-        runCatching {
+        HookDiagnostics.optional(CoverSheet.FEATURE, "panel slide") {
             val switcher = HookDiagnostics.findClass(HOLDER_CONTROLLER, false, loader, CoverSheet.FEATURE)
             val view = switcher.getDeclaredField("mQSCenterView").apply { isAccessible = true }
             val begin = switcher.diagnosticMethodOf(CoverSheet.FEATURE, "onPanelSlideBegin", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
@@ -62,7 +62,7 @@ internal object ControlCenter {
                     CoverSheet.panelSlides(back = param.args[1] == true)
                 }
             })
-        }.onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "panel slide", it) }
+        }
     }
 
     /** Finds the control center's view in the panel's [holder]. */
@@ -97,8 +97,7 @@ internal object ControlCenter {
     fun fade(panel: View): Float {
         if (!slidingAsked) {
             slidingAsked = true
-            slidingAlpha = runCatching { panel.javaClass.getMethod("getSlidingAlpha") }
-                .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "NOT_FOUND", "getSlidingAlpha", it) }.getOrNull()
+            slidingAlpha = HookDiagnostics.optional(CoverSheet.FEATURE, "getSlidingAlpha") { panel.javaClass.getMethod("getSlidingAlpha") }
         }
         val getter = slidingAlpha ?: return 1f
         return runCatching { (getter.invoke(panel) as Float).coerceIn(0f, 1f) }.getOrDefault(1f)
@@ -119,7 +118,6 @@ internal object ControlCenter {
     /** vivo's holder blur again, through the hook. */
     private fun refresh() {
         val holder = blurHolder?.get() ?: return
-        runCatching { blurMethod?.invoke(holder, blur, blurType) }
-            .onFailure { HookDiagnostics.event(CoverSheet.FEATURE, "CALLBACK_ERROR", "holder blur", it) }
+        HookDiagnostics.attempt(CoverSheet.FEATURE, "holder blur") { blurMethod?.invoke(holder, blur, blurType) }
     }
 }
