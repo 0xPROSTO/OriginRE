@@ -185,7 +185,7 @@ object Island {
             val host = param.thisObject as? View
             val card = param.args[0] as? View
             if (host != null && card != null && card !is TorchCard && torch() && isExpanded(host)) {
-                val flashlight = mentions(card, IslandCards.TORCH_TITLE)
+                val flashlight = mentions(card, TorchIsland.TITLE)
                 // Each level the card sets reposts the capsule, and vivo refills the card. A new
                 // TorchCard would take the old one off under the finger: the rest of the drag then
                 // reaches vivo's swipe helper, and an upward one closes the island. The card shown
