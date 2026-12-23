@@ -40,8 +40,8 @@ internal object HomeDeclutter {
     private var observing = false
 
     fun install(loader: ClassLoader) {
-        runCatching { installBadge(loader) }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "shortcut badge", it) }
-        runCatching { installPlate(loader) }.onFailure { HookDiagnostics.event(TAG, "NOT_APPLIED", "folder plate", it) }
+        HookDiagnostics.guarded(TAG, "shortcut badge") { installBadge(loader) }
+        HookDiagnostics.guarded(TAG, "folder plate") { installPlate(loader) }
     }
 
     private fun installBadge(loader: ClassLoader) {

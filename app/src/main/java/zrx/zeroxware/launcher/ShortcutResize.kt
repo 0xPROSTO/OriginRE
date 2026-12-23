@@ -1,5 +1,6 @@
 package zrx.zeroxware.launcher
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -7,6 +8,7 @@ import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.lang.reflect.Constructor
 import java.lang.reflect.Method
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -15,6 +17,7 @@ import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
+import zrx.zeroxware.core.readable
 
 /**
  * Pinned shortcuts that change size like apps (1×1, 2×1, 1×2, 2×2).
@@ -72,7 +75,7 @@ internal object ShortcutResize {
     private class Parts(
         val shortcut: Class<*>,
         val virtual: Class<*>?,
-        val presenter: java.lang.reflect.Constructor<*>,
+        val presenter: Constructor<*>,
         val prepare: Method,
         val setPresenter: Method,
         val attach: Method,
@@ -85,7 +88,7 @@ internal object ShortcutResize {
         val itemType: Method,
         val spanX: Method,
         val spanY: Method,
-        val render: Method
+        val render: Method,
     )
 
     @Volatile private var parts: Parts? = null
@@ -93,7 +96,8 @@ internal object ShortcutResize {
 
     fun install(loader: ClassLoader) {
         if (!LauncherNames.since422(loader)) {
-            HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher generation ${LauncherNames.generation(loader)}, names known for 17.0.0.422+")
+            val generation = LauncherNames.generation(loader)
+            HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher generation $generation, names known for 17.0.0.422+")
             return
         }
         fun name(g422: String, g454: String) = LauncherNames.pick(loader, g422, g422, g422, g454)
@@ -113,7 +117,7 @@ internal object ShortcutResize {
         val built = Parts(
             shortcut = shortcut,
             virtual = runCatching { type(VIRTUAL_INFO) }.getOrNull(),
-            presenter = presenter.getDeclaredConstructor(android.content.Context::class.java, type(ICON_VIEW)).apply { isAccessible = true },
+            presenter = presenter.getDeclaredConstructor(Context::class.java, type(ICON_VIEW)).apply { isAccessible = true },
             prepare = factory.diagnosticMethod("S", model).apply { isAccessible = true },
             setPresenter = itemIcon.diagnosticMethod("setPresenter", viewPresenter),
             attach = item.diagnosticMethod("t4", viewPresenter),
@@ -126,7 +130,7 @@ internal object ShortcutResize {
             itemType = item.diagnosticMethod("getItemType"),
             spanX = item.diagnosticMethod(LauncherNames.spanXGetter(loader)),
             spanY = item.diagnosticMethod(LauncherNames.spanYGetter(loader)),
-            render = utils.diagnosticMethod("L", model, String::class.java, String::class.java, int, int, bool, Bitmap::class.java)
+            render = utils.diagnosticMethod("L", model, String::class.java, String::class.java, int, int, bool, Bitmap::class.java),
         )
         require(built.container.returnType == Long::class.javaPrimitiveType) { "container getter returns ${built.container.returnType}" }
         parts = built
@@ -155,7 +159,8 @@ internal object ShortcutResize {
                 val circle = built.render.invoke(null, info, param.args[2], param.args[3], spanX, spanY, false, source) as? Bitmap ?: return
                 val bitmap = withoutPlate(source, circle.width, circle.height) ?: circle
                 param.result = bitmap
-                HookDiagnostics.applied(TAG, "shortcut picture ${spanX}x$spanY${if (bitmap === circle) " in vivo's circle" else ""}")
+                val shape = if (bitmap === circle) "in vivo's circle" else "without its plate"
+                HookDiagnostics.applied(TAG, "shortcut picture ${spanX}x$spanY $shape")
             }
         })
         HookDiagnostics.applied(TAG, "shortcut factory $FACTORY.A, morph picture $PRESENTER.${load.name}")
@@ -172,7 +177,8 @@ internal object ShortcutResize {
         val big = (parts.spanX.invoke(info) as Int) > 1 || (parts.spanY.invoke(info) as Int) > 1
         if (!big && !SettingCache.on(SETTING)) return null
         val context = HookDiagnostics.currentApplication() ?: return null
-        val id = layout.takeIf { it != 0 } ?: context.resources.getIdentifier(MORPH_LAYOUT, "layout", context.packageName).also { layout = it }
+        val id = layout.takeIf { it != 0 }
+            ?: context.resources.getIdentifier(MORPH_LAYOUT, "layout", context.packageName).also { layout = it }
         if (id == 0) {
             HookDiagnostics.event(TAG, "NOT_FOUND", "layout $MORPH_LAYOUT")
             return null
@@ -189,8 +195,8 @@ internal object ShortcutResize {
         view.isClickable = true
         view.isLongClickable = true
         (view as? View.OnClickListener)?.let(view::setOnClickListener)
-        attributes?.let { a -> runCatching { a.javaClass.getMethod("getTitle").invoke(a) as? String }.getOrNull() }
-            ?.let { view.contentDescription = it }
+        val title = runCatching { attributes?.javaClass?.getMethod("getTitle")?.invoke(attributes) as? String }.getOrNull()
+        if (title != null) view.contentDescription = title
         parts.show.invoke(view, attributes)
         HookDiagnostics.applied(TAG, "shortcut made a morph icon")
         return view
@@ -201,23 +207,25 @@ internal object ShortcutResize {
      * on a plate of one colour (Vector's statue on near black), which comes out clear here, softly
      * at the logo's edge. A picture without a plate of one colour stays as it is (null on failure).
      */
-    private fun withoutPlate(source: Bitmap, width: Int, height: Int): Bitmap? = HookDiagnostics.attempt(TAG, "shortcut picture without its plate") {
-        val readable = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-        val bitmap = Bitmap.createScaledBitmap(readable, width, height, true).let { if (it.isMutable && it !== readable) it else it.copy(Bitmap.Config.ARGB_8888, true) }
-        if (readable !== source) readable.recycle()
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val plate = plateColour(pixels, width, height) ?: return@attempt bitmap
-        for (i in pixels.indices) {
-            val c = pixels[i]
-            val alpha = c ushr 24
-            if (alpha == 0) continue
-            val keep = ((distance(c, plate) - KEY_LOW) / (KEY_HIGH - KEY_LOW)).coerceIn(0f, 1f)
-            pixels[i] = ((alpha * keep).toInt() shl 24) or (c and 0xFFFFFF)
+    private fun withoutPlate(source: Bitmap, width: Int, height: Int): Bitmap? =
+        HookDiagnostics.attempt(TAG, "shortcut picture without its plate") {
+            val readable = source.readable()!!
+            val scaled = Bitmap.createScaledBitmap(readable, width, height, true)
+            val bitmap = if (scaled.isMutable && scaled !== readable) scaled else scaled.copy(Bitmap.Config.ARGB_8888, true)
+            if (readable !== source) readable.recycle()
+            val pixels = IntArray(width * height)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val plate = plateColour(pixels, width, height) ?: return@attempt bitmap
+            for (i in pixels.indices) {
+                val c = pixels[i]
+                val alpha = c ushr 24
+                if (alpha == 0) continue
+                val keep = ((distance(c, plate) - KEY_LOW) / (KEY_HIGH - KEY_LOW)).coerceIn(0f, 1f)
+                pixels[i] = ((alpha * keep).toInt() shl 24) or (c and 0xFFFFFF)
+            }
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+            bitmap
         }
-        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-        bitmap
-    }
 
     /**
      * The plate's colour: what lies along the picture's edges a little inside (the middle of each
@@ -257,7 +265,8 @@ internal object ShortcutResize {
     private fun picture(parts: Parts, info: Any): Bitmap? {
         val attributes = parts.attributes.invoke(info) ?: return null
         val drawable = runCatching { attributes.javaClass.getMethod("getOriginIconDrawable").invoke(attributes) as? Drawable }
-            .onFailure { HookDiagnostics.event(TAG, "ERROR", "getOriginIconDrawable", it) }.getOrNull() ?: return null
+            .onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "getOriginIconDrawable", it) }
+            .getOrNull() ?: return null
         (drawable as? BitmapDrawable)?.bitmap?.takeIf { !it.isRecycled }?.let { return it }
         val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
         val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
