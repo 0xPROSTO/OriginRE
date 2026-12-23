@@ -77,7 +77,11 @@ class KeyCalibrationActivity : ComponentActivity() {
         AppLanguage.init(this)
         val look = getSharedPreferences(MainViewModel.PREFS, 0)
         setContent {
-            val dark = when (look.getInt(MainViewModel.PREF_THEME, 0)) { 1 -> true; 2 -> false; else -> isSystemInDarkTheme() }
+            val dark = when (look.getInt(MainViewModel.PREF_THEME, 0)) {
+                1 -> true
+                2 -> false
+                else -> isSystemInDarkTheme()
+            }
             ZeroXTheme(dark, look.getBoolean(MainViewModel.PREF_MONET, false)) {
                 Calibration(
                     spots = spots,
@@ -159,8 +163,8 @@ private class GlobalWriter(private val resolver: ContentResolver, private val pa
         queue.shutdown()
     }
 
-    private fun tryPut(key: String, value: String) = runCatching { Settings.Global.putString(resolver, key, value) }.getOrDefault(false)
-
+    private fun tryPut(key: String, value: String) =
+        runCatching { Settings.Global.putString(resolver, key, value) }.getOrDefault(false)
 }
 
 /** The markers stop this far in from the edge, however deep a dent was typed, dp. */
@@ -196,12 +200,13 @@ private fun Calibration(
                     "Slide each marker along the edge until its grey dent sits opposite its key: the dent is as long as the key. " +
                         "A key on the other edge: drag its marker across."
                 ),
-                Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center
+                Modifier.padding(top = 12.dp),
+                style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant, textAlign = TextAlign.Center
             )
         }
         spots.forEachIndexed { i, spot ->
             KeyMarker(
-                label = t(spot.ru, spot.en),
+                label = spot.title.toString(),
                 keyLength = (spot.halfDp * 2).dp,
                 depth = depth.dp,
                 px = positions[i].floatValue,
@@ -230,7 +235,10 @@ private fun Calibration(
                 spots.forEachIndexed { i, spot ->
                     positions[i].floatValue = spot.defaultPx.toFloat()
                     onMove(i, spot.defaultPx.toFloat())
-                    if (sides[i].value) { sides[i].value = false; onSide(i, false) }
+                    if (sides[i].value) {
+                        sides[i].value = false
+                        onSide(i, false)
+                    }
                 }
             }, Modifier.weight(1f).height(48.dp)) { Text(t("Сброс", "Reset")) }
             Button({ onDone(true) }, Modifier.weight(1f).height(48.dp)) { Text(t("Готово", "Done")) }
@@ -278,7 +286,10 @@ private fun BoxWithConstraintsScope.KeyMarker(
                         onHold(false)
                         if (towardsOther > screenWidth / 2f) onCross()
                     },
-                    onDragCancel = { sideways.floatValue = 0f; onHold(false) },
+                    onDragCancel = {
+                        sideways.floatValue = 0f
+                        onHold(false)
+                    },
                 ) { change, amount ->
                     change.consume()
                     sideways.floatValue += amount.x
@@ -296,9 +307,13 @@ private fun BoxWithConstraintsScope.KeyMarker(
                     .background(if (active) c.primary else c.surfaceContainerHighest, CircleShape)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                Text("$label · ${px.roundToInt()} px", style = MaterialTheme.typography.labelLarge, color = if (active) c.onPrimary else c.onSurface)
+                Text(
+                    "$label · ${px.roundToInt()} px",
+                    style = MaterialTheme.typography.labelLarge, color = if (active) c.onPrimary else c.onSurface
+                )
             }
         }
-        if (left) { gap(); tick(); tag() } else { tag(); tick(); gap() }
+        val outwards = listOf(gap, tick, tag)
+        for (part in if (left) outwards else outwards.asReversed()) part()
     }
 }

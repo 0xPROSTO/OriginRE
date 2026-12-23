@@ -43,6 +43,7 @@ internal object ServerSettings {
 
     private val keys = ConcurrentHashMap<String, Key>()
     private val values = ConcurrentHashMap<String, Boolean>()
+    private val observed = ConcurrentHashMap.newKeySet<String>()
     private val hooked = AtomicBoolean(false)
     @Volatile private var ready: Context? = null
 
@@ -84,7 +85,7 @@ internal object ServerSettings {
                 val phase = param.args.lastOrNull() as? Int ?: return
                 if (phase < PHASE_ACTIVITY_MANAGER_READY || ready != null) return
                 HookDiagnostics.attempt("ServerSettings", "boot phase $phase") {
-                    val context = systemContext() ?: return
+                    val context = systemServerContext() ?: return
                     ready = context
                     keys.forEach { (key, entry) -> load(context, key, entry, true) }
                     HookDiagnostics.event("ServerSettings", "APPLIED", "settings read at boot phase $phase: ${values.keys.sorted()}")
@@ -95,8 +96,6 @@ internal object ServerSettings {
         if (done.isEmpty()) HookDiagnostics.event("ServerSettings", "UNSUPPORTED_SIGNATURE", "$SERVICE_MANAGER#startBootPhase")
     }
 
-    private val observed = ConcurrentHashMap.newKeySet<String>()
-
     /** Off the main thread: boot goes on meanwhile. */
     private fun mark(context: Context) = Thread({
         runCatching { Settings.Global.putString(context.contentResolver, MARK, "${Process.myPid()} ${BuildConfig.VERSION_CODE}") }
@@ -106,16 +105,20 @@ internal object ServerSettings {
     private fun load(context: Context, key: String, entry: Key, notify: Boolean) {
         if (observed.add(key)) runCatching {
             context.contentResolver.onGlobalChange(key) { load(context, key, entry, false) }
-        }.onFailure { observed.remove(key); HookDiagnostics.event("ServerSettings", "NOT_APPLIED", "observe $key", it) }
+        }.onFailure {
+            observed.remove(key)
+            HookDiagnostics.event("ServerSettings", "NOT_APPLIED", "observe $key", it)
+        }
         val value = read(context, key, entry.default)
         val before = values.put(key, value)
         if (notify || before != value) entry.listeners.forEach { listener ->
             HookDiagnostics.attempt("ServerSettings", key) { listener(value) }
         }
     }
-
-    private fun systemContext(): Context? = runCatching {
-        val thread = Class.forName("android.app.ActivityThread")
-        thread.getMethod("getSystemContext").invoke(thread.getMethod("currentActivityThread").invoke(null)) as Context
-    }.getOrNull()
 }
+
+/** The context system_server itself runs on; it has no Application. */
+internal fun systemServerContext(): Context? = runCatching {
+    val thread = Class.forName("android.app.ActivityThread")
+    thread.getMethod("getSystemContext").invoke(thread.getMethod("currentActivityThread").invoke(null)) as Context
+}.getOrNull()

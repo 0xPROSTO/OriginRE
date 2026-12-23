@@ -22,8 +22,12 @@ import zrx.zeroxware.app.TYPED_MAX
  */
 internal class DentOverlay(context: Context) : View(context) {
     private val dp = resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; style = Paint.Style.FILL }
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 1.4f * dp }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * dp
+    }
     private val outline = Path()
     private val springs = Array(EdgeKeys.KEY_COUNT) { Spring() }
     /** Key positions along the long edge, in pixels from the top in the natural orientation. */
@@ -47,7 +51,17 @@ internal class DentOverlay(context: Context) : View(context) {
         /** Released before the minimum press time: let go once it has passed. */
         var letGoLater = false
 
-        fun push() { goal = 1f; speed += KICK }
+        fun push() {
+            goal = 1f
+            speed += KICK
+        }
+
+        fun rest() {
+            position = 0f
+            speed = 0f
+            goal = 0f
+            letGoLater = false
+        }
 
         /** Advances by [dt] seconds in a few sub-steps; stiffer and better damped while pressed. */
         fun advance(dt: Float) {
@@ -71,8 +85,8 @@ internal class DentOverlay(context: Context) : View(context) {
 
     fun reload() {
         val resolver = context.contentResolver
-        depthDp = (runCatching { Settings.Global.getString(resolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() }.getOrNull()
-            ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(1f, TYPED_MAX.toFloat())
+        val set = runCatching { Settings.Global.getString(resolver, EdgeKeys.SETTING_DEPTH)?.toFloatOrNull() }.getOrNull()
+        depthDp = (set ?: EdgeKeys.DEFAULT_DEPTH).coerceIn(1f, TYPED_MAX.toFloat())
         val long = EdgeKeys.longSide(context)
         for (spot in EdgeKeys.SPOTS) {
             along[spot.index] = EdgeKeys.positionPx(resolver, spot, long)
@@ -95,7 +109,11 @@ internal class DentOverlay(context: Context) : View(context) {
         val s = springs[index]
         val now = SystemClock.uptimeMillis()
         when {
-            down -> { s.downAt = now; s.letGoLater = false; s.push() }
+            down -> {
+                s.downAt = now
+                s.letGoLater = false
+                s.push()
+            }
             // Even a very short tap shows the dent.
             now - s.downAt < MIN_PRESS_MS -> s.letGoLater = true
             else -> s.goal = 0f
@@ -107,12 +125,12 @@ internal class DentOverlay(context: Context) : View(context) {
     fun flash(index: Int) {
         if (holding) return
         key(index, true)
-        postDelayed({ key(index, false) }, 260L)
+        postDelayed({ key(index, false) }, FLASH_MS)
     }
 
     fun clear() {
         holding = false
-        for (s in springs) { s.position = 0f; s.speed = 0f; s.goal = 0f; s.letGoLater = false }
+        springs.forEach(Spring::rest)
         Choreographer.getInstance().removeFrameCallback(frame)
         animating = false
         visibility = GONE
@@ -132,13 +150,20 @@ internal class DentOverlay(context: Context) : View(context) {
         val now = SystemClock.uptimeMillis()
         var moving = false
         for (s in springs) {
-            if (s.letGoLater && now - s.downAt >= MIN_PRESS_MS) { s.letGoLater = false; s.goal = 0f }
+            if (s.letGoLater && now - s.downAt >= MIN_PRESS_MS) {
+                s.letGoLater = false
+                s.goal = 0f
+            }
             s.advance(dt)
-            if (s.settled()) { s.position = 0f; s.speed = 0f } else moving = true
+            if (s.settled()) s.rest() else moving = true
         }
         invalidate()
-        if (moving) Choreographer.getInstance().postFrameCallback(frame)
-        else { animating = false; visibility = GONE }
+        if (moving) {
+            Choreographer.getInstance().postFrameCallback(frame)
+        } else {
+            animating = false
+            visibility = GONE
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -192,15 +217,28 @@ internal class DentOverlay(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         when (rotation) {
-            Surface.ROTATION_90 -> { canvas.translate(0f, h); canvas.rotate(-90f) }
-            Surface.ROTATION_180 -> { canvas.translate(w, h); canvas.rotate(180f) }
-            Surface.ROTATION_270 -> { canvas.translate(w, 0f); canvas.rotate(90f) }
+            Surface.ROTATION_90 -> {
+                canvas.translate(0f, h)
+                canvas.rotate(-90f)
+            }
+            Surface.ROTATION_180 -> {
+                canvas.translate(w, h)
+                canvas.rotate(180f)
+            }
+            Surface.ROTATION_270 -> {
+                canvas.translate(w, 0f)
+                canvas.rotate(90f)
+            }
         }
-        if (!left) { canvas.translate(naturalWidth, 0f); canvas.scale(-1f, 1f) }
+        if (!left) {
+            canvas.translate(naturalWidth, 0f)
+            canvas.scale(-1f, 1f)
+        }
     }
 
     private companion object {
         const val MIN_PRESS_MS = 110L
+        const val FLASH_MS = 260L
         const val CALIBRATION_FILL = 0xFF4A4A4E.toInt()
         const val KICK = 4f
         const val SUBSTEPS = 4

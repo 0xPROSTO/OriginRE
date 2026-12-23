@@ -36,7 +36,10 @@ private const val NOTICE_SECONDS = 3
 @Composable
 internal fun RebootNoticeDialog(notice: RebootNotice, framework: Boolean, onDone: () -> Unit) {
     var left by remember(notice) { mutableIntStateOf(NOTICE_SECONDS) }
-    LaunchedEffect(notice) { while (left > 0) { delay(1000); left-- } }
+    LaunchedEffect(notice) { while (left > 0) {
+        delay(1000)
+        left--
+    } }
     val feature = "«${notice.feature}»"
     val what = when (notice.module) {
         ServerModule.OLD -> t("В системе Android ещё работает прошлая версия модуля. $feature из этой версии заработает только после перезагрузки.",

@@ -1,17 +1,28 @@
 package zrx.zeroxware.system
 
+import android.Manifest
 import android.app.Dialog
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.DeadObjectException
+import android.os.IBinder
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.reflect.InvocationTargetException
+import java.util.Collections
+import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.core.ClassWatcher
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.VivoPlugin
+import zrx.zeroxware.core.phoneText
 import zrx.zeroxware.core.requireField
 
 /**
@@ -26,7 +37,7 @@ import zrx.zeroxware.core.requireField
  * The restart is `IActivityManager.restart()`: system_server sends ACTION_SHUTDOWN (userspace
  * only), stops activities, writes its state and kills itself, and zygote starts it again; the
  * kernel and root stay. It checks SET_ACTIVITY_WATCHER, which SystemUI holds, but its shutdown
- * step then checks SHUTDOWN, which SystemUI lacks (X300, 11.12.2026). The module in system_server
+ * step then checks SHUTDOWN, which SystemUI lacks. The module in system_server
  * ([installSystemServer]) lets the call through as system for a caller that holds both
  * SET_ACTIVITY_WATCHER and REBOOT. Without the module there (it loads only with a system_server
  * start after the module's install) the call is refused, and SystemUI falls back to
@@ -48,33 +59,33 @@ object SoftRebootSlide {
     /** vivo's verify operations are 1 power off, 2 restart, 3 update; this one is the module's. */
     private const val VERIFY_OPERATION = 41
     private const val ICON = "reboot_anim.json"
-
-    private val hooked = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Class<*>, Boolean>())
-    /** Dialogs whose update slider is the soft restart. */
-    private val ours = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
-
     private const val AMS = "com.android.server.am.ActivityManagerService"
-    private val serverInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val serverInstalled = AtomicBoolean(false)
+    private val hooked = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
+    /** Dialogs whose update slider is the soft restart. */
+    private val ours = Collections.newSetFromMap(WeakHashMap<Any, Boolean>())
+
+    /** Who called `restart()`, given back once it returns. */
     private val identity = ThreadLocal<Long>()
 
     /** system_server: `restart()` runs as system for a caller allowed to restart and to reboot. */
     fun installSystemServer(loader: ClassLoader) {
         if (!serverInstalled.compareAndSet(false, true)) return
         val ams = HookDiagnostics.findClass(AMS, false, loader)
-        val context = generateSequence<Class<*>>(ams) { it.superclass }
-            .firstNotNullOf { runCatching { it.getDeclaredField("mContext") }.getOrNull() }.apply { isAccessible = true }
-        HookBridge.hookMethod(ams.getDeclaredMethod("restart"), object : de.robv.android.xposed.XC_MethodHook() {
+        val context = ams.requireField("mContext")
+        HookBridge.hookMethod(ams.getDeclaredMethod("restart"), object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
-                val server = context.get(param.thisObject) as? android.content.Context ?: return
-                val granted = android.content.pm.PackageManager.PERMISSION_GRANTED
+                val server = context.get(param.thisObject) as? Context ?: return
+                val granted = PackageManager.PERMISSION_GRANTED
                 if (server.checkCallingPermission("android.permission.SET_ACTIVITY_WATCHER") != granted ||
-                    server.checkCallingPermission(android.Manifest.permission.REBOOT) != granted) return
-                HookDiagnostics.event(FEATURE, "APPLIED", "restart for uid ${android.os.Binder.getCallingUid()}", once = false)
-                identity.set(android.os.Binder.clearCallingIdentity())
+                    server.checkCallingPermission(Manifest.permission.REBOOT) != granted) return
+                HookDiagnostics.event(FEATURE, "APPLIED", "restart for uid ${Binder.getCallingUid()}", once = false)
+                identity.set(Binder.clearCallingIdentity())
             }
 
             override fun afterHookedMethod(param: MethodHookParam) {
-                identity.get()?.let(android.os.Binder::restoreCallingIdentity)
+                identity.get()?.let(Binder::restoreCallingIdentity)
                 identity.remove()
             }
         })
@@ -87,8 +98,8 @@ object SoftRebootSlide {
     }
 
     private fun hook(loader: ClassLoader, report: Boolean) {
-        val dialog = if (report) VivoPlugin.find(loader, DIALOG) else runCatching { Class.forName(DIALOG, false, loader) }.getOrNull()
-        dialog ?: return
+        val dialog = (if (report) VivoPlugin.find(loader, DIALOG) else runCatching { Class.forName(DIALOG, false, loader) }.getOrNull())
+            ?: return
         if (!synchronized(hooked) { hooked.add(dialog) }) return
         val state = HookDiagnostics.findClass(STATE, false, loader)
 
@@ -145,11 +156,11 @@ object SoftRebootSlide {
     private fun isOurs(dialog: Any?) = dialog != null && synchronized(ours) { dialog in ours }
 
     private fun relabel(dialog: Dialog) {
-        val ru = dialog.context.resources.configuration.locales[0].language == "ru"
-        (dialog.javaClass.requireField("mUpdateDesc").get(dialog) as? TextView)?.text = if (ru) "Проведите для мягкой перезагрузки" else "Swipe to soft restart"
-        (dialog.javaClass.requireField("mAboutToUpdateView").get(dialog) as? TextView)?.text = if (ru) "Подготовка к мягкой перезагрузке" else "About to soft restart"
-        (dialog.javaClass.requireField("mUpdateRoot").get(dialog) as? View)?.contentDescription = if (ru) "Мягкая перезагрузка" else "Soft restart"
-        dialog.javaClass.requireField("mUpdateImageView").get(dialog)?.let { it.javaClass.getMethod("setAnimation", String::class.java).invoke(it, ICON) }
+        fun part(name: String): Any? = dialog.javaClass.requireField(name).get(dialog)
+        (part("mUpdateDesc") as? TextView)?.text = phoneText("Проведите для мягкой перезагрузки", "Swipe to soft restart")
+        (part("mAboutToUpdateView") as? TextView)?.text = phoneText("Подготовка к мягкой перезагрузке", "About to soft restart")
+        (part("mUpdateRoot") as? View)?.contentDescription = phoneText("Мягкая перезагрузка", "Soft restart")
+        part("mUpdateImageView")?.let { it.javaClass.getMethod("setAnimation", String::class.java).invoke(it, ICON) }
     }
 
     /**
@@ -184,7 +195,8 @@ object SoftRebootSlide {
             HookDiagnostics.event(FEATURE, "RESTART_FALLBACK", "IPowerManager.crash after $refused", once = false)
             call {
                 val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "power")
-                val power = Class.forName("android.os.IPowerManager\$Stub").getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+                val power = Class.forName("android.os.IPowerManager\$Stub")
+                    .getMethod("asInterface", IBinder::class.java).invoke(null, binder)
                 power.javaClass.getMethod("crash", String::class.java).invoke(power, "ZeroXWare soft restart")
             }?.let { HookDiagnostics.event(FEATURE, "RESTART_ERROR", it.toString(), it, once = false) }
         }, "zeroxware-soft-restart").start()
@@ -199,6 +211,6 @@ object SoftRebootSlide {
         null
     } catch (e: Throwable) {
         val cause = (e as? InvocationTargetException)?.targetException ?: e
-        cause.takeUnless { it is android.os.DeadObjectException }
+        cause.takeUnless { it is DeadObjectException }
     }
 }

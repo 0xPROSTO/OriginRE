@@ -54,10 +54,18 @@ internal class EdgeKeysController(private val context: Context) {
     private val realDown = BooleanArray(KEY_COUNT)
     /** Guessed presses in progress, released after a timeout that repeats keep pushing back. */
     private val guessedDown = BooleanArray(KEY_COUNT)
-    private val guessedRelease = Array(KEY_COUNT) { key -> Runnable { guessedDown[key] = false; overlay?.key(key, false) } }
+    private val guessedRelease = Array(KEY_COUNT) { key ->
+        Runnable {
+            guessedDown[key] = false
+            overlay?.key(key, false)
+        }
+    }
     private val volumeSeen = HashMap<Int, Int>()
     private val volumeWay = HashMap<Int, Int>()
 
+    private var powerDownAt = 0L
+    /** Volume up was down together with power during this power press. */
+    private var chordInPress = false
     private var assistantAt = 0L
     private val assistantTimer = Runnable {
         if (!powerHeldForAssistant()) return@Runnable
@@ -78,7 +86,7 @@ internal class EdgeKeysController(private val context: Context) {
             override fun onChange(selfChange: Boolean, uri: Uri?) = onSetting(uri?.lastPathSegment)
         }
         for (key in OBSERVED) context.contentResolver.registerContentObserver(Settings.Global.getUriFor(key), false, observer)
-        HookDiagnostics.event("EdgeKeys", "INSTALLED", "SystemUI overlay ready, enabled=$enabled")
+        HookDiagnostics.event(EdgeKeys.FEATURE, "INSTALLED", "SystemUI overlay ready, enabled=$enabled")
     }
 
     private fun readSettings() {
@@ -106,8 +114,8 @@ internal class EdgeKeysController(private val context: Context) {
         // A guessed press of this key gives way to the real one.
         main.removeCallbacks(guessedRelease[key])
         guessedDown[key] = false
-        // Frames stop while the screen is dark: a dent started then showed up after the key was
-        // already released, once the screen came on (the press that wakes it, volume in the dark).
+        // Frames stop while the screen is dark: a dent started then (by the press that wakes it, by
+        // volume in the dark) would show once the screen is on, after the key was released.
         if (down && (!screenOn() || SystemClock.uptimeMillis() - wokeAt < WAKE_QUIET_MS)) {
             unseen[key] = true
             return
@@ -130,32 +138,45 @@ internal class EdgeKeysController(private val context: Context) {
         wokeAt = SystemClock.uptimeMillis()
         overlay?.let { if (!it.holding) it.clear() }
         // The calibration screen keeps its dents out once the screen is back.
-        main.postDelayed({ if (enabled && flag(EdgeKeys.SETTING_EDIT) && screenOn() && overlay?.holding != true) dents().hold(true) }, WAKE_QUIET_MS)
+        main.postDelayed({
+            if (enabled && flag(EdgeKeys.SETTING_EDIT) && screenOn() && overlay?.holding != true) dents().hold(true)
+        }, WAKE_QUIET_MS)
     }
 
     /**
      * The screen starts going to sleep (binder thread). The overlay window goes right away:
      * hiding the view needs a frame, and with the display off its last frame (a dent half way
-     * out) stayed on the surface and showed when the screen came back.
+     * out) would stay on the surface and show when the screen comes back.
      */
     fun onSleep() = main.post {
-        for (key in 0 until KEY_COUNT) { main.removeCallbacks(guessedRelease[key]); guessedDown[key] = false }
+        for (key in 0 until KEY_COUNT) {
+            main.removeCallbacks(guessedRelease[key])
+            guessedDown[key] = false
+        }
         val view = overlay ?: return@post
         overlay = null
         view.clear()
-        HookDiagnostics.attempt("EdgeKeys", "remove dents on sleep") { context.getSystemService(WindowManager::class.java).removeViewImmediate(view) }
+        HookDiagnostics.attempt(EdgeKeys.FEATURE, "remove dents on sleep") {
+            context.getSystemService(WindowManager::class.java).removeViewImmediate(view)
+        }
     }
 
     private fun onSetting(name: String?) {
         readSettings()
         if (name == EdgeKeys.SETTING_ENABLED || name == EdgeKeys.SETTING_POWER_ASSISTANT) askForDaemon()
-        if (!enabled) { overlay?.clear(); return }
+        if (!enabled) {
+            overlay?.clear()
+            return
+        }
         val view = dents()
         view.reload()
         val calibrating = flag(EdgeKeys.SETTING_EDIT)
         if (calibrating != view.holding) view.hold(calibrating)
         main.removeCallbacks(editExpiry)
-        if (calibrating) { main.postDelayed(editExpiry, EDIT_EXPIRY_MS); return }
+        if (calibrating) {
+            main.postDelayed(editExpiry, EDIT_EXPIRY_MS)
+            return
+        }
         // Sliders in the app show where the dent now sits.
         val moved = EdgeKeys.SPOTS.firstOrNull { name == it.position || name == it.leftSide }
         when {
@@ -169,7 +190,8 @@ internal class EdgeKeysController(private val context: Context) {
         val intent = Intent(PopOutKeyDaemon.ACTION_ENSURE)
             .setClassName(BuildConfig.APPLICATION_ID, PopOutDaemonReceiver::class.java.name)
             .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES or Intent.FLAG_RECEIVER_FOREGROUND)
-        runCatching { context.sendBroadcast(intent) }.onFailure { HookDiagnostics.event("EdgeKeys", "NOT_APPLIED", "key daemon request", it) }
+        runCatching { context.sendBroadcast(intent) }
+            .onFailure { HookDiagnostics.event(EdgeKeys.FEATURE, "NOT_APPLIED", "key daemon request", it) }
     }
 
     /** A key-driven volume change (binder thread). Which key it was follows from how the level moved. */
@@ -196,12 +218,10 @@ internal class EdgeKeysController(private val context: Context) {
         if (!guessedDown[key]) {
             guessedDown[key] = true
             dents().key(key, true)
-            HookDiagnostics.applied("EdgeKeys", "guessed key $key")
+            HookDiagnostics.applied(EdgeKeys.FEATURE, "guessed key $key")
         }
         main.postDelayed(guessedRelease[key], holdMs)
     }
-
-    private var powerDownAt = 0L
 
     /**
      * Power is held with the assistant on. Power together with volume up opens the power menu
@@ -212,14 +232,11 @@ internal class EdgeKeysController(private val context: Context) {
     fun powerHeldForAssistant() = assistant && realDown[KEY_POWER] && !realDown[KEY_VOLUME_UP] && !chordInPress &&
         SystemClock.uptimeMillis() - powerDownAt >= CHORD_GRACE_MS
 
-    /** Volume up was down together with power during this power press. */
-    private var chordInPress = false
-
     /**
      * vivo sleeps on the power key's release unless its gesture detector dropped the press, which
      * it does when another key goes down meanwhile. KEYCODE_UNKNOWN is that key: nothing binds it.
      */
-    private fun dropPowerGesture() = HookDiagnostics.attempt("EdgeKeys", "drop power gesture") {
+    private fun dropPowerGesture() = HookDiagnostics.attempt(EdgeKeys.FEATURE, "drop power gesture") {
         val input = context.getSystemService(InputManager::class.java)
         val inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
         val time = SystemClock.uptimeMillis()
@@ -228,7 +245,7 @@ internal class EdgeKeysController(private val context: Context) {
                 KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
             inject.invoke(input, event, INJECT_ASYNC)
         }
-        HookDiagnostics.applied("EdgeKeys", "power gesture dropped for assistant")
+        HookDiagnostics.applied(EdgeKeys.FEATURE, "power gesture dropped for assistant")
     }
 
     /**
@@ -239,11 +256,14 @@ internal class EdgeKeysController(private val context: Context) {
         if (SystemClock.uptimeMillis() - assistantAt > ASSIST_SLEEP_GRACE_MS) return
         assistantAt = 0L
         main.post {
-            HookDiagnostics.attempt("EdgeKeys", "assistant wake") {
+            HookDiagnostics.attempt(EdgeKeys.FEATURE, "assistant wake") {
                 PowerManager::class.java.getMethod("wakeUp", Long::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
                     .invoke(context.getSystemService(PowerManager::class.java), SystemClock.uptimeMillis(), WAKE_REASON_APPLICATION, "zeroxware:assistant")
             }
-            main.postDelayed({ openAssistant(); assistantAt = 0L }, 350L)
+            main.postDelayed({
+                openAssistant()
+                assistantAt = 0L
+            }, REOPEN_MS)
         }
     }
 
@@ -251,14 +271,14 @@ internal class EdgeKeysController(private val context: Context) {
         assistantAt = SystemClock.uptimeMillis()
         dents().performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val extras = Bundle().apply { putInt("invocation_type", INVOCATION_POWER_LONG_PRESS) }
-        val manager = EdgeKeys.assistManager?.get()
+        val manager = EdgeKeysHook.assistManager?.get()
         val viaManager = manager != null && runCatching {
             manager.javaClass.getMethod("startAssist", Bundle::class.java).invoke(manager, extras)
-        }.onFailure { HookDiagnostics.event("EdgeKeys", "CALLBACK_ERROR", "startAssist", it) }.isSuccess
-        if (!viaManager) HookDiagnostics.attempt("EdgeKeys", "assist intent") {
+        }.onFailure { HookDiagnostics.event(EdgeKeys.FEATURE, "CALLBACK_ERROR", "startAssist", it) }.isSuccess
+        if (!viaManager) HookDiagnostics.attempt(EdgeKeys.FEATURE, "assist intent") {
             context.startActivity(Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtras(extras))
         }
-        HookDiagnostics.applied("EdgeKeys", "assistant opened by power hold (manager=${manager != null})")
+        HookDiagnostics.applied(EdgeKeys.FEATURE, "assistant opened by power hold (manager=${manager != null})")
     }
 
     /** The overlay, added on first use: full screen, untouchable, above everything. */
@@ -268,7 +288,8 @@ internal class EdgeKeysController(private val context: Context) {
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, TYPE_SECURE_SYSTEM_OVERLAY, flags, PixelFormat.TRANSLUCENT,
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            TYPE_SECURE_SYSTEM_OVERLAY, flags, PixelFormat.TRANSLUCENT,
         ).apply {
             title = "ZeroXWareEdgeKeys"
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -282,8 +303,10 @@ internal class EdgeKeysController(private val context: Context) {
         val OBSERVED = listOf(
             EdgeKeys.SETTING_ENABLED, EdgeKeys.SETTING_POWER_ASSISTANT, EdgeKeys.SETTING_EDIT, EdgeKeys.SETTING_DEPTH,
         ) + EdgeKeys.PLACEMENT_SETTINGS
-        /** Music, ring, voice call, alarm, notification. */
-        val WATCHED_STREAMS = intArrayOf(3, 2, 0, 4, 5)
+        val WATCHED_STREAMS = intArrayOf(
+            AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING, AudioManager.STREAM_VOICE_CALL,
+            AudioManager.STREAM_ALARM, AudioManager.STREAM_NOTIFICATION
+        )
         /** Hidden WindowManager type: a system overlay that stays above secure windows. */
         const val TYPE_SECURE_SYSTEM_OVERLAY = 2015
         const val EDIT_EXPIRY_MS = 5 * 60_000L
@@ -295,6 +318,8 @@ internal class EdgeKeysController(private val context: Context) {
         /** Past `KeyCombinationManager`'s 150 ms for the second key, short of the 500 ms hold. */
         const val CHORD_GRACE_MS = 250L
         const val ASSIST_SLEEP_GRACE_MS = 1500L
+        /** From waking the screen again to opening the assistant again. */
+        const val REOPEN_MS = 350L
         /** PowerManager.WAKE_REASON_APPLICATION. */
         const val WAKE_REASON_APPLICATION = 2
         /** AssistUtils.INVOCATION_TYPE_POWER_BUTTON_LONG_PRESS. */

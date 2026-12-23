@@ -19,7 +19,8 @@ import zrx.zeroxware.notificationcenter.ClearAllButton
 import zrx.zeroxware.notificationcenter.CoverSheet
 import zrx.zeroxware.player.IslandPlayerHook
 import zrx.zeroxware.player.PlayerLyrics
-import zrx.zeroxware.system.EdgeKeys
+import zrx.zeroxware.system.EdgeKeysHook
+import zrx.zeroxware.system.EdgeKeysRelay
 import zrx.zeroxware.system.ImeSwitchKey
 import zrx.zeroxware.system.ServerSettings
 import zrx.zeroxware.system.SoftRebootSlide
@@ -60,7 +61,7 @@ object HookRouter {
         when (target.packageName) {
             SYSTEM -> {
                 guarded("ServerSettings") { ServerSettings.install(loader) }
-                guarded("EdgeKeys") { EdgeKeys.installSystemServer(loader) }
+                guarded("EdgeKeys") { EdgeKeysRelay.install(loader) }
                 guarded("CircleSearch") { CircleSearch.installSystemServer(loader) }
                 guarded("GmsGlobal") { GmsGlobal.installSystemServer(loader) }
                 guarded("FcmWake") { FcmWake.installSystemServer(loader) }
@@ -77,7 +78,7 @@ object HookRouter {
                 guarded("ImeSwitchKey") { ImeSwitchKey.install() }
             }
             SYSTEMUI -> {
-                guarded("EdgeKeys") { EdgeKeys.installSystemUi(loader) }
+                guarded("EdgeKeys") { EdgeKeysHook.install(loader) }
                 guarded("Island") { Island.install(loader) }
                 guarded("ShakeControlCenter") { ShakeToFall.installControlCenter() }
                 guarded("ShadeParallax") { ShadeParallax.install(loader) }
