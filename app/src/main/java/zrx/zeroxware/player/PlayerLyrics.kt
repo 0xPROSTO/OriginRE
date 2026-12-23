@@ -2,46 +2,42 @@ package zrx.zeroxware.player
 
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.os.Binder
 import android.os.Handler
+import android.os.IInterface
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
-import java.io.IOException
 import java.lang.ref.WeakReference
 import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.util.concurrent.Executors
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import org.json.JSONArray
-import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.app.Keys
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
 import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
+import zrx.zeroxware.core.allFields
 import zrx.zeroxware.core.diagnosticMethod
 
 /**
  * Lyrics for Spotify, Tidal and AIMP in vivo's Origin player (com.vivo.musicwidgetmix 17.0.9.x, 17.0.10.x and 17.0.12.x).
  *
- * Spotify is on vivo's `framework_support_list`, so it gets CorporationMsController
- * (`controller.n0`); other apps without a vivo SDK get MediaSessionController (`controller.z2`).
- * Both only read the media session: their supported events (`u()`) never have the lyrics bit 8
- * and their music id (`p()`) stays empty, so the player says "No lyrics provided". Spotify
- * publishes no lyrics in its session either (nor do Tidal and AIMP, which get `z2`). Here the
- * controller of such a session claims lyrics and an id per
- * track; the synced text comes from the open LRCLIB database (title, artist, album, length) and
- * goes to the music service the way vivo's own controllers send theirs: an `LrcUpdateEvent` to
+ * Spotify is on vivo's `framework_support_list`, so it gets CorporationMsController; other apps
+ * without a vivo SDK get MediaSessionController. Both only read the media session: their supported
+ * events ([SUPPORTED_EVENTS]) never have the lyrics bit and their music id ([MUSIC_ID]) stays empty,
+ * so the player says "No lyrics provided", and none of the three publishes lyrics in its session.
+ * Here the controller of such a session claims lyrics and an id per track; the synced text comes
+ * from the open LRCLIB database ([Lrclib]: title, artist, album, length) and goes to the music
+ * service the way vivo's own controllers send theirs: an `LrcUpdateEvent` to
  * `MusicWidgetMixService.onEvent`, which hands it to every player (full player, lock screen,
  * island) as EVENT_LRC_PATH_CHANGED. A player matches lyrics to the track by the music id.
  */
 object PlayerLyrics {
+    private const val FEATURE = "PlayerLyrics"
     private const val SERVICE = "com.vivo.musicwidgetmix.service.MusicWidgetMixService"
     private const val SONG_EVENT = "com.vivo.musicwidgetmix.event.SongInfoChangeEvent"
     private const val LRC_EVENT = "com.vivo.musicwidgetmix.event.LrcUpdateEvent"
@@ -62,7 +58,7 @@ object PlayerLyrics {
     private const val MUSIC_ID = "p"
     /** The player shows lyrics only when the controller's supported events have this bit. */
     private const val SUPPORTS_LYRICS = 8
-    /** Spotify (`n0`), Tidal and AIMP (`z2`): none of them puts lyrics in its media session. */
+    /** The apps lyrics are looked up for. */
     private val APPS = setOf("com.spotify.music", "com.aspiro.tidal", "com.aimp.player")
 
     /**
@@ -81,15 +77,13 @@ object PlayerLyrics {
         val event: Constructor<*>
     )
 
-    private class Track(val id: String, val title: String, val artist: String, val album: String, val durationMs: Long)
-
     @Volatile private var hooks: Hooks? = null
     @Volatile private var service: WeakReference<Any>? = null
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "ZeroXWare-lyrics").apply { isDaemon = true } }
     private val lock = Any()
     /** The last track of a lyrics app the service asked about, with the controller that asked. */
-    private var current: Track? = null
+    private var current: LyricsTrack? = null
     private var currentOwner = 0
     private val pending = HashSet<String>()
     /** Track id -> LRC ("" when LRCLIB has none). Network failures are not kept. */
@@ -108,25 +102,24 @@ object PlayerLyrics {
         // A whole generation first; one controller of a generation still serves the apps it takes.
         val sessions = found.firstOrNull { it != null && it.size == SESSION_CONTROLLERS.first().size } ?: found.firstNotNullOfOrNull { it }
         if (sessions != null && sessions.size < SESSION_CONTROLLERS.first().size) {
-            HookDiagnostics.event("PlayerLyrics", "NOT_APPLIED", "only ${sessions.keys.map { it.name }} of ${SESSION_CONTROLLERS.flatten()}")
+            HookDiagnostics.event(FEATURE, "NOT_APPLIED", "only ${sessions.keys.map { it.name }} of ${SESSION_CONTROLLERS.flatten()}")
         }
         val base = sessions?.keys?.first()?.superclass
         if (sessions == null || base == null) {
-            HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "no session controllers among ${SESSION_CONTROLLERS.flatten()}")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "no session controllers among ${SESSION_CONTROLLERS.flatten()}")
             return
         }
         val serviceType = HookDiagnostics.findClass(SERVICE, false, loader)
         // The current controller is a field of the service's base class.
-        val serviceController = generateSequence(serviceType) { it.superclass }
-            .flatMap { it.declaredFields.asSequence() }.firstOrNull { it.type == base }
+        val serviceController = serviceType.allFields().firstOrNull { it.type == base }
         if (serviceController == null) {
-            HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "no service field of ${base.name}")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "no service field of ${base.name}")
             return
         }
         val supported = base.diagnosticMethod(SUPPORTED_EVENTS)
         val musicId = base.diagnosticMethod(MUSIC_ID)
         if (supported.returnType != Int::class.javaPrimitiveType || musicId.returnType != String::class.java) {
-            HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "$supported / $musicId")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "$supported / $musicId")
             return
         }
         val lrcEvent = HookDiagnostics.findClass(LRC_EVENT, false, loader)
@@ -158,10 +151,10 @@ object PlayerLyrics {
         }
         HookBridge.hookAllMethods(serviceType, "onCreate", capture)
         HookBridge.hookMethod(serviceType.diagnosticMethod("onEvent", songEvent), capture)
-        HookDiagnostics.applied("PlayerLyrics", "player lyrics hooks installed")
+        HookDiagnostics.applied(FEATURE, "player lyrics hooks installed")
     }
 
-    private val registerHooked = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val registerHooked = AtomicBoolean(false)
 
     /**
      * A player that registers later (the full player opened after the track began) never got the
@@ -170,19 +163,18 @@ object PlayerLyrics {
      * (List of events, listener): the register.
      */
     private fun hookRegister(target: Any) {
-        val binders = generateSequence(target.javaClass as Class<*>) { it.superclass }
-            .flatMap { it.declaredFields.asSequence() }
-            .filter { android.os.Binder::class.java.isAssignableFrom(it.type) }
+        val binders = target.javaClass.allFields()
+            .filter { Binder::class.java.isAssignableFrom(it.type) }
             .mapNotNull { field -> runCatching { field.isAccessible = true; field.get(target) }.getOrNull() }
             .map { it.javaClass }
             .distinct().toList()
         val register = binders.flatMap { it.declaredMethods.asList() }
             .filter { method ->
                 val types = method.parameterTypes
-                types.size == 2 && types[0] == List::class.java && android.os.IInterface::class.java.isAssignableFrom(types[1])
+                types.size == 2 && types[0] == List::class.java && IInterface::class.java.isAssignableFrom(types[1])
             }
         if (register.size != 1) {
-            HookDiagnostics.event("PlayerLyrics", "UNSUPPORTED_SIGNATURE", "listener register methods: ${register.size}")
+            HookDiagnostics.event(FEATURE, "UNSUPPORTED_SIGNATURE", "listener register methods: ${register.size}")
             return
         }
         HookBridge.hookMethod(register[0], object : DiagnosticHook() {
@@ -200,7 +192,7 @@ object PlayerLyrics {
         return pkg in APPS && SettingCache.on(Keys.PLAYER_LYRICS)
     }
 
-    private fun track(owner: Any): Track? {
+    private fun track(owner: Any): LyricsTrack? {
         val meta = session(owner)?.metadata ?: return null
         val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim().orEmpty()
         if (title.isEmpty()) return null
@@ -209,10 +201,10 @@ object PlayerLyrics {
         val media = meta.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)?.trim().orEmpty()
         // vivo passes the music id to its usage statistics; AIMP's media id can be a file path.
         val id = "zrx-lyrics:" + Integer.toHexString("$media\n$title\n$artist\n$album".hashCode())
-        return Track(id, title, artist, album, meta.getLong(MediaMetadata.METADATA_KEY_DURATION))
+        return LyricsTrack(id, title, artist, album, meta.getLong(MediaMetadata.METADATA_KEY_DURATION))
     }
 
-    private fun request(owner: Any, track: Track) {
+    private fun request(owner: Any, track: LyricsTrack) {
         val asked = SystemClock.uptimeMillis()
         val ownerId = System.identityHashCode(owner)
         synchronized(lock) {
@@ -227,9 +219,7 @@ object PlayerLyrics {
             if (!pending.add(track.id)) return
         }
         worker.execute {
-            val lrc = runCatching { Lrclib.synced(track) }
-                .onFailure { HookDiagnostics.event("PlayerLyrics", "NOT_APPLIED", "lyrics lookup", it) }
-                .getOrNull()
+            val lrc = HookDiagnostics.attempt(FEATURE, "lyrics lookup") { Lrclib.synced(track) }
             synchronized(lock) {
                 pending.remove(track.id)
                 if (lrc != null) found[track.id] = lrc
@@ -249,95 +239,10 @@ object PlayerLyrics {
     /** Only while the service still plays that track with a session controller of a lyrics app. */
     private fun deliver(id: String, lrc: String) {
         val h = hooks ?: return
-        val target = service?.get() ?: return HookDiagnostics.event("PlayerLyrics", "NOT_APPLIED", "music service not seen yet")
+        val target = service?.get() ?: return HookDiagnostics.event(FEATURE, "NOT_APPLIED", "music service not seen yet")
         val owner = h.serviceController.get(target)
         if (!active(owner) || track(owner!!)?.id != id) return
         h.deliver.invoke(target, h.event.newInstance(lrc, id))
-        HookDiagnostics.applied("PlayerLyrics", if (lrc.isEmpty()) "no lyrics sent" else "lyrics sent")
-    }
-
-    /** lrclib.net: an open database of synced lyrics, no account or key. */
-    private object Lrclib {
-        private const val API = "https://lrclib.net/api/"
-        private const val AGENT = "ZeroXWare/2.2 (vivo Origin player lyrics)"
-        /** A lyrics entry is for the same recording when the lengths differ by at most this. */
-        private const val SAME_LENGTH_S = 3.0
-        private val EMPTY_LINE = Regex("""^(\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?])+\s*$""")
-        private val FEATURING = Regex("""\s*[(\[](?:feat|ft|with|prod)\.?\s[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
-        private val VERSION = Regex("""\s+-\s+.*$""")
-        private val ARTISTS = Regex("""\s*(?:,|&|;|\sfeat\.?\s|\sft\.?\s|\sx\s)\s*""", RegexOption.IGNORE_CASE)
-
-        private class Reply(val code: Int, val body: String?)
-
-        /** Synced lyrics in LRC; "" when LRCLIB has none; null when it could not be asked. */
-        fun synced(track: Track): String? {
-            var failed = false
-            fun ask(path: String, vararg params: Pair<String, String>): String? {
-                val reply = fetch(path, params)
-                when {
-                    reply == null -> failed = true
-                    reply.code == 200 -> return reply.body
-                    reply.code != 404 -> failed = true
-                }
-                return null
-            }
-            val seconds = track.durationMs / 1000.0
-            if (track.durationMs > 0) {
-                ask("get", "track_name" to track.title, "artist_name" to track.artist, "album_name" to track.album,
-                    "duration" to seconds.roundToInt().toString())?.let { body ->
-                    val item = JSONObject(body)
-                    if (item.optBoolean("instrumental")) return ""
-                    item.lrc()?.let { return it }
-                }
-            }
-            val artist = track.artist.split(ARTISTS).firstOrNull { it.isNotBlank() } ?: track.artist
-            for (title in listOf(track.title, track.title.replace(FEATURING, "").replace(VERSION, "").trim()).distinct()) {
-                if (title.isEmpty()) continue
-                ask("search", "track_name" to title, "artist_name" to artist)?.let { body ->
-                    best(JSONArray(body), seconds)?.let { return it }
-                }
-            }
-            return if (failed) null else ""
-        }
-
-        private fun best(items: JSONArray, seconds: Double): String? {
-            var result: String? = null
-            var closest = Double.MAX_VALUE
-            for (i in 0 until items.length()) {
-                val item = items.optJSONObject(i) ?: continue
-                val lrc = item.lrc() ?: continue
-                val diff = if (seconds > 0) abs(item.optDouble("duration", 0.0) - seconds) else 0.0
-                if (diff <= SAME_LENGTH_S && diff < closest) {
-                    closest = diff
-                    result = lrc
-                }
-            }
-            return result
-        }
-
-        /** Empty lines are breaks: they show a note, as in Spotify, instead of a blank line. */
-        private fun JSONObject.lrc(): String? {
-            if (isNull("syncedLyrics")) return null
-            val text = optString("syncedLyrics").takeIf { it.isNotBlank() } ?: return null
-            return text.lines().joinToString("\n") { line -> if (EMPTY_LINE.matches(line)) line.trimEnd() + "♪" else line }
-        }
-
-        private fun fetch(path: String, params: Array<out Pair<String, String>>): Reply? {
-            val query = params.filter { it.second.isNotBlank() }
-                .joinToString("&") { (key, value) -> key + "=" + URLEncoder.encode(value, "UTF-8") }
-            val connection = URL("$API$path?$query").openConnection() as HttpURLConnection
-            return try {
-                connection.connectTimeout = 6000
-                connection.readTimeout = 8000
-                connection.setRequestProperty("User-Agent", AGENT)
-                connection.setRequestProperty("Accept", "application/json")
-                val code = connection.responseCode
-                Reply(code, if (code == 200) connection.inputStream.bufferedReader().use { it.readText() } else null)
-            } catch (e: IOException) {
-                null
-            } finally {
-                connection.disconnect()
-            }
-        }
+        HookDiagnostics.applied(FEATURE, if (lrc.isEmpty()) "no lyrics sent" else "lyrics sent")
     }
 }
