@@ -21,12 +21,9 @@ import zrx.zeroxware.BuildConfig
 import zrx.zeroxware.core.HookStatus
 import zrx.zeroxware.core.LsposedScopeSync
 import zrx.zeroxware.core.RootResult
-import zrx.zeroxware.core.ScopeState
 import zrx.zeroxware.core.ScopeTargets
 import zrx.zeroxware.icons.IconConverter
 import zrx.zeroxware.icons.IconLook
-import zrx.zeroxware.icons.IconPack
-import zrx.zeroxware.icons.PackCoverage
 import zrx.zeroxware.system.PopOutKeyDaemon
 import zrx.zeroxware.system.PredictiveBack
 import zrx.zeroxware.system.RebootNotice
@@ -34,56 +31,6 @@ import zrx.zeroxware.system.ServerModule
 import zrx.zeroxware.system.ServerSettings
 import zrx.zeroxware.systemapps.AboutBannerPicture
 import zrx.zeroxware.systemapps.AboutSpecs
-
-/** The icon page: the packs there are, the options the app keeps for a look, and a look being put on. */
-data class IconPackState(
-    val packs: List<IconPack> = emptyList(),
-    /** What the shown pack has icons for; null until counted. */
-    val coverage: PackCoverage? = null,
-    val applying: Boolean = false,
-    /** 0..1 while AOSP icons are drawn. */
-    val progress: Float = 0f,
-    // Pack options.
-    val autoRecolor: Boolean = true,
-    val replaceIconBackground: Boolean = false,
-    // AOSP look; a null tint keeps the glyphs uncoloured.
-    val aospTint: Int? = DEFAULT_TINT,
-    val aospInverted: Boolean = false,
-    val aospScale: Float = 1f,
-) {
-    companion object {
-        const val DEFAULT_TINT = 0xFFA5C8E8.toInt()
-    }
-}
-
-/** Everything the settings screen shows. */
-data class UiState(
-    val language: String = AppLanguage.current,
-    val showIntro: Boolean = true,
-    val appThemeMode: Int = 0,
-    val monetColors: Boolean = false,
-    val uiScale: Float = 100f,
-    /** Settings.Global values of every catalog key. */
-    val values: Values = emptyMap(),
-    /** Processes that must restart before changed options take effect. */
-    val pendingRestart: Set<Restart> = emptySet(),
-    /** The user put the restart off; the next change that needs one asks again. */
-    val restartLater: Boolean = false,
-    val restarting: Restart? = null,
-    val root: Boolean? = null,
-    /** Null until Vector has answered or had its time to. */
-    val moduleActive: Boolean? = null,
-    val scope: ScopeState = ScopeState(),
-    /** A system_server feature was turned on that needs a full restart first. */
-    val rebootNotice: RebootNotice? = null,
-    val predictiveBack: Boolean = false,
-    val icons: IconPackState = IconPackState(),
-    val hookStatus: HookStatus? = null,
-    val hookStatusLoading: Boolean = false,
-    /** Last result line; [success] colours it and is null while a root call runs. */
-    val message: String? = null,
-    val success: Boolean? = null,
-)
 
 /**
  * Holds [UiState] and runs what the screen asks for. Settings.Global writes and everything else
@@ -204,7 +151,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // A look that is not in use yet is set up without a restart: putting it on is one.
         val idle = option in FeatureCatalog.lookOptions && !IconLook.chosen(ui.value.values)
         queueWrite(option.key, if (option is SliderOption) SLIDER_SETTLE_MS else 0L, { root.put(option.key, value) }) {
-            if (!idle) needRestart(setOfNotNull(option.restart, (option as? SwitchOption)?.restartToo ?: (option as? ChoiceOption)?.restartToo))
+            val restartToo = (option as? SwitchOption)?.restartToo ?: (option as? ChoiceOption)?.restartToo
+            if (!idle) needRestart(setOfNotNull(option.restart, restartToo))
             if (option is SwitchOption && option.key in ScopeTargets.SERVER_KEYS && value == option.onValue) checkServerModule(option)
         }
     }
@@ -298,7 +246,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ui.update { it.copy(hookStatusLoading = true) }
         background({ root.hookLogs() }) { result ->
             // A partial listing still has sections worth showing.
-            val status = if (result.success || "@@ " in result.message) HookStatus.parse(result.message) else HookStatus(emptyList(), result.message)
+            val listed = result.success || "@@ " in result.message
+            val status = if (listed) HookStatus.parse(result.message) else HookStatus(emptyList(), result.message)
             ui.update { it.copy(hookStatus = status, hookStatusLoading = false) }
         }
     }
@@ -314,8 +263,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             global.size
         }
     }) { result ->
-        result.onSuccess { count -> ui.update { it.copy(message = t("Сохранено настроек: $count", "Saved $count settings"), success = true) } }
-            .onFailure { fail(it.message ?: "Export failed") }
+        result.onSuccess { count ->
+            ui.update { it.copy(message = t("Сохранено настроек: $count", "Saved $count settings"), success = true) }
+        }.onFailure { fail(it.message ?: "Export failed") }
     }
 
     fun importSettings(uri: Uri) = background({
@@ -374,13 +324,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Root may answer fine and still leave the keys empty: that is not applied.
         val stored = texts.filterValues { it.isNotBlank() }.keys.all { !ui.value.values[it].isNullOrEmpty() }
         if (result.success && stored) specsDraft.clear()
-        ui.update {
-            it.copy(message = when {
-                !result.success -> result.message
-                !stored -> t("Root ответил, но характеристики не записались", "Root answered but the specs were not written")
-                else -> t("Характеристики применены: откройте «О телефоне»", "Specs applied: open About phone")
-            }, success = result.success && stored)
+        val message = when {
+            !result.success -> result.message
+            !stored -> t("Root ответил, но характеристики не записались", "Root answered but the specs were not written")
+            else -> t("Характеристики применены: откройте «О телефоне»", "Specs applied: open About phone")
         }
+        ui.update { it.copy(message = message, success = result.success && stored) }
     }
 
     fun resetAboutBanner() = background({ root.resetAboutBanner() }) { result ->
@@ -506,7 +455,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val inUse = IconLook.used(ui.value.values) == IconLook.GLASS
         val turnOn = themed && inUse && !ui.value.values.on(Keys.THEMED_ICONS)
         if (turnOn) showValue(Keys.THEMED_ICONS, "1")
-        queueWrite(Keys.GLASS_KEEP_ICONS, 0L, { root.put(Keys.GLASS_KEEP_ICONS, if (themed) "0" else "1", if (turnOn) root.themed(true) else "") }) {
+        val too = if (turnOn) root.themed(true) else ""
+        queueWrite(Keys.GLASS_KEEP_ICONS, 0L, { root.put(Keys.GLASS_KEEP_ICONS, if (themed) "0" else "1", too) }) {
             if (inUse) needRestart(setOf(Restart.LAUNCHER))
             refreshValues()
         }
