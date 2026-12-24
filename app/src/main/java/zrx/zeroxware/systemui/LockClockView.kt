@@ -8,11 +8,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.format.DateFormat
@@ -146,7 +146,7 @@ class LockClockView(context: Context) : FrameLayout(context) {
  */
 @SuppressLint("ViewConstructor")
 class AnimeClockView(context: Context) : View(context) {
-    private class Sprite(val frames: List<Bitmap>, val durations: IntArray) {
+    private class Sprite(val frames: List<BitmapShader>, val durations: IntArray) {
         val total = durations.sum().coerceAtLeast(1)
 
         /** Frame shown [elapsed] ms into the loop, and ms until the next one. */
@@ -160,17 +160,12 @@ class AnimeClockView(context: Context) : View(context) {
         }
     }
 
-    private val paint = Paint().apply {
-        isAntiAlias = false
-        isFilterBitmap = false
-    }
+    private val paint = Paint(0)
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(70, 0, 0, 0) }
     private val shown = IntArray(4) { -1 }
     private val pending = IntArray(4) { -1 }
     private val since = LongArray(4)
     private val hop = FloatArray(4)
-    private val src = Rect()
-    private val dst = RectF()
     private var visible = false
     private val next = Runnable { invalidate() }
     private val bounce = OvershootInterpolator(2.2f)
@@ -253,11 +248,13 @@ class AnimeClockView(context: Context) : View(context) {
             val x = left + (i * (SPRITE_W + GAP) + if (i >= 2) PAIR_GAP else 0f) * unit
             val drop = hop[i] * unit * SPRITE_H * 0.35f
             canvas.drawOval(x + unit * 6, top + unit * (SPRITE_H - 4), x + unit * (SPRITE_W - 6), top + unit * (SPRITE_H + 3), shadow)
-            val bitmap = sprite.frames[frame]
-            src.set(0, 0, bitmap.width, bitmap.height)
-            dst.set(x, top + drop, x + SPRITE_W * unit, top + drop + SPRITE_H * unit)
+            paint.shader = sprite.frames[frame]
             paint.alpha = (255 * (1f - hop[i] * 0.8f)).toInt().coerceIn(0, 255)
-            canvas.drawBitmap(bitmap, src, dst, paint)
+            val saved = canvas.save()
+            canvas.translate(x, top + drop)
+            canvas.scale(unit, unit)
+            canvas.drawRect(0f, 0f, SPRITE_W.toFloat(), SPRITE_H.toFloat(), paint)
+            canvas.restoreToCount(saved)
         }
         paint.alpha = 255
         removeCallbacks(next)
@@ -289,7 +286,13 @@ class AnimeClockView(context: Context) : View(context) {
                 val bytes = files["aniclock/$digit.png"] ?: return null
                 val strip = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
                 val width = size.substringBefore('x').toInt()
-                val frames = List(strip.width / width) { Bitmap.createBitmap(strip, it * width, 0, width, strip.height) }
+                val frames = List(strip.width / width) {
+                    val frame = Bitmap.createBitmap(strip, it * width, 0, width, strip.height)
+                    // Keep the pixel art sharp at every scale and tilt, even when drawBitmap filters it.
+                    BitmapShader(frame, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+                        filterMode = BitmapShader.FILTER_MODE_NEAREST
+                    }
+                }
                 val durations = timings.split(',').map { it.trim().toInt() }
                 Sprite(frames, IntArray(frames.size) { i -> durations.getOrNull(i)?.takeIf { it > 0 } ?: DEFAULT_FRAME_MS })
             }

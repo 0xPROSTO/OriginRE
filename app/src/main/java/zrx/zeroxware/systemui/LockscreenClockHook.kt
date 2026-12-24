@@ -12,6 +12,7 @@ import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlin.math.roundToInt
 import zrx.zeroxware.app.Keys
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
@@ -111,7 +112,7 @@ object LockscreenClockHook {
         }
         observe(context)
         apply(attached)
-        HookDiagnostics.applied("LockscreenClockHook", "clock attached deep=${deep != null}")
+        HookDiagnostics.applied("LockscreenClockHook", "clock attached deep=${deep != null} sampling=nearest")
     }
 
     private fun observe(context: Context) {
@@ -180,7 +181,14 @@ object LockscreenClockHook {
         val top = if (area.height() > height) area.top + (area.height() - height) / 2f else area.top
         // The girls go where the native clock is; the date, when shown, stands above them.
         val translation = top - clock.dateHeight + attached.offset - clock.top
-        if (clock.translationY != translation) clock.translationY = translation
+        // The cover sheet mirrors this same container. Cancel only the fractional part of its
+        // motion so the sprite pixels move together instead of changing width as the phone tilts.
+        val dx = container.translationX
+        val dy = container.translationY
+        val x = dx.roundToInt() - dx
+        val y = (translation + dy).roundToInt() - dy
+        if (clock.translationX != x) clock.translationX = x
+        if (clock.translationY != y) clock.translationY = y
     }
 
     /**
