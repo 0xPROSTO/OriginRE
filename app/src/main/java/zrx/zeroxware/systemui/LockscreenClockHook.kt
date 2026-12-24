@@ -114,7 +114,7 @@ object LockscreenClockHook {
         }
         observe(context)
         apply(attached)
-        HookDiagnostics.applied("LockscreenClockHook", "clock attached deep=${deep != null} sampling=nearest zoom=digits")
+        HookDiagnostics.applied("LockscreenClockHook", "clock attached deep=${deep != null} sampling=nearest zoom=digits aod=static")
     }
 
     private fun observe(context: Context) {
