@@ -51,8 +51,10 @@ object LockscreenClockHook {
     private val silenced = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     @Volatile private var reported = false
 
-    private class Attached(val container: ViewGroup, val deep: ViewGroup?, val clock: LockClockView) {
+    private class Attached(val root: View, val container: ViewGroup, val deep: ViewGroup?, val clock: LockClockView) {
         var source: WeakReference<View>? = null
+        var digits: WeakReference<View>? = null
+        var zoom = 1f
         var widgets: WeakReference<View>? = null
         var offset = 0f
         val area = RectF()
@@ -82,17 +84,17 @@ object LockscreenClockHook {
                 override fun afterSafe(param: MethodHookParam) {
                     val root = param.thisObject as? ViewGroup ?: return
                     val container = root.fieldValue("mTimeContainer") as? ViewGroup ?: return
-                    attach(container, root.fieldValue("mTimeContainerDeep") as? ViewGroup)
+                    attach(root, container, root.fieldValue("mTimeContainerDeep") as? ViewGroup)
                 }
             })
         }
     }
 
-    private fun attach(container: ViewGroup, deep: ViewGroup?) {
+    private fun attach(root: View, container: ViewGroup, deep: ViewGroup?) {
         val context = container.context
         val clock = LockClockView(context).apply { id = View.generateViewId() }
         container.addView(clock, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val attached = Attached(container, deep, clock)
+        val attached = Attached(root, container, deep, clock)
         // Style components come and go with vivo's clock style; keep each new one hidden too.
         val listener = object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View, child: View) {
@@ -112,7 +114,7 @@ object LockscreenClockHook {
         }
         observe(context)
         apply(attached)
-        HookDiagnostics.applied("LockscreenClockHook", "clock attached deep=${deep != null} sampling=nearest")
+        HookDiagnostics.applied("LockscreenClockHook", "clock attached deep=${deep != null} sampling=nearest zoom=digits")
     }
 
     private fun observe(context: Context) {
@@ -164,29 +166,33 @@ object LockscreenClockHook {
         val container = attached.container
         val source = attached.source?.get()?.takeIf { it.parent === container } ?: pickSource(attached)
         val area = attached.area.apply { setEmpty() }
-        val alpha = if (source?.visibility == View.VISIBLE) visibleArea(source, container, source.alpha, area, attached.leaf) else 0f
+        val styleScale = source?.scaleY ?: 1f
+        attached.zoom = styleScale
+        val alpha = if (source != null) visibleArea(source, source.alpha, attached) else 0f
         val density = clock.resources.displayMetrics.density
         val widgets = attached.widgets?.get()?.takeIf { it.isAttachedToWindow }
-            ?: findWidgets(clock)?.also { attached.widgets = WeakReference(it) }
-        val floor = widgets?.takeIf { shownInKeyguard(it) && it.height > 0 }?.let { relativeTop(it, container) - 12 * density }
+            ?: findWidgets(attached.root)?.also { attached.widgets = WeakReference(it) }
+        val floor = widgets?.takeIf { shownInKeyguard(it) && it.height > 0 }?.let {
+            widgetTop(it, container, attached.leaf)?.minus(12 * density * styleScale)
+        }
         if (floor != null && area.bottom > floor) area.bottom = floor
-        val shown = !area.isEmpty && alpha > 0.01f
+        val shown = !area.isEmpty && alpha > 0.01f && attached.zoom > 0f
         // Hidden, not just transparent: an invisible clock stops its sprite animation.
         val visibility = if (shown) View.VISIBLE else View.INVISIBLE
         if (clock.visibility != visibility) clock.visibility = visibility
         if (!shown) return
         if (clock.alpha != alpha) clock.alpha = alpha
-        clock.fitHeight(floor?.let { (it - area.top).toInt().coerceAtLeast(1) } ?: 0)
+        clock.fitHeight(floor?.let { it - area.top } ?: 0f, attached.zoom)
         val height = clock.faceHeight
         val top = if (area.height() > height) area.top + (area.height() - height) / 2f else area.top
         // The girls go where the native clock is; the date, when shown, stands above them.
-        val translation = top - clock.dateHeight + attached.offset - clock.top
+        val translation = top - clock.dateHeight + attached.offset * attached.zoom - clock.top
         // The cover sheet mirrors this same container. Cancel only the fractional part of its
         // motion so the sprite pixels move together instead of changing width as the phone tilts.
         val dx = container.translationX
         val dy = container.translationY
         val x = dx.roundToInt() - dx
-        val y = (translation + dy).roundToInt() - dy
+        val y = if (attached.zoom == 1f) (translation + dy).roundToInt() - dy else translation
         if (clock.translationX != x) clock.translationX = x
         if (clock.translationY != y) clock.translationY = y
     }
@@ -207,28 +213,34 @@ object LockscreenClockHook {
     }
 
     /**
-     * Grows [area] (container coordinates) by the leaves of [view] that draw something, and
-     * returns the strongest opacity among them, [alpha] being the product of the ancestors'.
+     * The date fades out before the AOD zoom ends. Keep its layout in the bounds at zero alpha
+     * so the clock does not jump to the first digit. Opacity still follows the visible leaves.
      */
-    private fun visibleArea(view: View, container: View, alpha: Float, area: RectF, rect: RectF): Float {
-        if (view.visibility != View.VISIBLE || alpha < 0.01f || view.width == 0 || view.height == 0) return 0f
+    private fun visibleArea(view: View, alpha: Float, attached: Attached): Float {
+        if (view.visibility != View.VISIBLE || view.width == 0 || view.height == 0) return 0f
         if (view is ViewGroup && view.childCount > 0) {
             var best = 0f
             for (i in 0 until view.childCount) {
                 val child = view.getChildAt(i)
-                best = maxOf(best, visibleArea(child, container, alpha * child.alpha, area, rect))
+                best = maxOf(best, visibleArea(child, alpha * child.alpha, attached))
             }
             return best
         }
+        val rect = attached.leaf
         rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        var zoom = 1f
         var current: View = view
-        while (current !== container) {
+        while (current !== attached.container) {
+            zoom *= current.scaleY
             if (!current.matrix.isIdentity) current.matrix.mapRect(rect)
             rect.offset(current.left.toFloat(), current.top.toFloat())
             val parent = current.parent as? View ?: return 0f
             rect.offset(-parent.scrollX.toFloat(), -parent.scrollY.toFloat())
             current = parent
         }
+        // vivo scales the whole style for AOD, but the digits inside it as notifications grow.
+        if (view === attached.digits?.get()) attached.zoom = zoom
+        val area = attached.area
         if (area.isEmpty) area.set(rect) else area.union(rect)
         return alpha
     }
@@ -240,18 +252,36 @@ object LockscreenClockHook {
         val named = children.filter { it.javaClass.name.substringAfterLast('.').contains(Regex("Clock|Time", RegexOption.IGNORE_CASE)) }
         val source = named.ifEmpty { children.filter { it.top > 0 } }.maxByOrNull { it.height } ?: return null
         attached.source = WeakReference(source)
+        val component = attached.root.fieldValue("currentComponent")
+        val digits = component?.let {
+            HookDiagnostics.optional("LockscreenClockHook", "native time digits") {
+                it.javaClass.getMethod("getTimeTvView").invoke(it) as? View
+            }
+        } ?: source.resources.getIdentifier("hour", "id", HookRouter.PLUGIN).takeIf { it != 0 }
+            ?.let { source.findViewById<View>(it) }
+        attached.digits = digits?.let(::WeakReference)
+        if (digits != null) HookDiagnostics.applied("LockscreenClockHook", "following ${digits.javaClass.simpleName}")
+        else HookDiagnostics.event("LockscreenClockHook", "NOT_FOUND", "native digits, following style zoom")
         return source
     }
 
     private fun findWidgets(view: View): View? {
         val id = view.resources.getIdentifier("vivo_keyguard_widget_group", "id", HookRouter.PLUGIN)
-        return if (id == 0) null else view.rootView.findViewById(id)
+        return if (id == 0) null else view.findViewById(id)
     }
 
-    private fun relativeTop(view: View, container: View): Float {
-        val a = IntArray(2).also(view::getLocationInWindow)
-        val b = IntArray(2).also(container::getLocationInWindow)
-        return (a[1] - b[1]).toFloat()
+    /** The two sibling containers share parallax. Measure inside them, without rounding each
+     * window position separately or letting the common tilt change the available height. */
+    private fun widgetTop(view: View, container: View, rect: RectF): Float? {
+        rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
+        var at = view
+        while (at.parent !== container.parent) {
+            if (!at.matrix.isIdentity) at.matrix.mapRect(rect)
+            val parent = at.parent as? View ?: return null
+            rect.offset((at.left - parent.scrollX).toFloat(), (at.top - parent.scrollY).toFloat())
+            at = parent
+        }
+        return rect.top + at.top - container.top
     }
 
     /** Once per process: the container's children, to check which one is followed. */

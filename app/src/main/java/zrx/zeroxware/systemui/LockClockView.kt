@@ -51,7 +51,7 @@ class LockClockView(context: Context) : FrameLayout(context) {
         clipToPadding = false
     }
     private var scale = 1f
-    private var fit = 1f
+    private var fittedScale = 1f
 
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = update()
@@ -85,18 +85,20 @@ class LockClockView(context: Context) : FrameLayout(context) {
         applyScale()
     }
 
+    fun fitHeight(maxHeight: Int) = fitHeight(maxHeight.toFloat(), 1f)
+
     /**
-     * Fits the girls into [maxHeight] px below their top (0 = no limit). Up to 100 % the size is
-     * just capped by the room; above it the user's size grows the fitted clock, so a bigger size
-     * always shows bigger, even where 100 % already fills the room and it has to reach past it.
+     * Follow the native digits from the first frame of a resize. The room above the widgets
+     * is already in screen pixels, so it limits the zoom without applying it a second time.
+     * The user's percentage is relative to that fitted size throughout the transition.
      */
-    fun fitHeight(maxHeight: Int) {
-        fit = if (maxHeight > 0 && anime.height > maxHeight) maxHeight.toFloat() / anime.height else 1f
+    fun fitHeight(maxHeight: Float, zoom: Float) {
+        fittedScale = if (maxHeight > 0f && anime.height > 0) min(zoom, maxHeight / anime.height) else zoom
         applyScale()
     }
 
     private fun applyScale() {
-        val value = if (scale <= 1f) minOf(scale, fit) else scale * fit
+        val value = scale * fittedScale
         if (face.scaleX == value && face.pivotX == face.width / 2f) return
         face.pivotX = face.width / 2f
         face.pivotY = 0f
