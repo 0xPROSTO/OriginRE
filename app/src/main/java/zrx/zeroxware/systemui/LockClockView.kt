@@ -58,6 +58,7 @@ class LockClockView(context: Context) : FrameLayout(context) {
     private val tick = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = update()
     }
+    private val aodMinute = Runnable { update() }
 
     init {
         clipChildren = false
@@ -117,7 +118,13 @@ class LockClockView(context: Context) : FrameLayout(context) {
         val now = Calendar.getInstance()
         val hour = if (DateFormat.is24HourFormat(context)) now.get(Calendar.HOUR_OF_DAY) else (now.get(Calendar.HOUR).takeIf { it != 0 } ?: 12)
         // The keyguard window stays visible in AOD, even though the phone is asleep.
-        anime.setTime(hour, now.get(Calendar.MINUTE), interactive = power?.isInteractive != false)
+        val interactive = power?.isInteractive != false
+        anime.setTime(hour, now.get(Calendar.MINUTE), interactive)
+        // TIME_TICK can be deferred during sleep. A View callback does not wake the phone.
+        removeCallbacks(aodMinute)
+        if (!interactive && isShown && windowVisibility == VISIBLE) {
+            postDelayed(aodMinute, 60_000L - now.timeInMillis % 60_000L)
+        }
         if (date.visibility == VISIBLE) {
             // "суббота, 29 марта" / "Saturday, 29 March", in the locale's own order.
             val locale = resources.configuration.locales[0]
@@ -138,7 +145,14 @@ class LockClockView(context: Context) : FrameLayout(context) {
         update()
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) removeCallbacks(aodMinute)
+        else if (power?.isInteractive == false) update()
+    }
+
     override fun onDetachedFromWindow() {
+        removeCallbacks(aodMinute)
         runCatching { context.unregisterReceiver(tick) }
         super.onDetachedFromWindow()
     }
