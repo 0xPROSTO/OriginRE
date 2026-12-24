@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId "zrx.zeroxware.originRE"
         versionName "3.0.2"
-        versionCode 559
+        versionCode 560
         // Android 16, the one the X300 came with.
         minSdk 36
         targetSdk 36
