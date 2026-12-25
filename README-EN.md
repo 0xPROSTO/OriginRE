@@ -6,6 +6,33 @@ A module for the vivo X300 on Chinese OriginOS 7. It brings iOS 26 style glass, 
 
 Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.zeroxware.cc/threads/20).
 
+<p align="center">
+  <img src="docs/media/screenshots/glass-icons.webp" width="31%" alt="Glass icons and dock on the home screen">
+  <img src="docs/media/screenshots/aniclock.webp" width="31%" alt="Anime clock and player on the lock screen">
+  <img src="docs/media/screenshots/control-center.webp" width="31%" alt="Control center with glass tiles">
+</p>
+
+<p align="center">
+  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Watch ZeroXWare in action</strong></a> · 31 s · MP4 · 9.3 MB
+</p>
+
+<details>
+<summary>6 more screenshots</summary>
+
+<p align="center">
+  <img src="docs/media/screenshots/glass-widgets.webp" width="31%" alt="Glass clock, calendar and battery widgets">
+  <img src="docs/media/screenshots/icon-physics.webp" width="31%" alt="Icons and folders after shaking the phone">
+  <img src="docs/media/screenshots/notification-center.webp" width="31%" alt="Notification center with clock and player">
+</p>
+
+<p align="center">
+  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="ZeroXWare home screen">
+  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="Glass settings in ZeroXWare">
+  <img src="docs/media/screenshots/island-flashlight.webp" width="31%" alt="Flashlight brightness in Origin Island">
+</p>
+
+</details>
+
 ## Features
 
 ### Glass
@@ -24,10 +51,14 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - Icons, the dock and the search pill shift as you tilt the phone.
 - Icons jiggle while you edit the home screen, like on iOS. Shake the phone and they fall down.
 
+[▶ Falling icons](docs/media/videos/icon-physics.mp4)
+
 ### Opening apps
 
 - Genie: the window pours out of its icon like a funnel and flows back in. The funnel shape and how it reacts to swipe speed are adjustable.
 - Faster or slower open and close animations.
+
+[▶ Genie animation and glass settings](docs/media/videos/genie-and-glass.mp4)
 
 ### Lock screen
 
@@ -36,6 +67,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - A lock and a face scan ring around the camera, like on the iPhone.
 - Notifications stay after you unlock, and a long list scrolls up over the clock.
 
+[▶ Anime clock and unlock animation](docs/media/videos/aniclock-and-unlock.mp4)
+
 ### Shade
 
 - iOS notification center: the lock screen slides down as a glass sheet, and swiping it up plays the unlock animation.
@@ -43,12 +76,16 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - Control center tiles shift with tilt and fall when you shake the phone.
 - Shade blur strength, and the screen behind it can stay in place instead of zooming out.
 
+[▶ Notification center](docs/media/videos/notification-center.mp4) · [▶ Falling tiles](docs/media/videos/control-center-physics.mp4)
+
 ### Origin Island
 
 - Android 16 Live Updates, downloads and timers as cards.
 - Name and battery of Bluetooth headphones when they connect.
 - Yandex Maps navigation: next turn, lanes and traffic lights.
 - Flashlight brightness, an island when you copy text or when an app notices a screenshot, island height.
+
+[▶ Music player in Origin Island](docs/media/videos/origin-island.mp4)
 
 ### Player
 

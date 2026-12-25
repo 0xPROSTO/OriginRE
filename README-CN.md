@@ -6,6 +6,33 @@
 
 安装包发布在论坛：[forum.zeroxware.cc/threads/20](https://forum.zeroxware.cc/threads/20)。
 
+<p align="center">
+  <img src="docs/media/screenshots/glass-icons.webp" width="31%" alt="桌面上的玻璃图标和 Dock 栏">
+  <img src="docs/media/screenshots/aniclock.webp" width="31%" alt="锁屏上的动漫时钟和播放器">
+  <img src="docs/media/screenshots/control-center.webp" width="31%" alt="带有玻璃磁贴的控制中心">
+</p>
+
+<p align="center">
+  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ 观看 ZeroXWare 演示</strong></a> · 31 秒 · MP4 · 9.3 MB
+</p>
+
+<details>
+<summary>查看更多截图（6 张）</summary>
+
+<p align="center">
+  <img src="docs/media/screenshots/glass-widgets.webp" width="31%" alt="玻璃风格的时钟、日历和电量小组件">
+  <img src="docs/media/screenshots/icon-physics.webp" width="31%" alt="摇晃手机后掉落的图标和文件夹">
+  <img src="docs/media/screenshots/notification-center.webp" width="31%" alt="带有时钟和播放器的通知中心">
+</p>
+
+<p align="center">
+  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="ZeroXWare 主界面">
+  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="ZeroXWare 玻璃效果设置">
+  <img src="docs/media/screenshots/island-flashlight.webp" width="31%" alt="在原子岛调节手电筒亮度">
+</p>
+
+</details>
+
 ## 功能
 
 ### 玻璃
@@ -24,10 +51,14 @@
 - 倾斜手机时，图标、Dock 栏和搜索按钮会跟着移动。
 - 编辑桌面时图标会像 iOS 一样抖动，摇一摇手机图标会掉下来。
 
+[▶ 图标掉落效果](docs/media/videos/icon-physics.mp4)
+
 ### 打开应用
 
 - 神奇效果：窗口像漏斗一样从图标里流出，关闭时再流回去。漏斗形状和对滑动力度的反应都可以调。
 - 调快或调慢打开和关闭应用的动画。
+
+[▶ 神奇效果动画和玻璃设置](docs/media/videos/genie-and-glass.mp4)
 
 ### 锁屏
 
@@ -36,6 +67,8 @@
 - 摄像头周围显示锁和面部识别光圈，和 iPhone 一样。
 - 解锁后通知不会消失，通知较多时列表会盖过时钟向上滚动。
 
+[▶ 动漫时钟和解锁动画](docs/media/videos/aniclock-and-unlock.mp4)
+
 ### 通知栏
 
 - iOS 风格通知中心：锁屏界面像玻璃面板一样下拉，上滑收起时播放解锁动画。
@@ -43,12 +76,16 @@
 - 控制中心的磁贴会随倾斜移动，摇一摇会掉下来。
 - 可调通知栏模糊强度，下拉时后面的画面可以不缩小。
 
+[▶ 通知中心](docs/media/videos/notification-center.mp4) · [▶ 磁贴掉落效果](docs/media/videos/control-center-physics.mp4)
+
 ### 原子岛
 
 - Android 16 的实时更新（Live Updates），下载和计时器以卡片显示。
 - 蓝牙耳机连接时显示名称和电量。
 - Yandex 地图导航：下一个转弯、车道和红绿灯。
 - 手电筒亮度、复制文字或应用发现截屏时的提示、原子岛高度。
+
+[▶ 原子岛音乐播放器](docs/media/videos/origin-island.mp4)
 
 ### 播放器
 

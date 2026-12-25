@@ -6,6 +6,33 @@
 
 Готовые сборки лежат на форуме: [forum.zeroxware.cc/threads/20](https://forum.zeroxware.cc/threads/20).
 
+<p align="center">
+  <img src="docs/media/screenshots/glass-icons.webp" width="31%" alt="Стеклянные значки и док на рабочем столе">
+  <img src="docs/media/screenshots/aniclock.webp" width="31%" alt="Аниме-часы и плеер на экране блокировки">
+  <img src="docs/media/screenshots/control-center.webp" width="31%" alt="Пункт управления со стеклянными плитками">
+</p>
+
+<p align="center">
+  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Смотреть ZeroXWare в действии</strong></a> · 31 с · MP4 · 9,3 МБ
+</p>
+
+<details>
+<summary>Ещё 6 скриншотов</summary>
+
+<p align="center">
+  <img src="docs/media/screenshots/glass-widgets.webp" width="31%" alt="Стеклянные виджеты часов, календаря и заряда">
+  <img src="docs/media/screenshots/icon-physics.webp" width="31%" alt="Значки и папки после встряхивания телефона">
+  <img src="docs/media/screenshots/notification-center.webp" width="31%" alt="Центр уведомлений с часами и плеером">
+</p>
+
+<p align="center">
+  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="Главный экран ZeroXWare">
+  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="Настройки стекла в ZeroXWare">
+  <img src="docs/media/screenshots/island-flashlight.webp" width="31%" alt="Регулировка яркости фонарика в Origin Island">
+</p>
+
+</details>
+
 ## Что умеет
 
 ### Стекло
@@ -24,10 +51,14 @@
 - Значки, док и кнопка поиска сдвигаются при наклоне телефона.
 - В режиме редактирования значки трясутся, как в iOS. Если встряхнуть телефон, они падают.
 
+[▶ Падение значков](docs/media/videos/icon-physics.mp4)
+
 ### Открытие приложений
 
 - Джин: окно вытекает из значка воронкой и затекает обратно. Форма воронки и реакция на силу свайпа настраиваются.
 - Скорость анимаций открытия и закрытия.
+
+[▶ «Джин» и настройки стекла](docs/media/videos/genie-and-glass.mp4)
 
 ### Экран блокировки
 
@@ -36,6 +67,8 @@
 - Замок и кольцо скана лица вокруг камеры, как на iPhone.
 - Уведомления не пропадают после разблокировки, длинный список уходит поверх часов.
 
+[▶ Аниме-часы и разблокировка](docs/media/videos/aniclock-and-unlock.mp4)
+
 ### Шторка
 
 - Центр уведомлений из iOS: экран блокировки опускается стеклянным листом, а свайп вверх убирает его, как разблокировка.
@@ -43,12 +76,16 @@
 - В пункте управления плитки сдвигаются от наклона и падают при встряхивании.
 - Сила размытия шторки, экран за ней можно не отдалять.
 
+[▶ Центр уведомлений](docs/media/videos/notification-center.mp4) · [▶ Падение плиток](docs/media/videos/control-center-physics.mp4)
+
 ### Origin Island
 
 - Live Updates из Android 16, загрузки и таймеры карточками.
 - Имя и заряд Bluetooth-наушников при подключении.
 - Навигация Яндекс Карт: манёвр, полосы и светофор.
 - Яркость фонарика, островок при копировании текста и когда приложение замечает скриншот, высота островка.
+
+[▶ Плеер в Origin Island](docs/media/videos/origin-island.mp4)
 
 ### Плеер
 
