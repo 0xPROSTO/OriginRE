@@ -25,8 +25,6 @@ import zrx.zeroxware.core.typed
 internal object GenieStart {
     /** Genie intensity at 100 % [AppLaunchMotion.SETTING_STRENGTH]. */
     private const val INTENSITY = 2.2f
-    /** Icons whose centre sits below this share of the screen height are in the dock. */
-    private const val DOCK_LINE = 0.8f
     /** Icon height (share of the screen) between which the funnel turns from narrowing down to up. */
     private const val FLIP_LO = 0.4f
     private const val FLIP_HI = 0.6f
@@ -86,7 +84,6 @@ internal object GenieStart {
         val icon = RectF(if (open) from?.icon ?: start else target)
         val full = RectF(if (open) target else from?.full ?: start)
         if (icon.isEmpty || full.isEmpty) return skip("empty rect icon=$icon full=$full")
-        if (!search && SettingCache.int(AppLaunchMotion.SETTING_SCOPE, 0) == 0 && icon.centerY() < full.top + full.height() * DOCK_LINE) return null
         val activity = home?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return skip("no launcher activity")
         val root = activity.window?.decorView?.rootSurfaceControl ?: return skip("no root surface")
         val bounds = Rect(activity.windowManager.currentWindowMetrics.bounds)
@@ -117,8 +114,8 @@ internal object GenieStart {
         val content = if (flight.open) vivo.standInPicture()
         else targets.firstNotNullOfOrNull { WindowShots.capture(it, flight.bounds, 1f) } ?: return skip("close: no capture of ${targets.size} targets")
         // Search has no flying icon of its own. Use the same icon-to-window blend with straight
-        // edges for an ordinary open, including when the genie is limited to the dock.
-        val plain = searchIcon != null && (!SettingCache.on(AppLaunchMotion.SETTING) || SettingCache.int(AppLaunchMotion.SETTING_SCOPE, 0) == 0)
+        // edges for an ordinary open when the genie is off.
+        val plain = searchIcon != null && !SettingCache.on(AppLaunchMotion.SETTING)
         val icon = if (searchIcon == null) iconShot(vivo, flight)
             else IconShot(searchIcon, null, if (plain) "search plain" else "search genie")
         if (content == null && icon.bitmap == null) return skip("no picture")

@@ -51,8 +51,6 @@ import zrx.zeroxware.launcher.LauncherNames
  */
 internal object AppLaunchMotion {
     const val SETTING = "zeroxware_app_genie"
-    /** 0: dock icons only, as on ColorOS; 1: every home screen icon. */
-    const val SETTING_SCOPE = "zeroxware_app_genie_scope"
     /** How much the window bends, percent. */
     const val SETTING_STRENGTH = "zeroxware_app_genie_strength"
     const val STRENGTH_DEFAULT = 100

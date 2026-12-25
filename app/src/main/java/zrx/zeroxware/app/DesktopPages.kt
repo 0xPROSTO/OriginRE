@@ -27,10 +27,6 @@ internal object DesktopPages {
         groups = listOf(
             Group(null, listOf(
                 ChoiceOption(
-                    AppLaunchMotion.SETTING_SCOPE, Txt("Для каких значков", "Which icons"), null, "0",
-                    listOf(Choice("0", Txt("Док", "Dock")), Choice("1", Txt("Все", "All"))), visible = ::genie
-                ),
-                ChoiceOption(
                     AppLaunchMotion.SETTING_STYLE, Txt("Полёт в значок", "Flight into the icon"), null,
                     AppLaunchMotion.STYLE_DEFAULT.toString(),
                     listOf(
@@ -151,8 +147,8 @@ internal object DesktopPages {
                     SearchLaunch.SETTING, Txt("Из глобального поиска", "From global search"),
                     Txt("Открывать из значка в рекомендациях и результатах", "Open from the icon in suggestions and results"),
                     help = Txt(
-                        "Нужен доступ к глобальному поиску vivo в Vector. Если джин включён для всех значков, он работает и в поиске.",
-                        "Allow vivo Global Search in Vector. When Genie is set to all icons, it also applies to search."
+                        "Нужен доступ к глобальному поиску vivo в Vector. Если джин включён, он работает и в поиске.",
+                        "Allow vivo Global Search in Vector. When Genie is on, it also applies to search."
                     )
                 ),
                 SliderOption(
