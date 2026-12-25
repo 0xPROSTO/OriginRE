@@ -3,6 +3,7 @@ package zrx.zeroxware.app
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GridView
 import zrx.zeroxware.applaunch.AppLaunchMotion
+import zrx.zeroxware.applaunch.SearchLaunch
 import zrx.zeroxware.launcher.GoogleFeed
 import zrx.zeroxware.launcher.HomeDeclutter
 import zrx.zeroxware.launcher.IconJiggle
@@ -146,6 +147,14 @@ internal object DesktopPages {
             )),
             Group(Txt("Открытие приложений", "App launch"), listOf(
                 PageOption(geniePage),
+                SwitchOption(
+                    SearchLaunch.SETTING, Txt("Из глобального поиска", "From global search"),
+                    Txt("Открывать из значка в рекомендациях и результатах", "Open from the icon in suggestions and results"),
+                    help = Txt(
+                        "Нужен доступ к глобальному поиску vivo в Vector. Если джин включён для всех значков, он работает и в поиске.",
+                        "Allow vivo Global Search in Vector. When Genie is set to all icons, it also applies to search."
+                    )
+                ),
                 SliderOption(
                     AppLaunchMotion.SETTING_DURATION, Txt("Длительность анимации", "Animation length"), AppLaunchMotion.DURATION_DEFAULT,
                     AppLaunchMotion.DURATIONS, "%", typed = AppLaunchMotion.DURATIONS_TYPED,

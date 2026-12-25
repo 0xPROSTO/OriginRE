@@ -5,6 +5,7 @@ import java.util.WeakHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import zrx.zeroxware.applaunch.AppLaunchMotion
+import zrx.zeroxware.applaunch.SearchLaunch
 import zrx.zeroxware.glass.GlassShader
 import zrx.zeroxware.glass.GlassStyleHook
 import zrx.zeroxware.google.CircleSearch
@@ -51,6 +52,7 @@ object HookRouter {
     const val SYSTEMUI = "com.android.systemui"
     const val PLUGIN = "com.vivo.systemuiplugin"
     const val LAUNCHER = "com.bbk.launcher2"
+    const val GLOBAL_SEARCH = "com.vivo.globalsearch"
     /** vivo's music card app: the full Origin player the control center card opens is its window. */
     const val MUSIC_CARD = "com.vivo.musicwidgetmix"
     const val SYSTEM = "android"
@@ -118,6 +120,9 @@ object HookRouter {
             }
             SMARTSHOT -> guarded("SystemNotices") { SystemNotices.installSmartShot() }
             AospInstaller.PACKAGE -> guarded("AospInstaller") { AospInstaller.install(loader) }
+            GLOBAL_SEARCH -> if (target.processName == GLOBAL_SEARCH) {
+                guarded(AppLaunchMotion.FEATURE) { SearchLaunch.installSearch() }
+            }
             LAUNCHER -> {
                 guarded("ShakeToFall") { ShakeToFall.install(loader) }
                 guarded("IconParallax") { IconParallax.install(loader) }

@@ -73,7 +73,7 @@ internal object GenieStart {
     )
 
     /** Where [vivo] flies; null if it gets no genie. */
-    private fun flight(vivo: VivoTransition, scale: Float): Flight? {
+    private fun flight(vivo: VivoTransition, scale: Float, search: Boolean): Flight? {
         if (!vivo.hasWindow) return skip("no window rects: $vivo")
         val open = vivo.open
         if (vivo.type != VivoTransition.TYPE_ICON) return skip("type ${vivo.type} $vivo open=$open")
@@ -82,11 +82,11 @@ internal object GenieStart {
         val target = vivo.target ?: return null
         // A transition vivo started from a broken one begins where that window was, not at the
         // icon or the screen: it goes on from that genie, between the same icon and screen.
-        val from = GenieStage.brokenNow(open)
+        val from = if (search) null else GenieStage.brokenNow(open)
         val icon = RectF(if (open) from?.icon ?: start else target)
         val full = RectF(if (open) target else from?.full ?: start)
         if (icon.isEmpty || full.isEmpty) return skip("empty rect icon=$icon full=$full")
-        if (SettingCache.int(AppLaunchMotion.SETTING_SCOPE, 0) == 0 && icon.centerY() < full.top + full.height() * DOCK_LINE) return null
+        if (!search && SettingCache.int(AppLaunchMotion.SETTING_SCOPE, 0) == 0 && icon.centerY() < full.top + full.height() * DOCK_LINE) return null
         val activity = home?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: return skip("no launcher activity")
         val root = activity.window?.decorView?.rootSurfaceControl ?: return skip("no root surface")
         val bounds = Rect(activity.windowManager.currentWindowMetrics.bounds)
@@ -111,12 +111,16 @@ internal object GenieStart {
      * what the genie needs. Changes the transition (its window clear, vivo's icon off) only once
      * all of it is there.
      */
-    fun prepare(vivo: VivoTransition, scale: Float): GenieRun? {
-        val flight = flight(vivo, scale) ?: return null
+    fun prepare(vivo: VivoTransition, scale: Float, searchIcon: Bitmap?): GenieRun? {
+        val flight = flight(vivo, scale, searchIcon != null) ?: return null
         val targets = vivo.leashes
         val content = if (flight.open) vivo.standInPicture()
         else targets.firstNotNullOfOrNull { WindowShots.capture(it, flight.bounds, 1f) } ?: return skip("close: no capture of ${targets.size} targets")
-        val icon = iconShot(vivo, flight)
+        // Search has no flying icon of its own. Use the same icon-to-window blend with straight
+        // edges for an ordinary open, including when the genie is limited to the dock.
+        val plain = searchIcon != null && (!SettingCache.on(AppLaunchMotion.SETTING) || SettingCache.int(AppLaunchMotion.SETTING_SCOPE, 0) == 0)
+        val icon = if (searchIcon == null) iconShot(vivo, flight)
+            else IconShot(searchIcon, null, if (plain) "search plain" else "search genie")
         if (content == null && icon.bitmap == null) return skip("no picture")
         if (!vivo.hasAlpha) {
             content?.closeIfOwned()
@@ -131,7 +135,7 @@ internal object GenieStart {
         // From here on the genie takes the window.
         vivo.clearWindow()
         vivo.hideIcon()
-        val run = createRun(vivo, flight, layer, content, icon, scale)
+        val run = createRun(vivo, flight, layer, content, icon, scale, plain)
         run.targets += targets
         // The morph picture is this transition's: the next one waits for vivo's own.
         if (icon.morph != null && morphPicture === icon.morph) morphPicture = null
@@ -139,7 +143,7 @@ internal object GenieStart {
     }
 
     private fun createRun(
-        vivo: VivoTransition, flight: Flight, layer: GenieLayer, content: WindowShots.Shot?, iconShot: IconShot, scale: Float
+        vivo: VivoTransition, flight: Flight, layer: GenieLayer, content: WindowShots.Shot?, iconShot: IconShot, scale: Float, plain: Boolean
     ): GenieRun {
         val open = flight.open
         val icon = flight.icon
@@ -166,7 +170,7 @@ internal object GenieStart {
             full = full,
             open = open,
             scale = scale,
-            intensity = INTENSITY * SettingCache.int(AppLaunchMotion.SETTING_STRENGTH, AppLaunchMotion.STRENGTH_DEFAULT).coerceIn(AppLaunchMotion.STRENGTHS.typed()) / 100f,
+            intensity = if (plain) 0f else INTENSITY * SettingCache.int(AppLaunchMotion.SETTING_STRENGTH, AppLaunchMotion.STRENGTH_DEFAULT).coerceIn(AppLaunchMotion.STRENGTHS.typed()) / 100f,
             tilt = SettingCache.int(AppLaunchMotion.SETTING_TILT, AppLaunchMotion.TILT_DEFAULT).coerceIn(AppLaunchMotion.TILTS_TYPED) / 100f,
             perspective = SettingCache.int(AppLaunchMotion.SETTING_PERSPECTIVE, AppLaunchMotion.PERSPECTIVE_DEFAULT).coerceIn(AppLaunchMotion.PERSPECTIVES.typed()) / 100f,
             hold = SettingCache.int(AppLaunchMotion.SETTING_HOLD, AppLaunchMotion.HOLD_DEFAULT).coerceIn(AppLaunchMotion.HOLDS.typed()) / 100f,

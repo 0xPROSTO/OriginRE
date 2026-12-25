@@ -3,6 +3,7 @@ package zrx.zeroxware.core
 import android.content.Context
 import android.provider.Settings
 import zrx.zeroxware.app.Keys
+import zrx.zeroxware.applaunch.SearchLaunch
 import zrx.zeroxware.google.CircleSearch
 import zrx.zeroxware.google.FcmWake
 import zrx.zeroxware.google.GmsGlobal
@@ -19,7 +20,8 @@ object ScopeTargets {
 
     private val ALWAYS = listOf(HookRouter.LAUNCHER, HookRouter.SYSTEMUI, HookRouter.PLUGIN)
     val allowed = ALWAYS.toSet() +
-        setOf(HookRouter.SYSTEM, HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT, AospInstaller.PACKAGE, CircleSearch.GOOGLE)
+        setOf(HookRouter.SYSTEM, HookRouter.MUSIC_CARD, HookRouter.SETTINGS, HookRouter.SMARTSHOT, HookRouter.GLOBAL_SEARCH,
+            AospInstaller.PACKAGE, CircleSearch.GOOGLE)
 
     fun required(context: Context): List<String> {
         val resolver = context.contentResolver
@@ -28,6 +30,7 @@ object ScopeTargets {
         val result = LinkedHashSet(ALWAYS)
         if (SERVER_KEYS.any(::on)) result += HookRouter.SYSTEM
         if (on(CircleSearch.SETTING)) result += CircleSearch.GOOGLE
+        if (on(SearchLaunch.SETTING)) result += HookRouter.GLOBAL_SEARCH
         if (on(Keys.ISLAND_LIKE) || on(Keys.ISLAND_PLAYBACK_MODE) || on(Keys.PLAYER_LYRICS)) result += HookRouter.MUSIC_CARD
         val banner = text(Keys.ABOUT_BANNER)
         if (!banner.isNullOrEmpty() && banner != "0" || AboutSpecs.rows.any { !text(it.key).isNullOrEmpty() }) result += HookRouter.SETTINGS
@@ -58,7 +61,7 @@ object ScopeTargets {
     /** Packages that load the module only once restarted after the scope took them in: they may be running already. */
     fun restartAfterGrant(context: Context, approved: Collection<String>): List<String> {
         val keyboards = ImeSwitchKey.installed(context)
-        return approved.filter { it == AospInstaller.PACKAGE || it == CircleSearch.GOOGLE || it in keyboards }
+        return approved.filter { it == AospInstaller.PACKAGE || it == CircleSearch.GOOGLE || it == HookRouter.GLOBAL_SEARCH || it in keyboards }
     }
 
     /**

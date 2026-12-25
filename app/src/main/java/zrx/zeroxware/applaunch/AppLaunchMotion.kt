@@ -204,11 +204,13 @@ internal object AppLaunchMotion {
                 val vivo = VivoTransition.of(transition)
                 val scale = vivo?.let(::stretch) ?: 1f
                 preparing.set(null)
-                if (!genie || !SettingCache.on(SETTING)) return
+                if (!genie) return
+                val searchIcon = vivo?.let { HookDiagnostics.attempt(FEATURE, "search launch") { SearchLaunch.take(it) } }
+                if (searchIcon == null && !SettingCache.on(SETTING)) return
                 val asked = System.nanoTime()
                 val run = HookDiagnostics.attempt(FEATURE, "prepare") {
                     if (vivo == null) GenieStart.skip("not a Transition: ${transition.javaClass.name}")
-                    else GenieStart.prepare(vivo, scale)?.also { hookCallback(vivo.callback) }
+                    else GenieStart.prepare(vivo, scale, searchIcon)?.also { hookCallback(vivo.callback) }
                 } ?: return
                 preparing.set(run)
                 // The genie starts now and is on screen before SurfaceFlinger gets the
@@ -400,7 +402,8 @@ internal object AppLaunchMotion {
         HookDiagnostics.guarded(FEATURE, "launcher lifecycle") {
             LauncherActivity.onResume(FEATURE, loader) {
                 GenieStart.home = WeakReference(it)
-                if (SettingCache.on(SETTING)) GenieStage.warm()
+                if (SettingCache.on(SETTING) || SettingCache.on(SearchLaunch.SETTING)) GenieStage.warm()
+                SearchLaunch.register(it)
             }
         }
     }
