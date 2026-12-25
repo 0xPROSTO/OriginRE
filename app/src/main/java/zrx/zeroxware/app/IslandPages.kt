@@ -6,6 +6,7 @@ import zrx.zeroxware.island.BluetoothIsland
 import zrx.zeroxware.island.Island
 import zrx.zeroxware.island.IslandIcon
 import zrx.zeroxware.island.IslandOffset
+import zrx.zeroxware.island.IslandVisualizer
 import zrx.zeroxware.island.YandexMapsIsland
 import zrx.zeroxware.systemui.SystemNotices
 
@@ -80,6 +81,16 @@ internal object IslandPages {
                 SwitchOption(
                     Island.SETTING_FLASHLIGHT, Txt("Фонарик", "Flashlight"),
                     Txt("Яркость в раскрытом островке", "Brightness in the expanded island"), restart = Restart.SYSTEMUI
+                )
+            )),
+            Group(Txt("Музыка", "Music"), listOf(
+                SwitchOption(
+                    IslandVisualizer.SETTING, Txt("Живой визуализатор", "Live visualizer"),
+                    Txt("Полосы островка реагируют на звук музыки", "Island bars react to live audio"),
+                    help = Txt(
+                        "Заменяет зацикленную анимацию пяти полос в свёрнутом Origin Island на настоящий спектр звука. Действует сразу.",
+                        "Replaces the looped five-bar animation in the collapsed Origin Island with a real-time audio spectrum. Applies immediately."
+                    )
                 )
             )),
             Group(Txt("События", "Events"), listOf(

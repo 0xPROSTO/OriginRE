@@ -13,6 +13,7 @@ import zrx.zeroxware.google.GmsGlobal
 import zrx.zeroxware.icons.NotificationGlassHook
 import zrx.zeroxware.icons.OriginOs7IconHook
 import zrx.zeroxware.island.Island
+import zrx.zeroxware.island.IslandVisualizer
 import zrx.zeroxware.island.LockIslandHook
 import zrx.zeroxware.launcher.GoogleFeed
 import zrx.zeroxware.launcher.HomeDeclutter
@@ -84,6 +85,7 @@ object HookRouter {
             SYSTEMUI -> {
                 guarded("EdgeKeys") { EdgeKeysHook.install(loader) }
                 guarded("Island") { Island.install(loader) }
+                guarded("IslandVisualizer") { IslandVisualizer.install(null) }
                 guarded("ShakeControlCenter") { ShakeToFall.installControlCenter() }
                 guarded("ShadeParallax") { ShadeParallax.install(loader) }
                 guarded("CoverSheet") { CoverSheet.install(loader) }
@@ -103,6 +105,7 @@ object HookRouter {
             }
             PLUGIN -> {
                 guarded("Island") { Island.install(loader) }
+                guarded("IslandVisualizer") { IslandVisualizer.install(loader) }
                 guarded("IslandPlayerHook") { IslandPlayerHook.installIsland(loader) }
             }
             MUSIC_CARD -> {
