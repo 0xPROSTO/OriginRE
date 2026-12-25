@@ -22,9 +22,11 @@ import zrx.zeroxware.core.HookDiagnostics
 /**
  * Live audio spectrum from Android's system output mix (`Visualizer(0)`).
  *
- * Runs on a single daemon thread only while a collapsed island view is visibly animating music;
- * after [LINGER_MS] of inactivity the [Visualizer] effect is disabled and released so AudioFlinger
- * can restore offload playback and deep sleep.
+ * Runs on a single daemon thread only while a collapsed island view is visibly animating music.
+ * AudioFlinger feeds the HAL visualizer in ~42.7 ms chunks (2048 frames at 48 kHz), so polling
+ * every 28–33 ms captures every fresh mix buffer while halving Binder IPC compared to 60 Hz polling.
+ * After [LINGER_MS] of inactivity — or immediately on screen off — the [Visualizer] effect is
+ * disabled and released so offload playback and deep sleep resume without overhead.
  *
  * On OriginOS, requesting `SCALING_MODE_AS_PLAYED` followed by vivo's vendor measurement command
  * `123` and `MEASUREMENT_MODE_NONE` switches the HAL visualizer into linear 16-bit signed PCM
@@ -39,9 +41,9 @@ internal object AudioSpectrum {
     private const val MAX_HZ = 14000.0
     /** +2 dB/octave tilt relative to 1 kHz: music carries less energy in treble than bass. */
     private const val TILT_DB = 2.0
-    private const val POLL_MS = 16L
-    /** AudioFlinger holds the last capture buffer for ~1 s on pause; zero after 80 ms of identical bytes. */
-    private const val SILENCE_MS = 80L
+    private const val DEFAULT_POLL_MS = 28L
+    /** AudioFlinger holds the last capture buffer for ~1 s on pause; zero after 140 ms (~3 mix periods) of identical bytes. */
+    private const val SILENCE_MS = 140L
     private const val LINGER_MS = 3000L
     private const val RETRY_MS = 2000L
     private const val VIVO_PCM16_MODE = 123
@@ -49,15 +51,22 @@ internal object AudioSpectrum {
     private val LN2 = ln(2.0)
 
     private val active = AtomicBoolean(false)
+    private val dropNow = AtomicBoolean(false)
     private val failed = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
+    @Volatile private var pollMs = DEFAULT_POLL_MS
     private val wakeLock = ReentrantLock()
     private val wakeSignal = wakeLock.newCondition()
     private val bandsLock = Any()
     private val sharedBands = FloatArray(BANDS)
 
-    /** Capture runs only while someone is watching, releasing the effect shortly after. */
-    fun setActive(on: Boolean) {
+    /** Capture runs only while someone is watching. Pass [immediate] on screen off or disable to release right away. */
+    fun setActive(on: Boolean, immediate: Boolean = false) {
+        if (on) {
+            dropNow.set(false)
+        } else if (immediate) {
+            dropNow.set(true)
+        }
         val prev = active.getAndSet(on)
         if (on && started.compareAndSet(false, true)) {
             Thread(::runLoop, "ZeroXWare-Spectrum").apply {
@@ -65,9 +74,14 @@ internal object AudioSpectrum {
                 start()
             }
         }
-        if (on != prev) {
+        if (on != prev || (!on && immediate)) {
             wakeLock.withLock { wakeSignal.signalAll() }
         }
+    }
+
+    /** Adjusts the polling interval to match the configured display frame rate without starving AudioFlinger. */
+    fun setPollIntervalMs(ms: Long) {
+        pollMs = ms.coerceIn(16L, 50L)
     }
 
     /** Copies the current band powers (bass -> treble) into [out]. False when capture is unavailable. */
@@ -107,8 +121,9 @@ internal object AudioSpectrum {
                 lastActiveMs = now
             } else {
                 clearBands()
+                val immediate = dropNow.getAndSet(false)
                 val remaining = LINGER_MS - (now - lastActiveMs)
-                if (remaining <= 0L) {
+                if (immediate || remaining <= 0L) {
                     close(session)
                     session = null
                     wakeLock.withLock {
@@ -117,7 +132,9 @@ internal object AudioSpectrum {
                     lastActiveMs = SystemClock.elapsedRealtime()
                 } else {
                     wakeLock.withLock {
-                        if (!active.get()) runCatching { wakeSignal.await(remaining, TimeUnit.MILLISECONDS) }
+                        if (!active.get() && !dropNow.get()) {
+                            runCatching { wakeSignal.await(remaining, TimeUnit.MILLISECONDS) }
+                        }
                     }
                 }
                 continue
@@ -166,13 +183,13 @@ internal object AudioSpectrum {
                         val lo = s.raw[i * 2].toInt() and 0xFF
                         val hi = s.raw[i * 2 + 1].toInt()
                         val pcm = (hi shl 8) or lo
-                        s.samples[i] = pcm / 32768f
+                        s.samples[i] = pcm * (1f / 32768f)
                     }
                     s.analyzer16.analyze(s.samples, scratch)
                 } else {
                     val count = s.captureSize
                     for (i in 0 until count) {
-                        s.samples[i] = ((s.raw[i].toInt() and 0xFF) - 128) / 128f
+                        s.samples[i] = ((s.raw[i].toInt() and 0xFF) - 128) * (1f / 128f)
                     }
                     s.analyzer8.analyze(s.samples, scratch)
                 }
@@ -196,7 +213,7 @@ internal object AudioSpectrum {
             }
 
             wakeLock.withLock {
-                if (active.get()) runCatching { wakeSignal.await(POLL_MS, TimeUnit.MILLISECONDS) }
+                if (active.get()) runCatching { wakeSignal.await(pollMs, TimeUnit.MILLISECONDS) }
             }
         }
     }
@@ -294,110 +311,110 @@ internal object AudioSpectrum {
 
     /**
      * Turns one contiguous mono capture window into [BANDS] log-spaced powers with a Hann window
-     * and zero-padded radix-2 FFT. Zero heap allocations per [analyze] call.
+     * and table-driven float radix-2 FFT. Uses [sampleCount] directly at <= 48 kHz (512-point FFT
+     * for 16-bit PCM), doubling only at higher sample rates so bin spacing stays <= ~94 Hz.
+     * Zero heap allocations and zero trig calls per [analyze] call.
      */
     internal class SpectrumAnalyzer(private val sampleCount: Int, rateHz: Int) {
-        private val fftSize = maxOf(1024, sampleCount)
-        private val window = DoubleArray(sampleCount) { i ->
-            0.5 - 0.5 * cos(2.0 * PI * i / (sampleCount - 1))
+        private val fftSize = if (sampleCount * 48000 / rateHz < 512) maxOf(1024, sampleCount) else sampleCount
+        private val window = FloatArray(sampleCount) { i ->
+            (0.5 - 0.5 * cos(2.0 * PI * i / (sampleCount - 1))).toFloat()
         }
-        private val re = DoubleArray(fftSize)
-        private val im = DoubleArray(fftSize)
-        private val power = DoubleArray(fftSize / 2)
-        private val edges = DoubleArray(BANDS + 1)
-        private val tilt = DoubleArray(BANDS)
-        // Hann coherent gain (16 / N^2) scaled by sampleCount / fftSize so zero-padding keeps band power scale invariant.
-        private val norm = (16.0 / (sampleCount.toDouble() * sampleCount.toDouble())) *
-            (sampleCount.toDouble() / fftSize.toDouble())
+        private val bitRev = IntArray(fftSize)
+        private val cosTable = FloatArray(fftSize / 2)
+        private val sinTable = FloatArray(fftSize / 2)
+        private val re = FloatArray(fftSize)
+        private val im = FloatArray(fftSize)
+        private val power = FloatArray(fftSize / 2)
+        private val edges = FloatArray(BANDS + 1)
+        private val tilt = FloatArray(BANDS)
+        // Hann coherent gain (16 / N^2) scaled by sampleCount / fftSize so any zero-padding keeps band power scale invariant.
+        private val norm = ((16.0 / (sampleCount.toDouble() * sampleCount.toDouble())) *
+            (sampleCount.toDouble() / fftSize.toDouble())).toFloat()
 
         init {
+            val bits = Integer.numberOfTrailingZeros(fftSize)
+            for (i in 0 until fftSize) {
+                bitRev[i] = Integer.reverse(i) ushr (32 - bits)
+            }
+            for (k in 0 until fftSize / 2) {
+                val angle = -2.0 * PI * k / fftSize
+                cosTable[k] = cos(angle).toFloat()
+                sinTable[k] = sin(angle).toFloat()
+            }
             val rate = rateHz.toDouble()
             val top = min(MAX_HZ, rate * 0.45)
             for (b in 0..BANDS) {
-                edges[b] = MIN_HZ * (top / MIN_HZ).pow(b.toDouble() / BANDS) * fftSize / rate
+                edges[b] = (MIN_HZ * (top / MIN_HZ).pow(b.toDouble() / BANDS) * fftSize / rate).toFloat()
             }
             for (b in 0 until BANDS) {
-                val center = sqrt(edges[b] * edges[b + 1]) * rate / fftSize
-                tilt[b] = 10.0.pow(TILT_DB * (ln(center / 1000.0) / LN2) / 10.0)
+                val center = sqrt(edges[b].toDouble() * edges[b + 1].toDouble()) * rate / fftSize
+                tilt[b] = 10.0.pow(TILT_DB * (ln(center / 1000.0) / LN2) / 10.0).toFloat()
             }
         }
 
         fun analyze(samples: FloatArray, outBands: FloatArray) {
-            var mean = 0.0
+            var mean = 0f
             for (i in 0 until sampleCount) mean += samples[i]
             mean /= sampleCount
+
+            // Load directly into bit-reversed slots so FFT skips the permutation pass.
             for (i in 0 until sampleCount) {
-                re[i] = (samples[i] - mean) * window[i]
-                im[i] = 0.0
+                val dst = bitRev[i]
+                re[dst] = (samples[i] - mean) * window[i]
+                im[dst] = 0f
             }
             for (i in sampleCount until fftSize) {
-                re[i] = 0.0
-                im[i] = 0.0
+                val dst = bitRev[i]
+                re[dst] = 0f
+                im[dst] = 0f
             }
-            fft(re, im)
-            for (k in power.indices) {
+
+            var len = 2
+            while (len <= fftSize) {
+                val half = len shr 1
+                val stride = fftSize / len
+                var i = 0
+                while (i < fftSize) {
+                    var idx = 0
+                    for (k in 0 until half) {
+                        val a = i + k
+                        val b = a + half
+                        val wr = cosTable[idx]
+                        val wi = sinTable[idx]
+                        val xr = re[b] * wr - im[b] * wi
+                        val xi = re[b] * wi + im[b] * wr
+                        re[b] = re[a] - xr
+                        im[b] = im[a] - xi
+                        re[a] += xr
+                        im[a] += xi
+                        idx += stride
+                    }
+                    i += len
+                }
+                len = len shl 1
+            }
+
+            val halfN = power.size
+            for (k in 1 until halfN) {
                 val rk = re[k]
                 val ik = im[k]
                 power[k] = (rk * rk + ik * ik) * norm
             }
-            val lastBin = power.size - 1
+            val lastBin = halfN - 1
             for (b in 0 until BANDS) {
                 // Bin k covers [k - 0.5, k + 0.5): weight each by its overlap with the band, skipping DC bin 0.
                 val lo = edges[b]
                 val hi = edges[b + 1]
-                val first = maxOf(1, (lo + 0.5).toInt())
-                val last = minOf((hi + 0.5).toInt(), lastBin)
-                var sum = 0.0
+                val first = maxOf(1, (lo + 0.5f).toInt())
+                val last = minOf((hi + 0.5f).toInt(), lastBin)
+                var sum = 0f
                 for (k in first..last) {
-                    val overlap = min(hi, k + 0.5) - max(lo, k - 0.5)
-                    if (overlap > 0.0) sum += overlap * power[k]
+                    val overlap = min(hi, k + 0.5f) - max(lo, k - 0.5f)
+                    if (overlap > 0f) sum += overlap * power[k]
                 }
-                outBands[b] = (sum * tilt[b]).toFloat()
+                outBands[b] = sum * tilt[b]
             }
-        }
-    }
-
-    private fun fft(re: DoubleArray, im: DoubleArray) {
-        val n = re.size
-        var j = 0
-        for (i in 1 until n) {
-            var bit = n shr 1
-            while (j and bit != 0) {
-                j = j xor bit
-                bit = bit shr 1
-            }
-            j = j xor bit
-            if (i < j) {
-                val tr = re[i]; re[i] = re[j]; re[j] = tr
-                val ti = im[i]; im[i] = im[j]; im[j] = ti
-            }
-        }
-        var len = 2
-        while (len <= n) {
-            val half = len shr 1
-            val angle = -2.0 * PI / len
-            val stepR = cos(angle)
-            val stepI = sin(angle)
-            var i = 0
-            while (i < n) {
-                var wr = 1.0
-                var wi = 0.0
-                for (k in 0 until half) {
-                    val a = i + k
-                    val b = a + half
-                    val xr = re[b] * wr - im[b] * wi
-                    val xi = re[b] * wi + im[b] * wr
-                    re[b] = re[a] - xr
-                    im[b] = im[a] - xi
-                    re[a] += xr
-                    im[a] += xi
-                    val next = wr * stepR - wi * stepI
-                    wi = wr * stepI + wi * stepR
-                    wr = next
-                }
-                i += len
-            }
-            len = len shl 1
         }
     }
 }

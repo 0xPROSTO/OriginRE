@@ -12,6 +12,90 @@ import zrx.zeroxware.systemui.SystemNotices
 
 /** Origin Island and the player. */
 internal object IslandPages {
+    private fun visualizer(values: Values) = values.on(IslandVisualizer.SETTING)
+
+    private val visualizerPage = Page(
+        "island_visualizer", Txt("Живой визуализатор", "Live visualizer"),
+        Txt("Полосы островка реагируют на звук музыки", "Island bars react to live audio"),
+        master = SwitchOption(IslandVisualizer.SETTING, Txt("Живой визуализатор", "Live visualizer"), null),
+        intro = Txt(
+            "Заменяет зацикленную анимацию пяти полос в свёрнутом Origin Island на реальный спектр воспроизводимой музыки. " +
+                "Все настройки действуют сразу, а при паузе, скрытии островка и выключении экрана захват звука останавливается.",
+            "Replaces the looped five-bar animation in the collapsed Origin Island with a live audio spectrum. " +
+                "Every setting applies immediately, and capture stops on pause, island hide and screen off."
+        ),
+        groups = listOf(
+            Group(Txt("Вид", "Look"), listOf(
+                ChoiceOption(
+                    IslandVisualizer.SETTING_LAYOUT, Txt("Раскладка частот", "Frequency layout"), null,
+                    IslandVisualizer.LAYOUT_CENTER.toString(),
+                    listOf(
+                        Choice(IslandVisualizer.LAYOUT_CENTER.toString(), Txt("От центра", "Center out")),
+                        Choice(IslandVisualizer.LAYOUT_LINEAR.toString(), Txt("Слева направо", "Left to right")),
+                        Choice(IslandVisualizer.LAYOUT_MIRROR.toString(), Txt("Симметричная", "Mirrored"))
+                    ),
+                    visible = ::visualizer,
+                    help = Txt(
+                        "От центра — бас в средней полосе, средние и высокие к краям. Слева направо — классический эквалайзер от баса " +
+                            "к высоким. Симметричная — бас в центре и зеркальные полосы по бокам.",
+                        "Center out puts bass in the middle and higher bands outwards. Left to right runs bass to treble. Mirrored puts " +
+                            "bass in the middle with symmetric sides."
+                    )
+                ),
+                SliderOption(
+                    IslandVisualizer.SETTING_HEIGHT, Txt("Высота полос", "Bar height"),
+                    IslandVisualizer.HEIGHT_DEFAULT, IslandVisualizer.HEIGHTS, "%",
+                    visible = ::visualizer,
+                    help = Txt(
+                        "Максимальный размах полос по высоте внутри капсулы островка.",
+                        "Maximum vertical reach of the bars inside the island capsule."
+                    )
+                ),
+                SwitchOption(
+                    IslandVisualizer.SETTING_DIM, Txt("Яркость от громкости", "Dim quiet bars"),
+                    Txt("Тихие полосы приглушаются", "Quiet bars soften in brightness"), default = true,
+                    visible = ::visualizer
+                )
+            )),
+            Group(Txt("Отклик", "Response"), listOf(
+                SliderOption(
+                    IslandVisualizer.SETTING_GAIN, Txt("Чувствительность", "Sensitivity"),
+                    IslandVisualizer.GAIN_DEFAULT, IslandVisualizer.GAINS, "%",
+                    visible = ::visualizer,
+                    ends = Txt("Спокойнее", "Calmer") to Txt("Энергичнее", "Punchier"),
+                    help = Txt(
+                        "Насколько сильно полосы реагируют на перепады громкости и биты. Ниже — спокойнее, выше — контрастнее.",
+                        "How strongly the bars swing on beats and volume changes. Lower is calmer, higher is punchier."
+                    )
+                ),
+                SliderOption(
+                    IslandVisualizer.SETTING_SMOOTH, Txt("Плавность", "Smoothing"),
+                    IslandVisualizer.SMOOTH_DEFAULT, IslandVisualizer.SMOOTHS, "%",
+                    visible = ::visualizer,
+                    ends = Txt("Резче", "Snappier") to Txt("Плавнее", "Smoother"),
+                    help = Txt(
+                        "Скорость реакции и спада полос: меньше — быстрее отклик на каждый удар, больше — более плавное движение.",
+                        "Attack and release speed: lower reacts sharper to every hit, higher glides more smoothly."
+                    )
+                ),
+                ChoiceOption(
+                    IslandVisualizer.SETTING_FPS, Txt("Частота кадров", "Frame rate"), null,
+                    IslandVisualizer.FPS_60.toString(),
+                    listOf(
+                        Choice(IslandVisualizer.FPS_30.toString(), Txt("30 к/с", "30 fps")),
+                        Choice(IslandVisualizer.FPS_60.toString(), Txt("60 к/с", "60 fps")),
+                        Choice(IslandVisualizer.FPS_DISPLAY.toString(), Txt("Как экран", "Display"))
+                    ),
+                    visible = ::visualizer,
+                    help = Txt(
+                        "30 и 60 к/с заметно снижают нагрузку процессора и GPU по сравнению со штатной анимацией на 120 Гц экране.",
+                        "30 and 60 fps noticeably lower CPU and GPU load compared to the stock animation on a 120 Hz screen."
+                    )
+                )
+            ))
+        )
+    )
+
     private val progressPage = Page(
         "island_progress", Txt("Прогресс из уведомлений", "Notification progress"),
         Txt("Загрузки и таймеры карточками", "Downloads and timers as cards"),
@@ -84,14 +168,7 @@ internal object IslandPages {
                 )
             )),
             Group(Txt("Музыка", "Music"), listOf(
-                SwitchOption(
-                    IslandVisualizer.SETTING, Txt("Живой визуализатор", "Live visualizer"),
-                    Txt("Полосы островка реагируют на звук музыки", "Island bars react to live audio"),
-                    help = Txt(
-                        "Заменяет зацикленную анимацию пяти полос в свёрнутом Origin Island на настоящий спектр звука. Действует сразу.",
-                        "Replaces the looped five-bar animation in the collapsed Origin Island with a real-time audio spectrum. Applies immediately."
-                    )
-                )
+                PageOption(visualizerPage)
             )),
             Group(Txt("События", "Events"), listOf(
                 ChoiceOption(

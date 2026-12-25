@@ -1,9 +1,16 @@
 package zrx.zeroxware.island
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import android.view.Choreographer
 import android.view.View
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
@@ -13,6 +20,7 @@ import java.lang.reflect.Method
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
 import zrx.zeroxware.core.ClassWatcher
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
@@ -21,31 +29,68 @@ import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.core.findField
 import zrx.zeroxware.core.requireField
+import zrx.zeroxware.core.typed
 
 /**
  * Replaces vivo's looped five-bar keyframe wave in the collapsed Origin Island
  * (`com.vivo.island.widget.music.IslandMusicWaveView`) with a real-time spectrum equalizer
  * driven by [AudioSpectrum] and [EqualizerBars].
  *
- * Album-art colors still come from vivo's `prepareColors(int[])` / `setColors(int[])` and
- * crossfade over 250 ms. Capture and frame callbacks stop automatically when playback pauses,
- * the island hides or expands, or the screen turns off. Toggling [SETTING] switches between the
- * live visualizer and vivo's native wave without restarting SystemUI.
+ * Album-art colors come from vivo's `prepareColors(int[])` / `setColors(int[])` and crossfade
+ * over 250 ms. Frame pacing via `Choreographer.postFrameCallbackDelayed` (default 60 fps) plus
+ * dirty-checked invalidation keeps CPU usage below vivo's stock 120 Hz wave animation. Screen-off
+ * broadcasts (`ACTION_SCREEN_OFF`), visibility checks and detach hooks stop callbacks and release
+ * `Visualizer(0)` immediately so background/idle overhead stays at zero.
  */
 object IslandVisualizer {
     const val SETTING = "zeroxware_island_visualizer"
+    const val SETTING_LAYOUT = "zeroxware_island_vis_layout"
+    const val SETTING_HEIGHT = "zeroxware_island_vis_height"
+    const val SETTING_DIM = "zeroxware_island_vis_dim"
+    const val SETTING_GAIN = "zeroxware_island_vis_gain"
+    const val SETTING_SMOOTH = "zeroxware_island_vis_smooth"
+    const val SETTING_FPS = "zeroxware_island_vis_fps"
+
+    const val LAYOUT_CENTER = 0
+    const val LAYOUT_LINEAR = 1
+    const val LAYOUT_MIRROR = 2
+
+    const val HEIGHT_DEFAULT = 100
+    val HEIGHTS = 50..140
+
+    const val GAIN_DEFAULT = 100
+    val GAINS = 40..200
+
+    const val SMOOTH_DEFAULT = 100
+    val SMOOTHS = 30..250
+
+    const val FPS_30 = 30
+    const val FPS_60 = 60
+    const val FPS_DISPLAY = 0
+
     internal const val FEATURE = "IslandVisualizer"
 
     private const val BARS = 5
     private const val WAVE_VIEW = "com.vivo.island.widget.music.IslandMusicWaveView"
     private const val WAVE_ANIMATOR = "com.vivo.island.widget.music.WaveAnimator"
     private const val COLOR_TRANSITION_NS = 250_000_000L
+    private const val DIRTY_LEVEL_EPS = 0.004f
 
     private val watching = AtomicBoolean(false)
     private val observing = AtomicBoolean(false)
+    private val screenListening = AtomicBoolean(false)
     private val hookedTypes = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     private val views = WeakHashMap<View, ViewState>()
     @Volatile private var handles: Handles? = null
+    @Volatile private var screenInteractive = true
+
+    /** Live-cached user preferences; refreshed whenever any [SETTING]* key changes. */
+    @Volatile private var cfgLayout = LAYOUT_CENTER
+    @Volatile private var cfgHeightScale = 1f
+    @Volatile private var cfgDimQuiet = true
+    @Volatile private var cfgGain = GAIN_DEFAULT
+    @Volatile private var cfgSmooth = SMOOTH_DEFAULT
+    @Volatile private var cfgFps = FPS_60
 
     private class Handles(
         val waveViewClass: Class<*>,
@@ -76,12 +121,17 @@ object IslandVisualizer {
         val bands = FloatArray(AudioSpectrum.BANDS)
         val colors = IntArray(BARS) { Color.WHITE }
         val lastColors = IntArray(BARS) { Color.WHITE }
+        val drawnLevels = FloatArray(BARS) { -1f }
+        var drawnColorProgress = -1f
+        var drawnHeightScale = -1f
+        var drawnDimQuiet = true
+        var colorDirty = true
         var hasColors = false
         var colorProgress = 1f
         var colorStartNs = 0L
         var wantPlay = false
         var visible = true
-        var screenOff = false
+        var carScreenOff = false
         var frameScheduled = false
         var lastFrameNs = 0L
 
@@ -96,9 +146,10 @@ object IslandVisualizer {
                 updateCaptureState()
                 return
             }
-            if (!view.isAttachedToWindow || screenOff || !visible) {
+            if (!canDraw(view, this)) {
                 lastFrameNs = 0L
                 eq.resetLevels()
+                invalidateDrawnCache()
                 updateCaptureState()
                 return
             }
@@ -114,19 +165,60 @@ object IslandVisualizer {
             val playing = wantPlay
             val hasSpectrum = playing && AudioSpectrum.read(bands)
             val stillMoving = eq.tick(if (hasSpectrum) bands else null, playing, dt)
-            view.invalidate()
+
+            val dirty = checkDirty()
+            if (dirty) {
+                view.invalidate()
+            }
 
             if (playing || stillMoving || colorProgress < 1f) {
-                scheduleFrame()
+                // During silent passages while still playing, back off wakeup rate to 20 Hz until audio returns.
+                scheduleFrame(idleSilence = playing && !dirty && eq.isAtRest() && colorProgress >= 1f)
             } else {
                 lastFrameNs = 0L
             }
         }
 
-        fun scheduleFrame() {
+        private fun checkDirty(): Boolean {
+            var dirty = colorDirty ||
+                colorProgress != drawnColorProgress ||
+                cfgHeightScale != drawnHeightScale ||
+                cfgDimQuiet != drawnDimQuiet
+            for (i in 0 until BARS) {
+                val cur = eq.level(i)
+                if (abs(cur - drawnLevels[i]) >= DIRTY_LEVEL_EPS || (cur == 0f && drawnLevels[i] != 0f)) {
+                    dirty = true
+                }
+            }
+            if (dirty) {
+                for (i in 0 until BARS) drawnLevels[i] = eq.level(i)
+                drawnColorProgress = colorProgress
+                drawnHeightScale = cfgHeightScale
+                drawnDimQuiet = cfgDimQuiet
+                colorDirty = false
+            }
+            return dirty
+        }
+
+        fun invalidateDrawnCache() {
+            drawnLevels.fill(-1f)
+            colorDirty = true
+        }
+
+        fun scheduleFrame(idleSilence: Boolean = false) {
             if (frameScheduled) return
             frameScheduled = true
-            Choreographer.getInstance().postFrameCallback(this)
+            val delayMs = when {
+                idleSilence -> 45L
+                cfgFps == FPS_30 -> 28L
+                cfgFps == FPS_60 -> 12L
+                else -> 0L
+            }
+            if (delayMs > 0L) {
+                Choreographer.getInstance().postFrameCallbackDelayed(this, delayMs)
+            } else {
+                Choreographer.getInstance().postFrameCallback(this)
+            }
         }
 
         fun cancelFrame() {
@@ -146,16 +238,70 @@ object IslandVisualizer {
 
     private fun enabled(): Boolean = SettingCache.on(SETTING)
 
-    private fun ensureObserver() {
-        if (observing.get()) return
-        if (SettingCache.onChange(SETTING) { onSettingChanged() }) {
-            observing.set(true)
+    private fun readConfig() {
+        cfgLayout = SettingCache.int(SETTING_LAYOUT, LAYOUT_CENTER).coerceIn(LAYOUT_CENTER, LAYOUT_MIRROR)
+        cfgHeightScale = SettingCache.int(SETTING_HEIGHT, HEIGHT_DEFAULT).coerceIn(HEIGHTS.typed()) / 100f
+        cfgDimQuiet = SettingCache.int(SETTING_DIM, 1) != 0
+        cfgGain = SettingCache.int(SETTING_GAIN, GAIN_DEFAULT).coerceIn(GAINS.typed())
+        cfgSmooth = SettingCache.int(SETTING_SMOOTH, SMOOTH_DEFAULT).coerceIn(SMOOTHS.typed())
+        cfgFps = when (SettingCache.int(SETTING_FPS, FPS_60)) {
+            FPS_30 -> FPS_30
+            FPS_DISPLAY -> FPS_DISPLAY
+            else -> FPS_60
         }
+        AudioSpectrum.setPollIntervalMs(if (cfgFps == FPS_30) 33L else 28L)
+    }
+
+    private fun ensureObservers() {
+        if (!observing.get()) {
+            val registered = SettingCache.onChange(
+                SETTING, SETTING_LAYOUT, SETTING_HEIGHT, SETTING_DIM, SETTING_GAIN, SETTING_SMOOTH, SETTING_FPS
+            ) { onSettingsChanged() }
+            if (registered) {
+                observing.set(true)
+                readConfig()
+            }
+        }
+        if (!screenListening.get()) {
+            val app = HookDiagnostics.currentApplication() ?: return
+            if (screenListening.compareAndSet(false, true)) {
+                screenInteractive = runCatching {
+                    (app.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive
+                }.getOrNull() ?: true
+                val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+                val main = Handler(Looper.getMainLooper())
+                runCatching {
+                    app.registerReceiver(object : BroadcastReceiver() {
+                        override fun onReceive(context: Context?, intent: Intent?) {
+                            onInteractiveChanged(intent?.action != Intent.ACTION_SCREEN_OFF)
+                        }
+                    }, filter, null, main, Context.RECEIVER_NOT_EXPORTED)
+                }.onFailure {
+                    screenListening.set(false)
+                    HookDiagnostics.event(FEATURE, "NOT_APPLIED", "screen receiver", it)
+                }
+            }
+        }
+    }
+
+    private fun onInteractiveChanged(interactive: Boolean) {
+        if (screenInteractive == interactive) return
+        screenInteractive = interactive
+        for ((view, state) in views.toMap()) {
+            if (!interactive) {
+                state.cancelFrame()
+                state.eq.resetLevels()
+                state.invalidateDrawnCache()
+            } else if (enabled()) {
+                syncView(view, state)
+            }
+        }
+        updateCaptureState(immediateRelease = !interactive)
     }
 
     private fun hook(waveType: Class<*>) {
         if (!synchronized(hookedTypes) { hookedTypes.add(waveType) }) return
-        ensureObserver()
+        ensureObservers()
 
         val animType = runCatching { Class.forName(WAVE_ANIMATOR, false, waveType.classLoader) }.getOrNull()
         val h = Handles(
@@ -174,7 +320,9 @@ object IslandVisualizer {
             mScreenOff = waveType.requireField("mScreenOff"),
             startMusicRhythmAnim = waveType.diagnosticMethod("startMusicRhythmAnim", Boolean::class.javaPrimitiveType)
                 .apply { isAccessible = true },
-            animStop = animType?.let { runCatching { it.getDeclaredMethod("stop", Boolean::class.javaPrimitiveType).apply { isAccessible = true } }.getOrNull() },
+            animStop = animType?.let {
+                runCatching { it.getDeclaredMethod("stop", Boolean::class.javaPrimitiveType).apply { isAccessible = true } }.getOrNull()
+            },
             animColors = animType?.findField("mColors"),
             animWaveView = animType?.findField("mWaveView"),
             animTime = animType?.findField("mTimeAnimator"),
@@ -208,12 +356,12 @@ object IslandVisualizer {
         HookBridge.hookMethod(h.startMusicRhythmAnim, object : DiagnosticHook(owner = FEATURE) {
             override fun beforeSafe(param: MethodHookParam) {
                 val view = param.thisObject as? View ?: return
-                ensureObserver()
+                ensureObservers()
                 val start = param.args[0] as? Boolean ?: false
                 val state = stateFor(view, h)
                 state.wantPlay = start
                 state.visible = runCatching { h.mWaveVisible.getBoolean(view) }.getOrDefault(state.visible)
-                state.screenOff = runCatching { h.mScreenOff.getBoolean(view) }.getOrDefault(state.screenOff)
+                state.carScreenOff = runCatching { h.mScreenOff.getBoolean(view) }.getOrDefault(state.carScreenOff)
                 if (!enabled()) return
 
                 h.mMusicStart.setBoolean(view, start)
@@ -230,7 +378,7 @@ object IslandVisualizer {
                     val view = param.thisObject as? View ?: return
                     val screenOff = param.args[0] as? Boolean ?: false
                     val state = stateFor(view, h)
-                    state.screenOff = screenOff
+                    state.carScreenOff = screenOff
                     if (!enabled()) return
                     if (screenOff) stopVivoAnimator(view, h)
                     syncView(view, state)
@@ -256,7 +404,7 @@ object IslandVisualizer {
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: return
-                    ensureObserver()
+                    ensureObservers()
                     val state = stateFor(view, h)
                     syncFieldsFromView(view, state, h)
                     if (!enabled()) return
@@ -275,6 +423,7 @@ object IslandVisualizer {
                     state.wantPlay = false
                     state.cancelFrame()
                     state.eq.resetLevels()
+                    state.invalidateDrawnCache()
                     updateCaptureState()
                 }
             }
@@ -334,9 +483,14 @@ object IslandVisualizer {
         return h.waveViewClass.isInstance(target)
     }
 
+    private fun canDraw(view: View, state: ViewState): Boolean =
+        screenInteractive && !state.carScreenOff && view.isAttachedToWindow &&
+            state.visible && view.windowVisibility == View.VISIBLE
+
     private fun stateFor(view: View, h: Handles): ViewState {
         views[view]?.let { return it }
         val created = ViewState(view)
+        created.eq.configure(cfgLayout, cfgGain, cfgSmooth)
         views[view] = created
         syncFieldsFromView(view, created, h)
         return created
@@ -344,7 +498,7 @@ object IslandVisualizer {
 
     private fun syncFieldsFromView(view: View, state: ViewState, h: Handles) {
         state.visible = runCatching { h.mWaveVisible.getBoolean(view) }.getOrDefault(view.visibility == View.VISIBLE)
-        state.screenOff = runCatching { h.mScreenOff.getBoolean(view) }.getOrDefault(false)
+        state.carScreenOff = runCatching { h.mScreenOff.getBoolean(view) }.getOrDefault(false)
         val waveEnable = runCatching { h.mWaveEnable.getBoolean(view) }.getOrDefault(false)
         val musicStart = runCatching { h.mMusicStart.getBoolean(view) }.getOrDefault(false)
         state.wantPlay = state.visible && (waveEnable || musicStart)
@@ -374,6 +528,7 @@ object IslandVisualizer {
             }
             state.colorProgress = 1f
             state.hasColors = true
+            state.colorDirty = true
             if (enabled()) view.invalidate()
             return
         }
@@ -395,20 +550,22 @@ object IslandVisualizer {
         }
         state.colorStartNs = System.nanoTime()
         state.colorProgress = 0f
-        if (enabled() && view.isAttachedToWindow && state.visible && !state.screenOff) {
+        state.colorDirty = true
+        if (enabled() && canDraw(view, state)) {
             state.scheduleFrame()
             view.invalidate()
         }
     }
 
     private fun syncView(view: View, state: ViewState) {
-        val canDraw = view.isAttachedToWindow && state.visible && !state.screenOff
-        val active = enabled() && canDraw && state.wantPlay
+        val drawable = canDraw(view, state)
+        val active = enabled() && drawable && state.wantPlay
         if (active) {
             state.scheduleFrame()
-        } else if (!canDraw) {
+        } else if (!drawable) {
             state.cancelFrame()
             state.eq.resetLevels()
+            state.invalidateDrawnCache()
         } else if (!state.eq.isAtRest() || state.colorProgress < 1f) {
             state.scheduleFrame()
         } else {
@@ -418,35 +575,41 @@ object IslandVisualizer {
         updateCaptureState()
     }
 
-    private fun updateCaptureState() {
+    private fun updateCaptureState(immediateRelease: Boolean = false) {
         var any = false
-        if (enabled()) {
+        if (enabled() && screenInteractive) {
             for ((view, state) in views) {
-                if (view.isAttachedToWindow && state.visible && !state.screenOff && state.wantPlay) {
+                if (canDraw(view, state) && state.wantPlay) {
                     any = true
                     break
                 }
             }
         }
-        AudioSpectrum.setActive(any)
+        AudioSpectrum.setActive(any, immediate = !any && immediateRelease)
     }
 
-    private fun onSettingChanged() {
+    private fun onSettingsChanged() {
         val h = handles ?: return
+        val prevFps = cfgFps
+        readConfig()
         val on = enabled()
-        HookDiagnostics.applied(FEATURE, "live toggle=${if (on) "on" else "off"}")
+        val fpsChanged = cfgFps != prevFps
+        HookDiagnostics.event(FEATURE, "APPLIED", "config on=$on layout=$cfgLayout fps=$cfgFps")
         for ((view, state) in views.toMap()) {
+            state.eq.configure(cfgLayout, cfgGain, cfgSmooth)
+            state.invalidateDrawnCache()
             if (on) {
                 syncFieldsFromView(view, state, h)
                 readColorsFromView(view, h)?.let { applyColors(view, state, it, animate = false) }
                 stopVivoAnimator(view, h)
+                if (fpsChanged) state.cancelFrame()
                 syncView(view, state)
                 view.invalidate()
             } else {
                 state.cancelFrame()
                 state.eq.resetLevels()
                 runCatching { h.mPercentTransition.setFloat(view, 1f) }
-                if (view.isAttachedToWindow && !state.screenOff) {
+                if (view.isAttachedToWindow && screenInteractive && !state.carScreenOff) {
                     val visible = runCatching { h.mWaveVisible.getBoolean(view) }.getOrDefault(false)
                     val waveEnable = runCatching { h.mWaveEnable.getBoolean(view) }.getOrDefault(false)
                     if (visible && waveEnable) {
@@ -456,7 +619,7 @@ object IslandVisualizer {
                 view.invalidate()
             }
         }
-        updateCaptureState()
+        updateCaptureState(immediateRelease = !on)
     }
 
     private fun stopVivoAnimator(view: View, h: Handles) {
@@ -482,8 +645,11 @@ object IslandVisualizer {
 
         val centerY = height * 0.5f
         val startX = lineWidth * 0.5f
-        val maxHalf = minOf((height - paintWidth) * 0.45f, totalWidth * 0.40f).coerceAtLeast(1f)
+        val baseMaxHalf = minOf((height - paintWidth) * 0.45f, totalWidth * 0.40f).coerceAtLeast(1f)
+        val hardMaxHalf = ((height - paintWidth) * 0.48f).coerceAtLeast(1f)
+        val maxHalf = (baseMaxHalf * cfgHeightScale).coerceIn(1f, hardMaxHalf)
         val progress = state.colorProgress
+        val dimQuiet = cfgDimQuiet
 
         for (i in 0 until BARS) {
             val baseColor = if (progress >= 1f) {
@@ -492,8 +658,12 @@ object IslandVisualizer {
                 lerpArgb(state.lastColors[i], state.colors[i], progress)
             }
             val level = state.eq.level(i)
-            val alpha = (Color.alpha(baseColor) * (0.55f + 0.45f * level)).toInt().coerceIn(0, 255)
-            paint.color = (baseColor and 0x00FFFFFF) or (alpha shl 24)
+            paint.color = if (dimQuiet) {
+                val alpha = (Color.alpha(baseColor) * (0.55f + 0.45f * level)).toInt().coerceIn(0, 255)
+                (baseColor and 0x00FFFFFF) or (alpha shl 24)
+            } else {
+                baseColor
+            }
             // Keep a minimal non-zero length so StrokeCap.ROUND always renders a crisp dot at rest.
             val half = maxOf(0.01f, level * maxHalf)
             val x = startX + i * step
