@@ -80,16 +80,17 @@ internal object IslandPages {
                 ),
                 ChoiceOption(
                     IslandVisualizer.SETTING_FPS, Txt("Частота кадров", "Frame rate"), null,
-                    IslandVisualizer.FPS_60.toString(),
+                    IslandVisualizer.FPS_DISPLAY.toString(),
                     listOf(
-                        Choice(IslandVisualizer.FPS_30.toString(), Txt("30 к/с", "30 fps")),
+                        Choice(IslandVisualizer.FPS_DISPLAY.toString(), Txt("Как экран", "Display")),
                         Choice(IslandVisualizer.FPS_60.toString(), Txt("60 к/с", "60 fps")),
-                        Choice(IslandVisualizer.FPS_DISPLAY.toString(), Txt("Как экран", "Display"))
+                        Choice(IslandVisualizer.FPS_30.toString(), Txt("30 к/с", "30 fps"))
                     ),
                     visible = ::visualizer,
                     help = Txt(
-                        "30 и 60 к/с заметно снижают нагрузку процессора и GPU по сравнению со штатной анимацией на 120 Гц экране.",
-                        "30 and 60 fps noticeably lower CPU and GPU load compared to the stock animation on a 120 Hz screen."
+                        "По умолчанию полосы обновляются с частотой экрана. Снижение до 60 или 30 к/с может уменьшить нагрузку на " +
+                            "процессор и GPU.",
+                        "Matches the display refresh rate by default. Lowering to 60 or 30 fps can reduce CPU and GPU load."
                     )
                 )
             ))

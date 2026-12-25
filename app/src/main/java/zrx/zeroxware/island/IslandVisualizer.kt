@@ -37,8 +37,8 @@ import zrx.zeroxware.core.typed
  * driven by [AudioSpectrum] and [EqualizerBars].
  *
  * Album-art colors come from vivo's `prepareColors(int[])` / `setColors(int[])` and crossfade
- * over 250 ms. Frame pacing via `Choreographer.postFrameCallbackDelayed` (default 60 fps) plus
- * dirty-checked invalidation keeps CPU usage below vivo's stock 120 Hz wave animation. Screen-off
+ * over 250 ms. Optional frame pacing via `Choreographer.postFrameCallbackDelayed` (display rate
+ * by default, or 60 / 30 fps) plus dirty-checked invalidation avoids redundant redraws. Screen-off
  * broadcasts (`ACTION_SCREEN_OFF`), visibility checks and detach hooks stop callbacks and release
  * `Visualizer(0)` immediately so background/idle overhead stays at zero.
  */
@@ -90,7 +90,7 @@ object IslandVisualizer {
     @Volatile private var cfgDimQuiet = true
     @Volatile private var cfgGain = GAIN_DEFAULT
     @Volatile private var cfgSmooth = SMOOTH_DEFAULT
-    @Volatile private var cfgFps = FPS_60
+    @Volatile private var cfgFps = FPS_DISPLAY
 
     private class Handles(
         val waveViewClass: Class<*>,
@@ -244,10 +244,10 @@ object IslandVisualizer {
         cfgDimQuiet = SettingCache.int(SETTING_DIM, 1) != 0
         cfgGain = SettingCache.int(SETTING_GAIN, GAIN_DEFAULT).coerceIn(GAINS.typed())
         cfgSmooth = SettingCache.int(SETTING_SMOOTH, SMOOTH_DEFAULT).coerceIn(SMOOTHS.typed())
-        cfgFps = when (SettingCache.int(SETTING_FPS, FPS_60)) {
+        cfgFps = when (SettingCache.int(SETTING_FPS, FPS_DISPLAY)) {
             FPS_30 -> FPS_30
-            FPS_DISPLAY -> FPS_DISPLAY
-            else -> FPS_60
+            FPS_60 -> FPS_60
+            else -> FPS_DISPLAY
         }
         AudioSpectrum.setPollIntervalMs(if (cfgFps == FPS_30) 33L else 28L)
     }
