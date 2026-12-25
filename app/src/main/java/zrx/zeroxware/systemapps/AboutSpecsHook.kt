@@ -2,6 +2,8 @@ package zrx.zeroxware.systemapps
 
 import android.app.Activity
 import android.provider.Settings
+import android.text.Spanned
+import android.text.style.ImageSpan
 import android.view.View
 import android.widget.TextView
 import java.lang.ref.WeakReference
@@ -9,11 +11,13 @@ import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.HookRouter
 
 /**
- * Own texts for the spec rows of Settings → About phone. Each row of `about_phone_device_info`
- * (`device_info_cpu`, `device_info_ram`, …) shows its value in a child `summary` TextView. Hooks
- * on `TextView.setText` miss these texts (the framework's own calls are compiled as direct jumps),
- * so a [SettingsWindows] patch puts the own text back before a frame whenever vivo sets its value.
- * Only the text on screen changes: system properties and other apps stay vivo's.
+ * Own texts for the spec rows of Settings → About phone. Under `about_phone_device_info`, each
+ * spec row (`device_info_cpu`, `device_info_ram`, …) holds its value in a child `summary`
+ * TextView, while `product_model` is either such a row or a direct TextView (depending on the
+ * Settings build). Hooks on `TextView.setText` miss these texts (the framework's own calls are
+ * compiled as direct jumps), so a [SettingsWindows] patch puts the own text back before a frame
+ * whenever vivo sets its value. Only the text on screen changes: system properties and other apps
+ * stay vivo's.
  */
 object AboutSpecsHook {
     private const val FEATURE = "AboutSpecsHook"
@@ -78,7 +82,8 @@ object AboutSpecsHook {
                 if (box == null) continue
                 for (id in spec.ids) {
                     val row = box.findViewById<View>(id) ?: continue
-                    val text = row.findViewById<View>(config.summary) as? TextView ?: continue
+                    // Newer Settings builds place `product_model` as a direct TextView instead of a row with `summary`.
+                    val text = (row as? TextView) ?: (row.findViewById<View>(config.summary) as? TextView) ?: continue
                     found[i] = Found(row, id, text)
                     break
                 }
@@ -91,11 +96,15 @@ object AboutSpecsHook {
         override fun preDraw() {
             for ((i, spec) in config.specs.withIndex()) {
                 val view = found[i]?.view() ?: continue
-                if (spec.text.contentEquals(view.text)) continue
+                val current = view.text
+                if (spec.text.contentEquals(current) && !hasImageSpan(current)) continue
                 view.text = spec.text
                 HookDiagnostics.applied(FEATURE, entry(view, found[i]!!.id))
             }
         }
+
+        private fun hasImageSpan(text: CharSequence?) =
+            text is Spanned && text.getSpans(0, text.length, ImageSpan::class.java).isNotEmpty()
 
         private fun entry(view: View, id: Int) = runCatching { view.resources.getResourceEntryName(id) }.getOrDefault(id.toString())
     }
