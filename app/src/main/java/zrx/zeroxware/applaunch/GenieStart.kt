@@ -128,7 +128,13 @@ internal object GenieStart {
         }
         // On a wide-gamut display the layer draws in Display P3, as the launcher's window does.
         val wide = runCatching { flight.activity.display?.isWideColorGamut == true }.getOrDefault(false)
-        val layer = flight.from?.layer ?: GenieStage.attachLayer(flight.root, flight.bounds, wide) ?: run {
+        // The search window is a sibling above the launcher's window. Both live under the
+        // home task's transition leash. Without that leash leave the actual app visible.
+        val parent = if (searchIcon != null) vivo.homeLeash ?: run {
+            content?.closeIfOwned()
+            return skip("search: no home leash")
+        } else null
+        val layer = flight.from?.layer ?: GenieStage.attachLayer(flight.root, flight.bounds, wide, parent) ?: run {
             content?.closeIfOwned()
             return null
         }

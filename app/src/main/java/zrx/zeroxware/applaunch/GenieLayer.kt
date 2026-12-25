@@ -142,11 +142,11 @@ internal class GenieLayer {
     }
 
     /**
-     * Hangs the layer under [root] (the launcher's window), hidden, sized [w] x [h]; in Display P3
+     * Hangs the layer under [parent] for search or [root] for home, hidden, sized [w] x [h]; in Display P3
      * when [wide] (the display's gamut) and EGL can tag the buffers so.
      */
     @SuppressLint("WrongConstant") // TRANSLUCENT: the system picks a format with alpha
-    fun attach(root: AttachedSurfaceControl, w: Int, h: Int, wide: Boolean = false): Boolean {
+    fun attach(root: AttachedSurfaceControl, w: Int, h: Int, wide: Boolean, parent: SurfaceControl?): Boolean {
         if (!warm()) return false
         val p3 = wide && wideSupported()
         if (!valid || w != width || h != height || p3 != (out == DISPLAY_P3)) {
@@ -189,7 +189,7 @@ internal class GenieLayer {
         }
         // The launcher's window may have a new surface since the last animation.
         val sc = control ?: return false
-        val reparent = root.buildReparentTransaction(sc) ?: return false
+        val reparent = if (parent != null) tx.reparent(sc, parent) else root.buildReparentTransaction(sc) ?: return false
         reparent.setLayer(sc, Int.MAX_VALUE).apply()
         return true
     }

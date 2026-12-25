@@ -146,13 +146,13 @@ internal object GenieStage {
      * Picks the new genie's layer and creates or re-hangs it on the genie thread, waiting a little
      * for it: not the layer of a close that keeps flying under the new genie ([begin]).
      */
-    fun attachLayer(root: AttachedSurfaceControl, bounds: Rect, wide: Boolean): GenieLayer? {
+    fun attachLayer(root: AttachedSurfaceControl, bounds: Rect, wide: Boolean, parent: SurfaceControl?): GenieLayer? {
         var chosen: GenieLayer? = null
         val done = CountDownLatch(1)
         handler.post {
             val keep = active?.takeIf { flies(it) }?.layer ?: leaving?.layer
             val layer = layers.firstOrNull { it !== keep && it.owner == null } ?: layers.first { it !== keep }
-            val ok = runCatching { layer.attach(root, bounds.width(), bounds.height(), wide) }.getOrElse {
+            val ok = runCatching { layer.attach(root, bounds.width(), bounds.height(), wide, parent) }.getOrElse {
                 HookDiagnostics.event(AppLaunchMotion.FEATURE, "CALLBACK_ERROR", "layer: $it", it)
                 false
             }

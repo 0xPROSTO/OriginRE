@@ -40,17 +40,22 @@ internal class VivoTransition private constructor(private val transition: Any, p
     val start get() = rects?.let { it.javaClass.requireField("a").get(it) as? RectF }
     val target get() = rects?.let { it.javaClass.requireField("b").get(it) as? RectF }
 
-    /** The windows it moves (`RemoteAnimationTarget`s), the home screen's left out. */
-    val apps by lazy {
+    private val targets by lazy {
         (base.requireField("g").get(transition) as? List<*>).orEmpty().filterNotNull()
-            .filter { target -> target.javaClass.getField("activityType").getInt(target) != ACTIVITY_HOME }
     }
 
-    /** The layers of [apps]. */
-    val leashes get() = apps.mapNotNull { target ->
-        val leash = target.javaClass.getField("leash").get(target) ?: return@mapNotNull null
-        leash.javaClass.getMethod("getSurfaceControl").invoke(leash) as? SurfaceControl
+    private fun isHome(target: Any) = target.javaClass.getField("activityType").getInt(target) == ACTIVITY_HOME
+
+    /** The windows it moves (`RemoteAnimationTarget`s), the home screen's left out. */
+    val apps by lazy { targets.filterNot(::isHome) }
+
+    private fun leash(target: Any): SurfaceControl? {
+        val leash = target.javaClass.getField("leash").get(target) ?: return null
+        return leash.javaClass.getMethod("getSurfaceControl").invoke(leash) as? SurfaceControl
     }
+
+    val leashes get() = apps.mapNotNull(::leash)
+    val homeLeash get() = targets.firstOrNull(::isHome)?.let(::leash)?.takeIf { it.isValid }
 
     /** The picture of the stand-in vivo shows for a window that is still to come; null without one. */
     fun standInPicture(): WindowShots.Shot? =
