@@ -10,6 +10,7 @@ import zrx.zeroxware.core.HookDiagnostics
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.fieldValue
 import zrx.zeroxware.core.findField
+import zrx.zeroxware.core.requireField
 import zrx.zeroxware.systemui.LockClockView
 
 /**
@@ -46,6 +47,7 @@ internal object SheetLock {
 
     private var clockMirror: WeakReference<SheetMirror>? = null
     private var widgetMirror: WeakReference<SheetMirror>? = null
+    private var restoreWidgetExposure: (() -> Unit)? = null
     private var bottomMirror: WeakReference<SheetMirror>? = null
 
     private val tapRect = RectF()
@@ -86,6 +88,7 @@ internal object SheetLock {
         KeyguardViews.bottomInfo?.let { KeyguardViews.relayout(it, force = true) }
         for (view in arrayOf(clock, widgets, bottom)) view.visibility = View.VISIBLE
         active = true
+        shownWidgets()?.let(::exposeWidgets)
         val locked = SheetLockList.lock(list)
         SheetTools.show(holder.context)
         ClearAllButton.sheet(true)
@@ -111,6 +114,25 @@ internal object SheetLock {
     }
 
     private fun shownWidgets() = KeyguardViews.widgets?.takeIf { it.width > 0 && it.height > 0 && it.visibility == View.VISIBLE }
+
+    /**
+     * Drawing the hidden row doesn't tell its providers to resume updates. Feed the same flow
+     * as KeyguardWidgetController.checkExposure so vivo debounces short pulls and notifies only
+     * the current widgets. On close let vivo recompute visibility, including a handoff to AOD.
+     */
+    private fun exposeWidgets(source: View) {
+        if (restoreWidgetExposure != null) return
+        runCatching {
+            val controller = source.parent?.fieldValue("keyguardWidgetListener")?.fieldValue("this\$0")
+                ?: error("No widget controller for ${source.parent?.javaClass?.name}")
+            val check = controller.javaClass.getDeclaredMethod("checkExposure").apply { isAccessible = true }
+            val exposed = controller.javaClass.requireField("_isExposed")
+            val ref = WeakReference(controller)
+            exposed.type.getMethod("setValue", Any::class.java).invoke(exposed.get(controller), true)
+            restoreWidgetExposure = { ref.get()?.let { check.invoke(it) } }
+            HookDiagnostics.applied(FEATURE, "widget exposure on sheet")
+        }.onFailure { HookDiagnostics.event(FEATURE, "NOT_FOUND", "widget exposure", it) }
+    }
 
     /**
      * vivo's lock screen widgets for the landscape sheet with its clock to one side
@@ -158,6 +180,7 @@ internal object SheetLock {
         below(holder, mirror, panel)
         mirror.visibility = View.VISIBLE
         aside = true
+        exposeWidgets(source)
         HookDiagnostics.applied(FEATURE, "widgets beside the list: $bounds in ${source.width}x${source.height} fit=$fit top=$top")
     }
 
@@ -255,6 +278,11 @@ internal object SheetLock {
 
     /** The sheet is gone: the copies are hidden, the list is the shade's again ([barState]: SystemUI's state). */
     fun reset(barState: Int) {
+        val restore = restoreWidgetExposure
+        restoreWidgetExposure = null
+        if (restore != null) runCatching(restore).onFailure {
+            HookDiagnostics.event(FEATURE, "ERROR", "restore widget exposure", it)
+        }
         eachMirror { it.visibility = View.GONE }
         aside = false
         if (!active) return
