@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewTreeObserver
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
@@ -120,7 +121,8 @@ object IslandVisualizer {
         fun wave(param: MethodHookParam): View? = if (ready) param.thisObject as? View else null
     }
 
-    private class ViewState(view: View, val handles: Handles) : Choreographer.FrameCallback {
+    private class ViewState(view: View, val handles: Handles) :
+        Choreographer.FrameCallback, ViewTreeObserver.OnWindowVisibilityChangeListener {
         val ref = WeakReference(view)
         val eq = EqualizerBars(BARS)
         val bands = FloatArray(AudioSpectrum.BANDS)
@@ -139,6 +141,14 @@ object IslandVisualizer {
         var carScreenOff = false
         var frameScheduled = false
         var lastFrameNs = 0L
+
+        // A window can disappear and return without a change to the view's own visibility.
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            val view = ref.get() ?: return
+            HookDiagnostics.attempt(FEATURE, "window visibility") {
+                if (enabled()) syncView(view, this)
+            }
+        }
 
         override fun doFrame(frameTimeNanos: Long) {
             frameScheduled = false
@@ -410,6 +420,7 @@ object IslandVisualizer {
                     val view = h.wave(param) ?: return
                     ensureObservers()
                     val state = stateFor(view, h)
+                    view.viewTreeObserver.addOnWindowVisibilityChangeListener(state)
                     syncFieldsFromView(view, state, h)
                     if (!enabled()) return
                     stopVivoAnimator(view, h)
@@ -424,6 +435,7 @@ object IslandVisualizer {
                 override fun afterSafe(param: MethodHookParam) {
                     val view = h.wave(param) ?: return
                     val state = views[view] ?: return
+                    view.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowVisibilityChangeListener(state)
                     state.wantPlay = false
                     state.cancelFrame()
                     state.eq.resetLevels()
