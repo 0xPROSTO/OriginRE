@@ -60,6 +60,11 @@ internal object ShadePages {
                     )
                 ),
                 SwitchOption(
+                    CoverSheet.IMPACT, Txt("Взрыв при открытии", "Impact explosion"),
+                    Txt("Резкий свайп вниз выбивает искры у нижнего края", "Swipe down very fast to send sparks up from the bottom"),
+                    visible = ::sheet
+                ),
+                SwitchOption(
                     SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"),
                     Txt("Список прижат к низу листа", "The list stands at the bottom"), visible = ::sheet, help = sheetOwn
                 ),

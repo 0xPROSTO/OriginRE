@@ -64,6 +64,7 @@ internal object CoverSheet {
     const val ANIME = "zeroxware_cover_sheet_anime"
     /** Swiped away over its wallpaper, the sheet leaves as vivo's lock screen does after an unlock ([SheetExit]); on by default. */
     const val UNLOCK = "zeroxware_cover_sheet_unlock"
+    const val IMPACT = "zeroxware_cover_sheet_impact"
     /** Size of the sheet's clock (the big one or the anime one), percent; a bigger one moves the list down. */
     const val CLOCK_SCALE = "zeroxware_cover_sheet_clock_scale"
     const val CLOCK_SCALE_DEFAULT = 100
@@ -97,6 +98,9 @@ internal object CoverSheet {
     private const val CLOSE_SHARE = 0.78f
     /** Release speed that decides on its own, px/s. */
     private const val FLING_PX_S = 900f
+    private const val IMPACT_DP_S = 3000f
+    // The spring takes a long time to cover its last few pixels after the edge looks down.
+    private const val IMPACT_GAP_DP = 12f
     /**
      * Spring: response and damping of the settle. Critically damped, and let go towards open no
      * faster than it can stop at the bottom ([settle]): an overshoot would show as the
@@ -124,6 +128,7 @@ internal object CoverSheet {
     private var pullFrom = 0f
     /** This pull has opened vivo's panel: it is kept open until the finger leaves ([holdPull]). */
     private var pulledOpen = false
+    private var impactPending = false
     private var lastFrame = 0L
     private val samples = ArrayDeque<Pair<Long, Float>>()
     /** The finger of a swipe the sheet took from vivo, raw y; NaN when there is none. */
@@ -171,7 +176,7 @@ internal object CoverSheet {
         SheetCards.install(loader)
         SheetClearAll.install(loader)
         SheetExit.install(loader)
-        HookDiagnostics.event(FEATURE, "REGISTERED", "panel progress, drag height and holder blur")
+        HookDiagnostics.event(FEATURE, "REGISTERED", "panel progress, drag height, holder blur and sheet impact")
     }
 
     /**
@@ -404,6 +409,7 @@ internal object CoverSheet {
     /** vivo starts or ends its sideways switch; [back]: to its panel. */
     fun panelSlides(back: Boolean) {
         if (!showing) return
+        cancelImpact()
         if (back) leaving = false
         schedule()
     }
@@ -454,7 +460,7 @@ internal object CoverSheet {
             val down = fingerDown()
             if (down) sample(finger())
             when (phase) {
-                Phase.OPEN_DRAG -> pullDown(down, height)
+                Phase.OPEN_DRAG -> pullDown(down, height, panel)
                 Phase.CLOSE_DRAG -> pullUp(down, height, dt, panel.context)
                 Phase.OPEN -> stayOpen(sideways, dt) ?: return apply(panel, height)
                 Phase.SETTLE -> settleStep(panel, height, dt)
@@ -475,11 +481,13 @@ internal object CoverSheet {
         return false
     }
 
-    private fun pullDown(down: Boolean, height: Float): Boolean {
+    private fun pullDown(down: Boolean, height: Float, panel: View): Boolean {
         if (down) {
             s = (edge(finger() - anchor) / height).coerceIn(0f, 1f)
         } else {
             val speed = fingerSpeed()
+            // Only a downward opening fling qualifies. settle() limits its speed at the bottom.
+            impactPending = speed >= IMPACT_DP_S * panel.resources.displayMetrics.density && SettingCache.on(IMPACT)
             velocity = speed / height
             settle(if (speed > FLING_PX_S || (s > OPEN_SHARE && speed > -FLING_PX_S)) 1f else 0f)
         }
@@ -507,6 +515,7 @@ internal object CoverSheet {
     private fun stayOpen(sideways: Boolean, dt: Float): Boolean? {
         s = 1f
         if (!sideways && vivoCloses()) {
+            cancelImpact()
             s = min(s, VivoPanel.progress)
             if (VivoPanel.progress <= 0.001f) return gone()
             fade.goUp(dt, gone = true)
@@ -522,6 +531,12 @@ internal object CoverSheet {
             fade.goUp(dt, gone = true)
         } else {
             fade.comeIn(dt)
+            if (impactPending && (1f - s) * height <= IMPACT_GAP_DP * panel.resources.displayMetrics.density) {
+                impactPending = false
+                if (!ControlCenter.sliding(panel) && !VivoPanel.collapsing() && SettingCache.on(IMPACT)) {
+                    SheetImpact.play(panel.rootView)
+                }
+            }
         }
         val there = if (target == 1f) abs(1f - s) * height < SNAP_PX else abs(s) < 0.0015f && abs(velocity) < 0.02f
         if (!there) return true
@@ -637,6 +652,7 @@ internal object CoverSheet {
 
     /** From where the sheet is now: no jump when it was still settling. */
     private fun pullUpFrom(y: Float) {
+        cancelImpact()
         phase = Phase.CLOSE_DRAG
         anchor = y + (1f - s.coerceAtMost(1f)) * (panel?.height ?: 0)
         samples.clear()
@@ -667,8 +683,14 @@ internal object CoverSheet {
 
     fun clockPartAt(x: Float, y: Float): ClockPart? = SheetClock.partAt(x, y, paneView?.get())
 
+    private fun cancelImpact() {
+        impactPending = false
+        SheetImpact.stop()
+    }
+
     /** Back to vivo's own look: matrix off, the sheet's views hidden, vivo's titles shown. */
     private fun reset() {
+        cancelImpact()
         Choreographer.getInstance().removeFrameCallback(frame)
         phase = Phase.IDLE
         s = 0f
