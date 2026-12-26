@@ -19,6 +19,7 @@ captures/
 !app/src/**/*.png
 !docs/images/*.png
 local.properties
+/release.ps1
 
 # Device dumps, decompiled sources and logs (personal data)
 diagnostics/
