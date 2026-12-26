@@ -65,6 +65,9 @@ internal object CoverSheet {
     /** Swiped away over its wallpaper, the sheet leaves as vivo's lock screen does after an unlock ([SheetExit]); on by default. */
     const val UNLOCK = "zeroxware_cover_sheet_unlock"
     const val IMPACT = "zeroxware_cover_sheet_impact"
+    const val IMPACT_STYLE = "zeroxware_cover_sheet_impact_style"
+    const val SHATTER = 0
+    const val EXPLOSION = 1
     /** Size of the sheet's clock (the big one or the anime one), percent; a bigger one moves the list down. */
     const val CLOCK_SCALE = "zeroxware_cover_sheet_clock_scale"
     const val CLOCK_SCALE_DEFAULT = 100
@@ -178,7 +181,7 @@ internal object CoverSheet {
         SheetCards.install(loader)
         SheetClearAll.install(loader)
         SheetExit.install(loader)
-        HookDiagnostics.event(FEATURE, "REGISTERED", "panel progress, drag height, holder blur and glass impact")
+        HookDiagnostics.event(FEATURE, "REGISTERED", "panel progress, drag height, holder blur and impact styles")
     }
 
     /**
@@ -194,6 +197,7 @@ internal object CoverSheet {
                 if (!VivoPanel.isOf(param.thisObject)) {
                     VivoPanel.attach(param.thisObject, loader)
                     HookDiagnostics.currentApplication()?.let(SheetWallpaper::watch)
+                    SheetImpact.prepare()
                 }
                 if (phase == Phase.IDLE) {
                     if (value > 0f && SettingCache.on(SETTING)) begin()
@@ -290,6 +294,7 @@ internal object CoverSheet {
         if (VivoPanel.barState() != VivoPanel.SHADE) return
         val panel = VivoPanel.view ?: return
         if (!prepare(panel)) return
+        SheetImpact.prepare()
         // An app still zooming in from the last sheet is put in place under the new one.
         SheetExit.stop()
         samples.clear()

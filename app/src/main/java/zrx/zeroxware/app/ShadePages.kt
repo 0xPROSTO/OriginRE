@@ -60,9 +60,17 @@ internal object ShadePages {
                     )
                 ),
                 SwitchOption(
-                    CoverSheet.IMPACT, Txt("Разбитое стекло", "Shattered glass"),
-                    Txt("Очень резкий свайп вниз разбивает край шторки", "Fling down hard to shatter the bottom edge"),
+                    CoverSheet.IMPACT, Txt("Удар при открытии", "Impact on opening"),
+                    Txt("Только при очень резком свайпе вниз", "Only on a very fast downward swipe"),
                     visible = ::sheet
+                ),
+                ChoiceOption(
+                    CoverSheet.IMPACT_STYLE, Txt("Эффект удара", "Impact effect"), null, CoverSheet.SHATTER.toString(),
+                    listOf(
+                        Choice(CoverSheet.SHATTER.toString(), Txt("Разбитое стекло", "Shattered glass")),
+                        Choice(CoverSheet.EXPLOSION.toString(), Txt("Киношный взрыв", "Cinematic explosion"))
+                    ),
+                    visible = { sheet(it) && it.on(CoverSheet.IMPACT) }
                 ),
                 SwitchOption(
                     SheetList.BOTTOM, Txt("Уведомления снизу", "Notifications at the bottom"),
