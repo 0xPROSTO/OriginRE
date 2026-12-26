@@ -98,9 +98,10 @@ internal object CoverSheet {
     private const val CLOSE_SHARE = 0.78f
     /** Release speed that decides on its own, px/s. */
     private const val FLING_PX_S = 900f
-    private const val IMPACT_DP_S = 3000f
-    // The spring takes a long time to cover its last few pixels after the edge looks down.
-    private const val IMPACT_GAP_DP = 12f
+    // A hard throw needs both a fast release and sustained travel, not a spike in the last frame.
+    private const val IMPACT_DP_S = 5400f
+    private const val IMPACT_AVERAGE_DP_S = 4200f
+    private const val IMPACT_TRAVEL_DP = 120f
     /**
      * Spring: response and damping of the settle. Critically damped, and let go towards open no
      * faster than it can stop at the bottom ([settle]): an overshoot would show as the
@@ -128,6 +129,7 @@ internal object CoverSheet {
     private var pullFrom = 0f
     /** This pull has opened vivo's panel: it is kept open until the finger leaves ([holdPull]). */
     private var pulledOpen = false
+    private var pullStarted = 0L
     private var impactPending = false
     private var lastFrame = 0L
     private val samples = ArrayDeque<Pair<Long, Float>>()
@@ -176,7 +178,7 @@ internal object CoverSheet {
         SheetCards.install(loader)
         SheetClearAll.install(loader)
         SheetExit.install(loader)
-        HookDiagnostics.event(FEATURE, "REGISTERED", "panel progress, drag height, holder blur and sheet impact")
+        HookDiagnostics.event(FEATURE, "REGISTERED", "panel progress, drag height, holder blur and glass impact")
     }
 
     /**
@@ -307,6 +309,7 @@ internal object CoverSheet {
             val down = VivoPanel.fingerFrom()
             anchor = down - min(down, TOP_ZONE_DP * density)
             pullFrom = max(0f, finger() - anchor)
+            pullStarted = SystemClock.uptimeMillis()
             pulledOpen = false
             VivoPanel.stillList()
         } else {
@@ -420,7 +423,7 @@ internal object CoverSheet {
         if (to == 1f) {
             // Critically damped, a spring no faster than this comes to rest at the bottom without
             // passing it: a pull that reached the bottom stops there, a quick one lands softly.
-            velocity = min(velocity, omega() * max(0f, 1f - s))
+            if (!impactPending) velocity = min(velocity, omega() * max(0f, 1f - s))
             VivoPanel.keepOpen()
             exitPlayed = false
         }
@@ -486,13 +489,20 @@ internal object CoverSheet {
             s = (edge(finger() - anchor) / height).coerceIn(0f, 1f)
         } else {
             val speed = fingerSpeed()
-            // Only a downward opening fling qualifies. settle() limits its speed at the bottom.
-            impactPending = speed >= IMPACT_DP_S * panel.resources.displayMetrics.density && SettingCache.on(IMPACT)
+            impactPending = hardThrow(speed, panel.resources.displayMetrics.density) && SettingCache.on(IMPACT)
             velocity = speed / height
             settle(if (speed > FLING_PX_S || (s > OPEN_SHARE && speed > -FLING_PX_S)) 1f else 0f)
         }
         // vivo gave up on the panel (the drag went to the control center, or was cancelled).
         return down || VivoPanel.progress > 0f || s >= 0.02f || gone()
+    }
+
+    private fun hardThrow(speed: Float, density: Float): Boolean {
+        if (pullStarted == 0L || speed < IMPACT_DP_S * density) return false
+        val (end, y) = samples.lastOrNull() ?: return false
+        val travel = (y - anchor - pullFrom) / density
+        val elapsed = end - pullStarted
+        return elapsed > 0 && travel >= IMPACT_TRAVEL_DP && travel * 1000f >= IMPACT_AVERAGE_DP_S * elapsed
     }
 
     private fun pullUp(down: Boolean, height: Float, dt: Float, context: Context): Boolean {
@@ -525,24 +535,26 @@ internal object CoverSheet {
     }
 
     private fun settleStep(panel: View, height: Float, dt: Float): Boolean {
-        springStep(dt)
+        // Keep the throw's momentum all the way to contact. A spring would brake before the hit.
+        if (impactPending) s = min(1f, s + velocity * dt) else springStep(dt)
         if (target == 0f) {
             if (vivoCloses()) s = min(s, VivoPanel.progress)
             fade.goUp(dt, gone = true)
         } else {
             fade.comeIn(dt)
-            if (impactPending && (1f - s) * height <= IMPACT_GAP_DP * panel.resources.displayMetrics.density) {
-                impactPending = false
-                if (!ControlCenter.sliding(panel) && !VivoPanel.collapsing() && SettingCache.on(IMPACT)) {
-                    SheetImpact.play(panel.rootView)
-                }
-            }
         }
         val there = if (target == 1f) abs(1f - s) * height < SNAP_PX else abs(s) < 0.0015f && abs(velocity) < 0.02f
         if (!there) return true
         s = target
         if (target == 1f) {
             phase = Phase.OPEN
+            if (impactPending) {
+                impactPending = false
+                velocity = 0f
+                if (!ControlCenter.sliding(panel) && !VivoPanel.collapsing() && SettingCache.on(IMPACT)) {
+                    SheetImpact.play(panel.rootView)
+                }
+            }
             return true
         }
         apply(panel, height)
@@ -550,8 +562,8 @@ internal object CoverSheet {
         return gone()
     }
 
-    /** vivo closes the panel on its own: the sheet goes up with its blur progress. */
-    private fun vivoCloses() = VivoPanel.collapsing() || VivoPanel.progress < VivoPanel.OPEN
+    // A hard throw can land before vivo's opening blur catches up. A real collapse still wins.
+    private fun vivoCloses() = VivoPanel.collapsing() || (VivoPanel.progress < VivoPanel.OPEN && !SheetImpact.playing)
 
     /** One step of a damped spring towards [target]. */
     private fun springStep(dt: Float) {
@@ -635,6 +647,7 @@ internal object CoverSheet {
         if (phase != Phase.SETTLE || target != 0f || VivoPanel.progress < VivoPanel.OPEN || height <= 0f) return false
         own = y
         phase = Phase.OPEN_DRAG
+        pullStarted = 0L
         anchor = y - s * height
         pullFrom = 0f
         pulledOpen = true
