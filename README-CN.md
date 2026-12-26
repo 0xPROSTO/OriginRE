@@ -1,8 +1,10 @@
-# ZeroXWare
+# ZeroXWare::OriginRE
 
 [Русский](README.md) · [English](README-EN.md) · **中文**
 
-适用于国行 OriginOS 7 的 vivo X300 的模块。它带来 iOS 26 风格的玻璃效果、以玻璃面板下拉的通知中心、神奇效果（Genie）动画、新的图标样式和原子岛卡片，同时补上国行固件缺少的功能：谷歌服务、Circle to Search、原生 Android 音量面板和电源菜单。
+**OriginRE** 是 **ZeroXWare** 系列软件中的一款模块，适用于运行国行版 OriginOS 7 的 vivo X300。
+
+该模块带来 iOS 26 风格的玻璃效果、以玻璃面板下拉的通知中心、神奇效果（Genie）动画、新的图标样式和原子岛卡片，同时补上国行固件缺少的功能：谷歌服务、Circle to Search、原生 Android 音量面板和电源菜单。
 
 安装包发布在论坛：[forum.zeroxware.cc/threads/20](https://forum.zeroxware.cc/threads/20)。
 
@@ -13,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ 观看 ZeroXWare 演示</strong></a> · 31 秒 · MP4 · 9.3 MB
+  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ 观看 OriginRE 演示</strong></a> · 31 秒 · MP4 · 9.3 MB
 </p>
 
 <details>
@@ -26,8 +28,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="ZeroXWare 主界面">
-  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="ZeroXWare 玻璃效果设置">
+  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="OriginRE 设置主界面">
+  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="OriginRE 玻璃效果设置">
   <img src="docs/media/screenshots/island-flashlight.webp" width="31%" alt="在原子岛调节手电筒亮度">
 </p>
 
@@ -121,13 +123,13 @@
 1. 从论坛下载 APK，或者自己从源码编译（[编译说明](docs/DEVELOPMENT.md)，俄文）。
 2. 在 Vector 中启用模块，并勾选 Vector 标记为本模块推荐的应用。
 3. 软重启：`su -c setprop ctl.restart zygote`。如果普通重启后 root 不会丢失，也可以直接重启。
-4. 打开 ZeroXWare，开启想要的功能。如果某个设置需要重启桌面或 SystemUI，应用会提示你。
+4. 打开 ZeroXWare 应用，启用所需的 OriginRE 功能。如果某个设置需要重启桌面或 SystemUI，应用会提示你。
 
 更新模块后请再软重启一次：Vector 只在进程启动时把模块加载进去。
 
 ## 许可证
 
-GPLv3 加附加条款：分支项目必须使用自己的名称，不得冒充 ZeroXWare，并须注明基于 ZeroXWare。详见 [NOTICE.md](NOTICE.md)，许可证全文见 [LICENSE](LICENSE)。Flux 图标素材来自 OxygenOS 16，归 OnePlus 所有，不在 GPL 授权范围内。
+OriginRE 采用 GPLv3 许可证并附有附加条款。分支项目必须使用自己的名称，明确标注为修改版，并按 [NOTICE.md](NOTICE.md) 的要求保留署名。GPLv3 全文见 [LICENSE](LICENSE)。Flux 图标素材来自 OxygenOS 16，归 OnePlus 所有，不在 GPL 授权范围内。
 
 ## 支持作者
 

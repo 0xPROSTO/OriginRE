@@ -1,14 +1,16 @@
-# ZeroXWare
+# ZeroXWare::OriginRE
 
 Copyright (C) 2026 ZeroX, https://github.com/0xPROSTO
 
-ZeroXWare is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3, with the additional terms below. The full text of the license is in [LICENSE](LICENSE).
+OriginRE is a module in the ZeroXWare software family. This notice applies only to ZeroXWare::OriginRE.
 
-ZeroXWare is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+OriginRE is free software. You can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3, with the additional terms below. The full text of the license is in [LICENSE](LICENSE).
+
+OriginRE is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
 ## Additional terms (GNU GPL version 3, section 7)
 
-These terms apply to every file of ZeroXWare's own code and resources.
+These terms apply to every file of OriginRE’s own code and resources. The app appears on the device as “ZeroXWare”.
 
 1. **Attribution, section 7(b).** Every copy and every modified version must keep the copyright line above in this file and the credit "based on ZeroXWare by ZeroX" with a link to https://github.com/0xPROSTO in its README and on the app's own about or licenses screen, wherever the work has one.
 2. **Modified versions, section 7(c).** A modified version must not be presented as ZeroXWare or as made by ZeroX. It must be marked as different from the original: under a name of its own that does not contain "ZeroXWare", with an application id other than `zrx.zeroxware.originRE`, and with a note in its README or description that it is based on ZeroXWare.

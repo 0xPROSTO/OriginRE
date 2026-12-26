@@ -1,8 +1,10 @@
-# ZeroXWare
+# ZeroXWare::OriginRE
 
 **Русский** · [English](README-EN.md) · [中文](README-CN.md)
 
-Модуль для vivo X300 на китайской OriginOS 7. Добавляет стекло как в iOS 26, центр уведомлений листом, анимацию «джин», новые значки и карточки в островке. Заодно добавляет то, чего на китайской прошивке нет: сервисы Google, Circle to Search, штатные панели Android.
+**OriginRE** — модуль из линейки **ZeroXWare** для vivo X300 с китайской OriginOS 7.
+
+Модуль добавляет стекло как в iOS 26, центр уведомлений листом, анимацию «джин», новые значки и карточки в островке. Заодно добавляет то, чего на китайской прошивке нет: сервисы Google, Circle to Search, штатные панели Android.
 
 Готовые сборки лежат на форуме: [forum.zeroxware.cc/threads/20](https://forum.zeroxware.cc/threads/20).
 
@@ -13,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Смотреть ZeroXWare в действии</strong></a> · 31 с · MP4 · 9,3 МБ
+  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Смотреть OriginRE в действии</strong></a> · 31 с · MP4 · 9,3 МБ
 </p>
 
 <details>
@@ -26,8 +28,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="Главный экран ZeroXWare">
-  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="Настройки стекла в ZeroXWare">
+  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="Главный экран настроек OriginRE">
+  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="Настройки стекла в OriginRE">
   <img src="docs/media/screenshots/island-flashlight.webp" width="31%" alt="Регулировка яркости фонарика в Origin Island">
 </p>
 
@@ -121,13 +123,13 @@
 1. Поставь APK с форума или собери его из исходников ([как собрать](docs/DEVELOPMENT.md)).
 2. Включи модуль в Vector и отметь приложения с пометкой «Запрошено этим модулем».
 3. Сделай мягкую перезагрузку: `su -c setprop ctl.restart zygote`. Обычная тоже подойдёт, если root после неё не слетает.
-4. Открой ZeroXWare и включи нужное. Если настройке нужен перезапуск рабочего стола или SystemUI, приложение само предложит его сделать.
+4. Открой приложение «ZeroXWare» и включи нужные функции OriginRE. Если настройке нужен перезапуск рабочего стола или SystemUI, приложение само предложит его сделать.
 
 После обновления модуля сделай мягкую перезагрузку ещё раз: Vector встраивает модуль в процесс только при запуске процесса.
 
 ## Лицензия
 
-GPLv3 с дополнительными условиями: форк должен называться по-своему, не выдавать себя за ZeroXWare и указывать, что основан на нём. Подробно — в [NOTICE.md](NOTICE.md), текст лицензии — в [LICENSE](LICENSE). Значки Flux взяты из OxygenOS 16 и принадлежат OnePlus, под GPL они не подпадают.
+OriginRE распространяется под GPLv3 с дополнительными условиями. Для форка нужны собственное название, пометка об изменениях и указание авторства в форме, приведённой в [NOTICE.md](NOTICE.md). Полный текст GPLv3 — в [LICENSE](LICENSE). Значки Flux взяты из OxygenOS 16 и принадлежат OnePlus, под GPL они не подпадают.
 
 ## Поддержать автора
 

@@ -1,8 +1,10 @@
-# ZeroXWare
+# ZeroXWare::OriginRE
 
 [Русский](README.md) · **English** · [中文](README-CN.md)
 
-A module for the vivo X300 on Chinese OriginOS 7. It brings iOS 26 style glass, a notification center that slides down as a sheet, the genie animation, new icons and new island cards. It also adds what the Chinese firmware lacks: Google services, Circle to Search, Android's own volume panel and power menu.
+**OriginRE** is a module for the vivo X300 running the Chinese version of OriginOS 7. It’s part of the **ZeroXWare** software family.
+
+OriginRE brings iOS 26 style glass, a notification center that slides down as a sheet, the genie animation, new icons and new island cards. It also adds what the Chinese firmware lacks: Google services, Circle to Search, Android's own volume panel and power menu.
 
 Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.zeroxware.cc/threads/20).
 
@@ -13,7 +15,7 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 </p>
 
 <p align="center">
-  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Watch ZeroXWare in action</strong></a> · 31 s · MP4 · 9.3 MB
+  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Watch OriginRE in action</strong></a> · 31 s · MP4 · 9.3 MB
 </p>
 
 <details>
@@ -26,8 +28,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 </p>
 
 <p align="center">
-  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="ZeroXWare home screen">
-  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="Glass settings in ZeroXWare">
+  <img src="docs/media/screenshots/zeroxware-en.webp" width="31%" alt="Main settings screen for OriginRE">
+  <img src="docs/media/screenshots/glass-settings-en.webp" width="31%" alt="Glass settings in OriginRE">
   <img src="docs/media/screenshots/island-flashlight.webp" width="31%" alt="Flashlight brightness in Origin Island">
 </p>
 
@@ -121,13 +123,13 @@ Every feature with all its settings is listed in [docs/MODULES.md](docs/MODULES.
 1. Install the APK from the forum, or build it from source ([build notes](docs/DEVELOPMENT.md), in Russian).
 2. Enable the module in Vector and tick the apps Vector marks as recommended for it.
 3. Do a soft restart: `su -c setprop ctl.restart zygote`. A normal reboot works too, as long as it does not cost you root.
-4. Open ZeroXWare and turn on what you like. If a setting needs the home screen or SystemUI restarted, the app offers to do it.
+4. Open the ZeroXWare app and enable the OriginRE features you want. If a setting needs the home screen or SystemUI restarted, the app offers to do it.
 
 After updating the module, soft restart again: Vector loads the module into a process only when that process starts.
 
 ## License
 
-GPLv3 with additional terms: a fork must go by a name of its own, must not pass itself off as ZeroXWare and must say it is based on it. Details are in [NOTICE.md](NOTICE.md), the license text is in [LICENSE](LICENSE). The Flux icon artwork comes from OxygenOS 16 and belongs to OnePlus; it is not under the GPL.
+OriginRE is licensed under GPLv3 with additional terms. Forks must use their own names, identify themselves as modified versions and keep the attribution specified in [NOTICE.md](NOTICE.md). See [LICENSE](LICENSE) for the full GPLv3 text. The Flux icon artwork comes from OxygenOS 16 and belongs to OnePlus; it is not under the GPL.
 
 ## Support the author
 
