@@ -81,7 +81,6 @@ object IslandVisualizer {
     private val screenListening = AtomicBoolean(false)
     private val hookedTypes = Collections.newSetFromMap(WeakHashMap<Class<*>, Boolean>())
     private val views = WeakHashMap<View, ViewState>()
-    @Volatile private var handles: Handles? = null
     @Volatile private var screenInteractive = true
 
     /** Live-cached user preferences; refreshed whenever any [SETTING]* key changes. */
@@ -113,9 +112,15 @@ object IslandVisualizer {
         val animTime: Field?,
         val animStart: Field?,
         val animEnd: Field?
-    )
+    ) {
+        // A missing method can abort registration midway. Leave vivo in control until every
+        // callback, including onDraw and detach, is installed for this particular class loader.
+        @Volatile var ready = false
 
-    private class ViewState(view: View) : Choreographer.FrameCallback {
+        fun wave(param: MethodHookParam): View? = if (ready) param.thisObject as? View else null
+    }
+
+    private class ViewState(view: View, val handles: Handles) : Choreographer.FrameCallback {
         val ref = WeakReference(view)
         val eq = EqualizerBars(BARS)
         val bands = FloatArray(AudioSpectrum.BANDS)
@@ -329,13 +334,12 @@ object IslandVisualizer {
             animStart = animType?.findField("mStartAnimator"),
             animEnd = animType?.findField("mStopAnimator")
         )
-        handles = h
 
         HookBridge.hookMethod(
             waveType.diagnosticMethod("prepareColors", IntArray::class.java),
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     val colors = param.args[0] as? IntArray ?: return
                     applyColors(view, stateFor(view, h), colors, animate = true)
                 }
@@ -346,7 +350,7 @@ object IslandVisualizer {
             waveType.diagnosticMethod("setColors", IntArray::class.java),
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     val colors = param.args[0] as? IntArray ?: return
                     applyColors(view, stateFor(view, h), colors, animate = true)
                 }
@@ -355,7 +359,7 @@ object IslandVisualizer {
 
         HookBridge.hookMethod(h.startMusicRhythmAnim, object : DiagnosticHook(owner = FEATURE) {
             override fun beforeSafe(param: MethodHookParam) {
-                val view = param.thisObject as? View ?: return
+                val view = h.wave(param) ?: return
                 ensureObservers()
                 val start = param.args[0] as? Boolean ?: false
                 val state = stateFor(view, h)
@@ -375,7 +379,7 @@ object IslandVisualizer {
             waveType.diagnosticMethod("onScreenStatusChanged", Boolean::class.javaPrimitiveType),
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     val screenOff = param.args[0] as? Boolean ?: false
                     val state = stateFor(view, h)
                     state.carScreenOff = screenOff
@@ -390,7 +394,7 @@ object IslandVisualizer {
             waveType.diagnosticMethod("onVisibilityChanged", View::class.java, Int::class.javaPrimitiveType),
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     val state = stateFor(view, h)
                     state.visible = runCatching { h.mWaveVisible.getBoolean(view) }.getOrDefault(param.args[1] == View.VISIBLE)
                     if (!enabled()) return
@@ -403,7 +407,7 @@ object IslandVisualizer {
             waveType.diagnosticMethod("onAttachedToWindow"),
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     ensureObservers()
                     val state = stateFor(view, h)
                     syncFieldsFromView(view, state, h)
@@ -418,7 +422,7 @@ object IslandVisualizer {
             waveType.diagnosticMethod("onDetachedFromWindow"),
             object : DiagnosticHook(owner = FEATURE) {
                 override fun afterSafe(param: MethodHookParam) {
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     val state = views[view] ?: return
                     state.wantPlay = false
                     state.cancelFrame()
@@ -434,7 +438,7 @@ object IslandVisualizer {
             object : DiagnosticHook(owner = FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (!enabled()) return
-                    val view = param.thisObject as? View ?: return
+                    val view = h.wave(param) ?: return
                     val canvas = param.args[0] as? Canvas ?: return
                     val state = stateFor(view, h)
                     if (drawBars(view, state, canvas, h)) {
@@ -447,6 +451,7 @@ object IslandVisualizer {
         if (animType != null && synchronized(hookedTypes) { hookedTypes.add(animType) }) {
             hookWaveAnimator(animType, h)
         }
+        h.ready = true
         HookDiagnostics.event(FEATURE, "REGISTERED", "live visualizer on ${waveType.name}")
     }
 
@@ -455,7 +460,7 @@ object IslandVisualizer {
         if (start != null) {
             HookBridge.hookMethod(start, object : DiagnosticHook(owner = FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
-                    if (enabled() && belongsToWaveView(param.thisObject, h)) {
+                    if (h.ready && enabled() && belongsToWaveView(param.thisObject, h)) {
                         param.result = null
                     }
                 }
@@ -468,7 +473,7 @@ object IslandVisualizer {
             HookBridge.hookMethod(pause, object : DiagnosticHook(owner = FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     val pausing = param.args[0] as? Boolean ?: return
-                    if (!pausing && enabled() && belongsToWaveView(param.thisObject, h)) {
+                    if (!pausing && h.ready && enabled() && belongsToWaveView(param.thisObject, h)) {
                         param.result = null
                     }
                 }
@@ -489,7 +494,7 @@ object IslandVisualizer {
 
     private fun stateFor(view: View, h: Handles): ViewState {
         views[view]?.let { return it }
-        val created = ViewState(view)
+        val created = ViewState(view, h)
         created.eq.configure(cfgLayout, cfgGain, cfgSmooth)
         views[view] = created
         syncFieldsFromView(view, created, h)
@@ -589,13 +594,13 @@ object IslandVisualizer {
     }
 
     private fun onSettingsChanged() {
-        val h = handles ?: return
         val prevFps = cfgFps
         readConfig()
         val on = enabled()
         val fpsChanged = cfgFps != prevFps
         HookDiagnostics.event(FEATURE, "APPLIED", "config on=$on layout=$cfgLayout fps=$cfgFps")
         for ((view, state) in views.toMap()) {
+            val h = state.handles
             state.eq.configure(cfgLayout, cfgGain, cfgSmooth)
             state.invalidateDrawnCache()
             if (on) {
