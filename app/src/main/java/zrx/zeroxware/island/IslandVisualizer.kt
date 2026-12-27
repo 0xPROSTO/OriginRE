@@ -467,25 +467,16 @@ object IslandVisualizer {
         HookDiagnostics.event(FEATURE, "REGISTERED", "live visualizer on ${waveType.name}")
     }
 
+    /**
+     * Only `start()`: vivo's `pause(…)` goes through, or its flag stays up after a car projection
+     * and vivo's wave would never start again. The start it asks for ends here all the same.
+     */
     private fun hookWaveAnimator(animType: Class<*>, h: Handles) {
         val start = runCatching { animType.getDeclaredMethod("start") }.getOrNull()
         if (start != null) {
             HookBridge.hookMethod(start, object : DiagnosticHook(owner = FEATURE) {
                 override fun beforeSafe(param: MethodHookParam) {
                     if (h.ready && enabled() && belongsToWaveView(param.thisObject, h)) {
-                        param.result = null
-                    }
-                }
-            })
-        }
-        val pause = runCatching {
-            animType.getDeclaredMethod("pause", Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
-        }.getOrNull()
-        if (pause != null) {
-            HookBridge.hookMethod(pause, object : DiagnosticHook(owner = FEATURE) {
-                override fun beforeSafe(param: MethodHookParam) {
-                    val pausing = param.args[0] as? Boolean ?: return
-                    if (!pausing && h.ready && enabled() && belongsToWaveView(param.thisObject, h)) {
                         param.result = null
                     }
                 }
