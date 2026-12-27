@@ -131,7 +131,8 @@ internal object GenieStart {
             content?.closeIfOwned()
             return skip("search: no home leash")
         } else null
-        val layer = flight.from?.layer ?: GenieStage.attachLayer(flight.root, flight.bounds, wide, parent) ?: run {
+        val kept = flight.from?.layer?.also { GenieStage.later(0L) { it.toHome(flight.root) } }
+        val layer = kept ?: GenieStage.attachLayer(flight.root, flight.bounds, wide, parent) ?: run {
             content?.closeIfOwned()
             return null
         }

@@ -93,6 +93,8 @@ internal class GenieLayer {
     private val tx = SurfaceControl.Transaction()
     private var width = 0
     private var height = 0
+    /** The layer hangs under a transition's leash ([attach]'s parent), which goes with that transition. */
+    private var onLeash = false
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(8 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val uniforms = HashMap<String, Int>()
 
@@ -191,7 +193,19 @@ internal class GenieLayer {
         val sc = control ?: return false
         val reparent = if (parent != null) tx.reparent(sc, parent) else root.buildReparentTransaction(sc) ?: return false
         reparent.setLayer(sc, Int.MAX_VALUE).apply()
+        onLeash = parent != null
         return true
+    }
+
+    /**
+     * Takes the layer off the leash of the open from search it was drawn for, onto [root], where any
+     * close is drawn: a close goes on from that open and outlives its transition and the leash.
+     */
+    fun toHome(root: AttachedSurfaceControl) {
+        val sc = control?.takeIf { onLeash && it.isValid } ?: return
+        val reparent = root.buildReparentTransaction(sc) ?: return
+        reparent.setLayer(sc, Int.MAX_VALUE).apply()
+        onLeash = false
     }
 
     /** Whether EGL can tag a window surface's buffers Display P3 with the values left as they are. */
