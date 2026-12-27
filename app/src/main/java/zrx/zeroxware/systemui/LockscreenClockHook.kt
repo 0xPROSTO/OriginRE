@@ -60,6 +60,8 @@ object LockscreenClockHook {
         val area = RectF()
         /** Scratch rectangle of [visibleArea]: it runs before every frame of the lock screen. */
         val leaf = RectF()
+        /** The parts of the native clock that have shown ([visibleArea]). */
+        val seen: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
         var enabled = false
         val follow = ViewTreeObserver.OnPreDrawListener {
             follow(this)
@@ -215,6 +217,7 @@ object LockscreenClockHook {
     /**
      * The date fades out before the AOD zoom ends. Keep its layout in the bounds at zero alpha
      * so the clock does not jump to the first digit. Opacity still follows the visible leaves.
+     * A part that has never shown is a spare one of the style: it is left out.
      */
     private fun visibleArea(view: View, alpha: Float, attached: Attached): Float {
         if (view.visibility != View.VISIBLE || view.width == 0 || view.height == 0) return 0f
@@ -226,6 +229,7 @@ object LockscreenClockHook {
             }
             return best
         }
+        if (alpha >= 0.01f) attached.seen += view else if (view !in attached.seen) return 0f
         val rect = attached.leaf
         rect.set(0f, 0f, view.width.toFloat(), view.height.toFloat())
         var zoom = 1f
