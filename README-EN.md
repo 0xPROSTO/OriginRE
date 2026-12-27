@@ -15,7 +15,7 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 </p>
 
 <p align="center">
-  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Watch OriginRE in action</strong></a> · 31 s · MP4 · 9.3 MB
+  <img src="docs/media/previews/zeroxware.webp" width="300" alt="OriginRE in action">
 </p>
 
 <details>
@@ -53,14 +53,18 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - Icons, the dock and the search pill shift as you tilt the phone.
 - Icons jiggle while you edit the home screen, like on iOS. Shake the phone and they fall down.
 
-[▶ Falling icons](docs/media/videos/icon-physics.mp4)
+<p align="center">
+  <img src="docs/media/previews/icon-physics.webp" width="260" alt="Falling icons">
+</p>
 
 ### Opening apps
 
 - Genie: the window pours out of its icon like a funnel and flows back in. The funnel shape and how it reacts to swipe speed are adjustable.
 - Faster or slower open and close animations.
 
-[▶ Genie animation and glass settings](docs/media/videos/genie-and-glass.mp4)
+<p align="center">
+  <img src="docs/media/previews/genie-and-glass.webp" width="260" alt="Genie animation and glass settings">
+</p>
 
 ### Lock screen
 
@@ -69,7 +73,9 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - A lock and a face scan ring around the camera, like on the iPhone.
 - Notifications stay after you unlock, and a long list scrolls up over the clock.
 
-[▶ Anime clock and unlock animation](docs/media/videos/aniclock-and-unlock.mp4)
+<p align="center">
+  <img src="docs/media/previews/aniclock-and-unlock.webp" width="260" alt="Anime clock and unlock animation">
+</p>
 
 ### Shade
 
@@ -78,7 +84,10 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - Control center tiles shift with tilt and fall when you shake the phone.
 - Shade blur strength, and the screen behind it can stay in place instead of zooming out.
 
-[▶ Notification center](docs/media/videos/notification-center.mp4) · [▶ Falling tiles](docs/media/videos/control-center-physics.mp4)
+<p align="center">
+  <img src="docs/media/previews/notification-center.webp" width="260" alt="Notification center">
+  <img src="docs/media/previews/control-center-physics.webp" width="260" alt="Falling tiles">
+</p>
 
 ### Origin Island
 
@@ -87,7 +96,9 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 - Yandex Maps navigation: next turn, lanes and traffic lights.
 - Flashlight brightness, an island when you copy text or when an app notices a screenshot, island height.
 
-[▶ Music player in Origin Island](docs/media/videos/origin-island.mp4)
+<p align="center">
+  <img src="docs/media/previews/origin-island.webp" width="260" alt="Music player in Origin Island">
+</p>
 
 ### Player
 

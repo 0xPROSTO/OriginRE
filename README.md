@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ Смотреть OriginRE в действии</strong></a> · 31 с · MP4 · 9,3 МБ
+  <img src="docs/media/previews/zeroxware.webp" width="300" alt="OriginRE в действии">
 </p>
 
 <details>
@@ -53,14 +53,18 @@
 - Значки, док и кнопка поиска сдвигаются при наклоне телефона.
 - В режиме редактирования значки трясутся, как в iOS. Если встряхнуть телефон, они падают.
 
-[▶ Падение значков](docs/media/videos/icon-physics.mp4)
+<p align="center">
+  <img src="docs/media/previews/icon-physics.webp" width="260" alt="Падение значков">
+</p>
 
 ### Открытие приложений
 
 - Джин: окно вытекает из значка воронкой и затекает обратно. Форма воронки и реакция на силу свайпа настраиваются.
 - Скорость анимаций открытия и закрытия.
 
-[▶ «Джин» и настройки стекла](docs/media/videos/genie-and-glass.mp4)
+<p align="center">
+  <img src="docs/media/previews/genie-and-glass.webp" width="260" alt="«Джин» и настройки стекла">
+</p>
 
 ### Экран блокировки
 
@@ -69,7 +73,9 @@
 - Замок и кольцо скана лица вокруг камеры, как на iPhone.
 - Уведомления не пропадают после разблокировки, длинный список уходит поверх часов.
 
-[▶ Аниме-часы и разблокировка](docs/media/videos/aniclock-and-unlock.mp4)
+<p align="center">
+  <img src="docs/media/previews/aniclock-and-unlock.webp" width="260" alt="Аниме-часы и разблокировка">
+</p>
 
 ### Шторка
 
@@ -78,7 +84,10 @@
 - В пункте управления плитки сдвигаются от наклона и падают при встряхивании.
 - Сила размытия шторки, экран за ней можно не отдалять.
 
-[▶ Центр уведомлений](docs/media/videos/notification-center.mp4) · [▶ Падение плиток](docs/media/videos/control-center-physics.mp4)
+<p align="center">
+  <img src="docs/media/previews/notification-center.webp" width="260" alt="Центр уведомлений">
+  <img src="docs/media/previews/control-center-physics.webp" width="260" alt="Падение плиток">
+</p>
 
 ### Origin Island
 
@@ -87,7 +96,9 @@
 - Навигация Яндекс Карт: манёвр, полосы и светофор.
 - Яркость фонарика, островок при копировании текста и когда приложение замечает скриншот, высота островка.
 
-[▶ Плеер в Origin Island](docs/media/videos/origin-island.mp4)
+<p align="center">
+  <img src="docs/media/previews/origin-island.webp" width="260" alt="Плеер в Origin Island">
+</p>
 
 ### Плеер
 

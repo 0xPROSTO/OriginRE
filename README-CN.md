@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/media/videos/zeroxware.mp4"><strong>▶ 观看 OriginRE 演示</strong></a> · 31 秒 · MP4 · 9.3 MB
+  <img src="docs/media/previews/zeroxware.webp" width="300" alt="OriginRE 演示">
 </p>
 
 <details>
@@ -53,14 +53,18 @@
 - 倾斜手机时，图标、Dock 栏和搜索按钮会跟着移动。
 - 编辑桌面时图标会像 iOS 一样抖动，摇一摇手机图标会掉下来。
 
-[▶ 图标掉落效果](docs/media/videos/icon-physics.mp4)
+<p align="center">
+  <img src="docs/media/previews/icon-physics.webp" width="260" alt="图标掉落效果">
+</p>
 
 ### 打开应用
 
 - 神奇效果：窗口像漏斗一样从图标里流出，关闭时再流回去。漏斗形状和对滑动力度的反应都可以调。
 - 调快或调慢打开和关闭应用的动画。
 
-[▶ 神奇效果动画和玻璃设置](docs/media/videos/genie-and-glass.mp4)
+<p align="center">
+  <img src="docs/media/previews/genie-and-glass.webp" width="260" alt="神奇效果动画和玻璃设置">
+</p>
 
 ### 锁屏
 
@@ -69,7 +73,9 @@
 - 摄像头周围显示锁和面部识别光圈，和 iPhone 一样。
 - 解锁后通知不会消失，通知较多时列表会盖过时钟向上滚动。
 
-[▶ 动漫时钟和解锁动画](docs/media/videos/aniclock-and-unlock.mp4)
+<p align="center">
+  <img src="docs/media/previews/aniclock-and-unlock.webp" width="260" alt="动漫时钟和解锁动画">
+</p>
 
 ### 通知栏
 
@@ -78,7 +84,10 @@
 - 控制中心的磁贴会随倾斜移动，摇一摇会掉下来。
 - 可调通知栏模糊强度，下拉时后面的画面可以不缩小。
 
-[▶ 通知中心](docs/media/videos/notification-center.mp4) · [▶ 磁贴掉落效果](docs/media/videos/control-center-physics.mp4)
+<p align="center">
+  <img src="docs/media/previews/notification-center.webp" width="260" alt="通知中心">
+  <img src="docs/media/previews/control-center-physics.webp" width="260" alt="磁贴掉落效果">
+</p>
 
 ### 原子岛
 
@@ -87,7 +96,9 @@
 - Yandex 地图导航：下一个转弯、车道和红绿灯。
 - 手电筒亮度、复制文字或应用发现截屏时的提示、原子岛高度。
 
-[▶ 原子岛音乐播放器](docs/media/videos/origin-island.mp4)
+<p align="center">
+  <img src="docs/media/previews/origin-island.webp" width="260" alt="原子岛音乐播放器">
+</p>
 
 ### 播放器
 
