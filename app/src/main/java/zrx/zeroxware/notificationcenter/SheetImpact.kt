@@ -27,7 +27,6 @@ internal object SheetImpact {
     private var requested: String? = null
     private var ready: Drawable? = null
     private var remove: (() -> Unit)? = null
-    val playing get() = remove != null
 
     fun prepare() {
         val app = HookDiagnostics.currentApplication() ?: return

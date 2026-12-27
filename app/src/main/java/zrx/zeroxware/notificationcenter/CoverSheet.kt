@@ -134,6 +134,8 @@ internal object CoverSheet {
     private var pulledOpen = false
     private var pullStarted = 0L
     private var impactPending = false
+    /** vivo's panel has been all open under this sheet: only from then on does a lower progress mean it closes ([vivoCloses]). */
+    private var vivoOpened = false
     private var lastFrame = 0L
     private val samples = ArrayDeque<Pair<Long, Float>>()
     /** The finger of a swipe the sheet took from vivo, raw y; NaN when there is none. */
@@ -201,6 +203,9 @@ internal object CoverSheet {
                 }
                 if (phase == Phase.IDLE) {
                     if (value > 0f && SettingCache.on(SETTING)) begin()
+                } else if (value >= VivoPanel.OPEN && !vivoOpened) {
+                    vivoOpened = true
+                    schedule()
                 } else if (changed || phase != Phase.OPEN) {
                     // Open and at rest, the same value again changes nothing.
                     schedule()
@@ -303,6 +308,7 @@ internal object CoverSheet {
         fade.set(whole = false)
         leaving = false
         exitPlayed = false
+        vivoOpened = VivoPanel.progress >= VivoPanel.OPEN
         val density = panel.resources.displayMetrics.density
         if (VivoPanel.switchingSideways()) {
             // Back from the control center: the sheet comes in from the side with vivo's panel, already down.
@@ -543,7 +549,7 @@ internal object CoverSheet {
         // Keep the throw's momentum all the way to contact. A spring would brake before the hit.
         if (impactPending) s = min(1f, s + velocity * dt) else springStep(dt)
         if (target == 0f) {
-            if (vivoCloses()) s = min(s, VivoPanel.progress)
+            if (VivoPanel.progress < VivoPanel.OPEN) s = min(s, VivoPanel.progress)
             fade.goUp(dt, gone = true)
         } else {
             fade.comeIn(dt)
@@ -567,8 +573,8 @@ internal object CoverSheet {
         return gone()
     }
 
-    // A hard throw can land before vivo's opening blur catches up. A real collapse still wins.
-    private fun vivoCloses() = VivoPanel.collapsing() || (VivoPanel.progress < VivoPanel.OPEN && !SheetImpact.playing)
+    /** A hard throw lands before vivo's panel is all open: its progress is on the way up then, no collapse. */
+    private fun vivoCloses() = VivoPanel.collapsing() || (vivoOpened && VivoPanel.progress < VivoPanel.OPEN)
 
     /** One step of a damped spring towards [target]. */
     private fun springStep(dt: Float) {
