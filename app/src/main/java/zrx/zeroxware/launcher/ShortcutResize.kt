@@ -36,7 +36,8 @@ import zrx.zeroxware.core.readable
  *
  * A shortcut already bigger than 1×1 stays a morph icon with the setting off, so it keeps
  * drawing at its size. Names are those of launcher 17.0.0.422 / 424 ([LauncherNames.G422]); 17.0.0.454
- * ([LauncherNames.G454]) moved four of them by a letter (ma, N6, o8, j4 -> pa, O6, p8, k4).
+ * ([LauncherNames.G454]) moved ma, N6, o8, j4 to pa, O6, p8, k4. On 17.0.0.473 only the view
+ * methods moved again (qa, P6, q8), while the presenter still loads pictures through k4.
  */
 internal object ShortcutResize {
     const val SETTING = "zeroxware_shortcut_resize"
@@ -100,7 +101,7 @@ internal object ShortcutResize {
             HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher generation $generation, names known for 17.0.0.422+")
             return
         }
-        fun name(g422: String, g454: String) = LauncherNames.pick(loader, g422, g422, g422, g454)
+        fun name(g422: String, g454: String, g473: String = g454) = LauncherNames.pick(loader, g422, g422, g422, g454, g473)
         fun type(name: String) = HookDiagnostics.findClass(name, false, loader)
         val shortcut = type(SHORTCUT_INFO)
         val model = type(MODEL)
@@ -122,10 +123,10 @@ internal object ShortcutResize {
             setPresenter = itemIcon.diagnosticMethod("setPresenter", viewPresenter),
             attach = item.diagnosticMethod("t4", viewPresenter),
             bind = presenter.getMethod("j3", model, bool),
-            morph = morphIcon.diagnosticMethod(name("ma", "pa"), model, attributes, bool),
-            finish = itemIcon.diagnosticMethod(name("N6", "O6")),
+            morph = morphIcon.diagnosticMethod(name("ma", "pa", "qa"), model, attributes, bool),
+            finish = itemIcon.diagnosticMethod(name("N6", "O6", "P6")),
             attributes = item.diagnosticMethod("U4"),
-            show = itemIcon.diagnosticMethod(name("o8", "p8"), attributes),
+            show = itemIcon.diagnosticMethod(name("o8", "p8", "q8"), attributes),
             container = item.diagnosticMethod("b"),
             itemType = item.diagnosticMethod("getItemType"),
             spanX = item.diagnosticMethod(LauncherNames.spanXGetter(loader)),
