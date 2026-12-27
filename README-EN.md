@@ -16,6 +16,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 
 <p align="center">
   <img src="docs/media/previews/zeroxware.webp" width="300" alt="OriginRE in action">
+  <br>
+  <a href="docs/media/videos/zeroxware.mp4?raw=true">Download in 720p, 60 fps</a> · MP4 · 9.3 MB
 </p>
 
 <details>
@@ -55,6 +57,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 
 <p align="center">
   <img src="docs/media/previews/icon-physics.webp" width="260" alt="Falling icons">
+  <br>
+  <a href="docs/media/videos/icon-physics.mp4?raw=true">Download in 720p, 60 fps</a> · MP4 · 4.3 MB
 </p>
 
 ### Opening apps
@@ -64,6 +68,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 
 <p align="center">
   <img src="docs/media/previews/genie-and-glass.webp" width="260" alt="Genie animation and glass settings">
+  <br>
+  <a href="docs/media/videos/genie-and-glass.mp4?raw=true">Download in 720p, 60 fps</a> · MP4 · 2.4 MB
 </p>
 
 ### Lock screen
@@ -75,6 +81,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 
 <p align="center">
   <img src="docs/media/previews/aniclock-and-unlock.webp" width="260" alt="Anime clock and unlock animation">
+  <br>
+  <a href="docs/media/videos/aniclock-and-unlock.mp4?raw=true">Download in 720p, 60 fps</a> · MP4 · 1.3 MB
 </p>
 
 ### Shade
@@ -87,6 +95,9 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 <p align="center">
   <img src="docs/media/previews/notification-center.webp" width="260" alt="Notification center">
   <img src="docs/media/previews/control-center-physics.webp" width="260" alt="Falling tiles">
+  <br>
+  Notification center: <a href="docs/media/videos/notification-center.mp4?raw=true">download in 720p, 60 fps</a> · MP4 · 2.1 MB<br>
+  Falling tiles: <a href="docs/media/videos/control-center-physics.mp4?raw=true">download in 720p, 60 fps</a> · MP4 · 3.1 MB
 </p>
 
 ### Origin Island
@@ -98,6 +109,8 @@ Builds are posted on the forum: [forum.zeroxware.cc/threads/20](https://forum.ze
 
 <p align="center">
   <img src="docs/media/previews/origin-island.webp" width="260" alt="Music player in Origin Island">
+  <br>
+  <a href="docs/media/videos/origin-island.mp4?raw=true">Download in 720p, 60 fps</a> · MP4 · 1.3 MB
 </p>
 
 ### Player

@@ -16,6 +16,8 @@
 
 <p align="center">
   <img src="docs/media/previews/zeroxware.webp" width="300" alt="OriginRE в действии">
+  <br>
+  <a href="docs/media/videos/zeroxware.mp4?raw=true">Скачать в 720p, 60 к/с</a> · MP4 · 9,3 МБ
 </p>
 
 <details>
@@ -55,6 +57,8 @@
 
 <p align="center">
   <img src="docs/media/previews/icon-physics.webp" width="260" alt="Падение значков">
+  <br>
+  <a href="docs/media/videos/icon-physics.mp4?raw=true">Скачать в 720p, 60 к/с</a> · MP4 · 4,3 МБ
 </p>
 
 ### Открытие приложений
@@ -64,6 +68,8 @@
 
 <p align="center">
   <img src="docs/media/previews/genie-and-glass.webp" width="260" alt="«Джин» и настройки стекла">
+  <br>
+  <a href="docs/media/videos/genie-and-glass.mp4?raw=true">Скачать в 720p, 60 к/с</a> · MP4 · 2,4 МБ
 </p>
 
 ### Экран блокировки
@@ -75,6 +81,8 @@
 
 <p align="center">
   <img src="docs/media/previews/aniclock-and-unlock.webp" width="260" alt="Аниме-часы и разблокировка">
+  <br>
+  <a href="docs/media/videos/aniclock-and-unlock.mp4?raw=true">Скачать в 720p, 60 к/с</a> · MP4 · 1,3 МБ
 </p>
 
 ### Шторка
@@ -87,6 +95,9 @@
 <p align="center">
   <img src="docs/media/previews/notification-center.webp" width="260" alt="Центр уведомлений">
   <img src="docs/media/previews/control-center-physics.webp" width="260" alt="Падение плиток">
+  <br>
+  Центр уведомлений: <a href="docs/media/videos/notification-center.mp4?raw=true">скачать в 720p, 60 к/с</a> · MP4 · 2,1 МБ<br>
+  Падение плиток: <a href="docs/media/videos/control-center-physics.mp4?raw=true">скачать в 720p, 60 к/с</a> · MP4 · 3,1 МБ
 </p>
 
 ### Origin Island
@@ -98,6 +109,8 @@
 
 <p align="center">
   <img src="docs/media/previews/origin-island.webp" width="260" alt="Плеер в Origin Island">
+  <br>
+  <a href="docs/media/videos/origin-island.mp4?raw=true">Скачать в 720p, 60 к/с</a> · MP4 · 1,3 МБ
 </p>
 
 ### Плеер

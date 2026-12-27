@@ -16,6 +16,8 @@
 
 <p align="center">
   <img src="docs/media/previews/zeroxware.webp" width="300" alt="OriginRE 演示">
+  <br>
+  <a href="docs/media/videos/zeroxware.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 9.3 MB
 </p>
 
 <details>
@@ -55,6 +57,8 @@
 
 <p align="center">
   <img src="docs/media/previews/icon-physics.webp" width="260" alt="图标掉落效果">
+  <br>
+  <a href="docs/media/videos/icon-physics.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 4.3 MB
 </p>
 
 ### 打开应用
@@ -64,6 +68,8 @@
 
 <p align="center">
   <img src="docs/media/previews/genie-and-glass.webp" width="260" alt="神奇效果动画和玻璃设置">
+  <br>
+  <a href="docs/media/videos/genie-and-glass.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 2.4 MB
 </p>
 
 ### 锁屏
@@ -75,6 +81,8 @@
 
 <p align="center">
   <img src="docs/media/previews/aniclock-and-unlock.webp" width="260" alt="动漫时钟和解锁动画">
+  <br>
+  <a href="docs/media/videos/aniclock-and-unlock.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 1.3 MB
 </p>
 
 ### 通知栏
@@ -87,6 +95,9 @@
 <p align="center">
   <img src="docs/media/previews/notification-center.webp" width="260" alt="通知中心">
   <img src="docs/media/previews/control-center-physics.webp" width="260" alt="磁贴掉落效果">
+  <br>
+  通知中心: <a href="docs/media/videos/notification-center.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 2.1 MB<br>
+  磁贴掉落效果: <a href="docs/media/videos/control-center-physics.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 3.1 MB
 </p>
 
 ### 原子岛
@@ -98,6 +109,8 @@
 
 <p align="center">
   <img src="docs/media/previews/origin-island.webp" width="260" alt="原子岛音乐播放器">
+  <br>
+  <a href="docs/media/videos/origin-island.mp4?raw=true">下载 720p 60 帧原视频</a> · MP4 · 1.3 MB
 </p>
 
 ### 播放器
