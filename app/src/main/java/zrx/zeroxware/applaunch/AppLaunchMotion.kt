@@ -284,7 +284,10 @@ internal object AppLaunchMotion {
                 val run = GenieStage.runOf(handle) ?: return
                 val drawn = GenieStage.alive(run) && !run.released
                 val recents = fromRecents()
-                if (drawn && !recents) {
+                // With the genie off only opens from search are drawn, and no transition goes on
+                // from them ([hookStarts]): vivo takes the window at once, where it was drawn.
+                val goesOn = SettingCache.on(SETTING)
+                if (drawn && !recents && goesOn) {
                     GenieStage.breakOff(run)
                     return
                 }
@@ -293,15 +296,16 @@ internal object AppLaunchMotion {
                     // genie is (vivo's height and centre run ahead of its width on the way out): a
                     // plain window would pop up around the genie. The card grows out of the genie's rect.
                     state?.let { GenieCard.handBack(run, it) }
-                    if (GenieCard.hooked && run.open && !run.handedOver) {
+                    if (goesOn && GenieCard.hooked && run.open && !run.handedOver) {
                         // The genie stands in for the card, whose spring starts clear too.
                         setAlpha(0f)
                         GenieCard.hold(run)
                         return
                     }
                 }
-                GenieStage.release(run, "recents")
-                GenieStage.post { if (GenieStage.alive(run)) GenieStage.finish(run, why = "recents") }
+                val why = if (recents) "recents" else "broken, genie off"
+                GenieStage.release(run, why)
+                GenieStage.post { if (GenieStage.alive(run)) GenieStage.finish(run, why) }
             }
         })
     }
