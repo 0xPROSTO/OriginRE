@@ -6,7 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Picture
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
@@ -48,15 +48,19 @@ internal object SearchLaunch {
                     "list_view_item" -> if (child("app_title") != null && child("locate") != null) child("icon") else null
                     else -> null
                 } as? ImageView ?: return
-                send(icon)
+                // An icon that cannot be drawn opens without the animation; the others keep theirs.
+                HookDiagnostics.attempt(FEATURE, "send search icon") { send(icon) }
             }
         })
     }
 
     private fun send(view: ImageView) {
         if (!view.isShown || view.drawable == null || view.width !in 1..MAX_SIDE || view.height !in 1..MAX_SIDE) return
-        val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(image))
+        // Through a picture: a software canvas throws on an icon whose bitmap lives on the GPU.
+        val picture = Picture()
+        view.draw(picture.beginRecording(view.width, view.height))
+        picture.endRecording()
+        val image = Bitmap.createBitmap(picture, view.width, view.height, Bitmap.Config.ARGB_8888)
         // Search includes transparent padding on all four sides. Fit the window to the plate.
         val pixels = image.pixels() ?: return
         var left = image.width
