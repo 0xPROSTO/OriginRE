@@ -28,6 +28,9 @@ import zrx.zeroxware.core.HookDiagnostics
  * After [LINGER_MS] of inactivity — or immediately on screen off — the [Visualizer] effect is
  * disabled and released so offload playback and deep sleep resume without overhead.
  *
+ * Music may play with nothing in the mix (on another device, at zero volume) or the capture may not
+ * open at all: after [NO_SOUND_MS] of that [silent] says so, until the first sound.
+ *
  * On OriginOS, requesting `SCALING_MODE_AS_PLAYED` followed by vivo's vendor measurement command
  * `123` and `MEASUREMENT_MODE_NONE` switches the HAL visualizer into linear 16-bit signed PCM
  * (512 contiguous mono samples per 1024-byte capture, ~96 dB dynamic range down to very low volume).
@@ -46,15 +49,20 @@ internal object AudioSpectrum {
     private const val SILENCE_MS = 140L
     private const val LINGER_MS = 3000L
     private const val RETRY_MS = 2000L
+    /** Longer than a gap between tracks. */
+    private const val NO_SOUND_MS = 2500L
+    private const val SILENT_POLL_MS = 150L
     private const val VIVO_PCM16_MODE = 123
     private const val FORMAT_CONFIRM_FRAMES = 3
     private val LN2 = ln(2.0)
 
     private val active = AtomicBoolean(false)
     private val dropNow = AtomicBoolean(false)
-    private val failed = AtomicBoolean(false)
     private val started = AtomicBoolean(false)
     @Volatile private var pollMs = DEFAULT_POLL_MS
+    /** What the last listening found, kept while nobody listens: there is no sound to show. */
+    @Volatile var silent = false
+        private set
     private val wakeLock = ReentrantLock()
     private val wakeSignal = wakeLock.newCondition()
     private val bandsLock = Any()
@@ -84,9 +92,9 @@ internal object AudioSpectrum {
         pollMs = ms.coerceIn(16L, 50L)
     }
 
-    /** Copies the current band powers (bass -> treble) into [out]. False when capture is unavailable. */
+    /** Copies the current band powers (bass -> treble) into [out]. False while [silent]. */
     fun read(out: FloatArray): Boolean {
-        if (failed.get()) return false
+        if (silent) return false
         synchronized(bandsLock) { System.arraycopy(sharedBands, 0, out, 0, BANDS) }
         return true
     }
@@ -113,13 +121,20 @@ internal object AudioSpectrum {
     private fun runLoop() {
         var session: Session? = null
         var lastActiveMs = SystemClock.elapsedRealtime()
+        /** The last sound, or the start of this listening. */
+        var soundMs = lastActiveMs
+        var listening = false
         val scratch = FloatArray(BANDS)
 
         while (true) {
             val now = SystemClock.elapsedRealtime()
             if (active.get()) {
                 lastActiveMs = now
+                if (!listening) soundMs = now
+                listening = true
+                if (now - soundMs > NO_SOUND_MS) silent = true
             } else {
+                listening = false
                 clearBands()
                 val immediate = dropNow.getAndSet(false)
                 val remaining = LINGER_MS - (now - lastActiveMs)
@@ -142,9 +157,8 @@ internal object AudioSpectrum {
 
             if (session == null) {
                 session = open()
-                val isFailed = session == null
-                failed.set(isFailed)
-                if (isFailed) {
+                if (session == null) {
+                    silent = true
                     wakeLock.withLock {
                         if (active.get()) runCatching { wakeSignal.await(RETRY_MS, TimeUnit.MILLISECONDS) }
                     }
@@ -194,6 +208,8 @@ internal object AudioSpectrum {
                     s.analyzer8.analyze(s.samples, scratch)
                 }
                 publishBands(scratch)
+                soundMs = sampleNow
+                silent = false
                 if (!s.loggedLive && s.confirmedPcm16 != null) {
                     s.loggedLive = true
                     var peakBand = 0.0
@@ -213,7 +229,8 @@ internal object AudioSpectrum {
             }
 
             wakeLock.withLock {
-                if (active.get()) runCatching { wakeSignal.await(pollMs, TimeUnit.MILLISECONDS) }
+                val wait = if (silent) SILENT_POLL_MS else pollMs
+                if (active.get()) runCatching { wakeSignal.await(wait, TimeUnit.MILLISECONDS) }
             }
         }
     }
