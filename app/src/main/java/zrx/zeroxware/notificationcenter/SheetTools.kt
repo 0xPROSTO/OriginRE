@@ -1,6 +1,5 @@
 package zrx.zeroxware.notificationcenter
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraManager
@@ -13,7 +12,6 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.animation.OvershootInterpolator
 import java.lang.ref.WeakReference
 import kotlin.math.abs
 import zrx.zeroxware.core.HookDiagnostics
@@ -35,7 +33,6 @@ internal object SheetTools {
     private const val PULL_PX = 150f
     /** vivo's quick fling on its lock screen, px/s. */
     private const val FLING_PX_S = 5000f
-    private const val LIFT_BACK_MS = 380L
     /** A touch this close to a button is on it, dp. */
     private const val PAD_DP = 6f
 
@@ -48,11 +45,12 @@ internal object SheetTools {
     /** Where a pull from a button goes: nowhere yet, the button up, the sheet up, or it is dropped. */
     private enum class Pull { PRESS, LIFT, SHEET, DROPPED }
 
+    private var lift: ToolLift? = null
+
     /** A press on a button: where it went down, null for none. */
     private var from: Pair<Float, Float>? = null
     private var button = Button.LEFT
     private var pull = Pull.PRESS
-    private var lastY = 0f
     private var tracker: VelocityTracker? = null
 
     /** The button waits for the press to become a long one. */
@@ -68,7 +66,6 @@ internal object SheetTools {
         host.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         act(host.context)
     }
-    private var liftAnimator: ValueAnimator? = null
 
     private val main = Handler(Looper.getMainLooper())
     private var torch: Torch? = null
@@ -89,9 +86,7 @@ internal object SheetTools {
 
     /** The sheet is gone: the buttons are back in their places. */
     fun hide() {
-        cancelPress()
-        liftAnimator?.cancel()
-        for (button in Button.values()) button.view?.translationY = 0f
+        dropPull()
         runCatching { torch?.stopListening(torchCallback) }
     }
 
@@ -101,7 +96,12 @@ internal object SheetTools {
         button = buttonAt(event.rawX, event.rawY) ?: return false
         press(window)
         pull = Pull.PRESS
-        lastY = event.rawY
+        if (!startsApp()) {
+            lift = button.view?.let { view ->
+                HookDiagnostics.optional(FEATURE, "quick tool animation") { ToolLift(view, button == Button.LEFT) }
+            }
+            animateTool { down(event) }
+        }
         tracker = VelocityTracker.obtain().also { it.addMovement(event) }
         from = event.rawX to event.rawY
         return true
@@ -116,9 +116,7 @@ internal object SheetTools {
     fun move(window: View, event: MotionEvent): Boolean {
         val (x, y) = from ?: return false
         track(event)
-        val step = event.rawY - lastY
-        lastY = event.rawY
-        if (pull == Pull.LIFT) lift(step)
+        if (pull == Pull.LIFT) animateTool { move(event) }
         if (pull != Pull.PRESS) return true
         val slop = ViewConfiguration.get(window.context).scaledTouchSlop
         val dx = event.rawX - x
@@ -133,7 +131,7 @@ internal object SheetTools {
             CoverSheet.takeUp(event.rawY)
         } else {
             pull = Pull.LIFT
-            lift(dy)
+            animateTool { move(event) }
         }
         return true
     }
@@ -144,8 +142,8 @@ internal object SheetTools {
         track(event)
         tracker?.computeCurrentVelocity(1000)
         val speed = tracker?.yVelocity ?: 0f
-        dropPull()
-        cancelPress()
+        animateTool { finish(event, speed) }
+        clearTouch()
         val pulled = if (event.actionMasked == MotionEvent.ACTION_UP) event.rawY - y else 0f
         if (pull == Pull.SHEET) {
             if (pulled < 0f && (abs(speed) >= FLING_PX_S || -pulled > pullDistance())) {
@@ -154,13 +152,22 @@ internal object SheetTools {
             }
             return false
         }
-        springBack()
         if (pull == Pull.LIFT) release(window, pulled, speed)
         return true
     }
 
-    /** The touch is a button's no more. */
+    /** Stop a lost gesture or an unfinished return before the next down or keyguard handoff. */
     fun dropPull() {
+        clearTouch()
+        val active = lift ?: return
+        lift = null
+        HookDiagnostics.attempt(FEATURE, "reset quick tool") { active.reset() }
+        SheetLock.buttons?.invalidate()
+    }
+
+    private fun clearTouch() {
+        if (from == null) return
+        cancelPress()
         from = null
         tracker?.recycle()
         tracker = null
@@ -199,7 +206,7 @@ internal object SheetTools {
     /**
      * Whether the button starts an app (the camera; vivo's `isStartActivity`): pulled up, the lock
      * screen goes up with the finger and the app comes on a long enough pull. The torch's button
-     * goes up alone ([lift]).
+     * goes up alone ([ToolLift]).
      */
     private fun startsApp(): Boolean =
         runCatching { info()?.let { it.javaClass.getMethod("isStartActivity").invoke(it) as? Boolean } }.getOrNull() ?: true
@@ -207,36 +214,58 @@ internal object SheetTools {
     /** An app button opens its app past this pull, px; the torch's button acts past its half. */
     private fun pullDistance(): Float = KeyguardViews.dimen(PULL) ?: PULL_PX
 
-    /**
-     * The button follows the finger up by [dy] px (this move's step), as vivo's quick tool does
-     * (`QuickToolTouchController.onTouchMove`): up it gets slower the higher it is, never below its
-     * place nor higher than one and a half times its height over the bar's top.
-     */
-    private fun lift(dy: Float) {
-        val view = button.view ?: return
-        liftAnimator?.cancel()
-        var step = dy
-        if (step < 0f) step *= 0.95f / (abs(view.translationY) / 25f + 1f) + 0.05f
-        val room = (view.top - (view.height * 0.2f).toInt()).takeIf { it > 0 } ?: view.top
-        val highest = if (room > 0) -1.5f * room else -3f * view.height
-        view.translationY = (view.translationY + step).coerceIn(highest, 0f)
+    private inline fun animateTool(action: ToolLift.() -> Unit) {
+        val active = lift ?: return
+        try {
+            active.action()
+        } catch (error: Throwable) {
+            lift = null
+            HookDiagnostics.attempt(FEATURE, "reset quick tool") { active.reset() }
+            HookDiagnostics.event(FEATURE, "NOT_APPLIED", "quick tool animation", error)
+        }
         SheetLock.buttons?.invalidate()
     }
 
-    /** The button goes back to its place, close to vivo's spring (damping 0.7, stiffness 650). */
-    private fun springBack() {
-        val view = button.view ?: return
-        val up = view.translationY
-        if (up == 0f) return
-        liftAnimator?.cancel()
-        liftAnimator = ValueAnimator.ofFloat(up, 0f).apply {
-            duration = LIFT_BACK_MS
-            interpolator = OvershootInterpolator(1.1f)
-            addUpdateListener {
-                view.translationY = it.animatedValue as Float
-                SheetLock.buttons?.invalidate()
+    /**
+     * Use vivo's own preview in the full-screen motion container. The hidden keyguard row stays
+     * clipped and stationary. A separate controller has no launch callbacks, so the sheet still
+     * owns actions and never dispatches a touch to keyguard.
+     */
+    private class ToolLift(private val view: View, left: Boolean) {
+        private val type = view.javaClass.classLoader!!.loadClass(
+            "com.vivo.systemuiplugin.keyguard.tools.utils.QuickToolTouchController"
+        )
+        private val event = MotionEvent::class.java
+        private val flag = Boolean::class.javaPrimitiveType!!
+        private val controller = type.getConstructor(view.javaClass, flag).newInstance(view, left)
+        private val start = type.getMethod("onTouchDown", event, Context::class.java, flag)
+        private val drag = type.getMethod("onTouchMove", event)
+        private val release = type.getMethod("onTouchUp", event, Float::class.javaPrimitiveType, flag, flag)
+        private val cancel = type.getMethod("onTouchCancel", event)
+        private val reset = type.getMethod("resetQuickToolAnim")
+
+        fun down(touch: MotionEvent) {
+            start.invoke(controller, touch, view.context, false)
+            val proxy = type.getField("proxy").get(controller)
+            checkNotNull(proxy.javaClass.getMethod("getPreviewView").invoke(proxy)) { "No quick tool preview" }
+            HookDiagnostics.applied(FEATURE, "native quick tool preview")
+        }
+
+        fun move(touch: MotionEvent) {
+            drag.invoke(controller, touch)
+        }
+
+        fun finish(touch: MotionEvent, speed: Float) {
+            if (touch.actionMasked == MotionEvent.ACTION_UP) {
+                // Neither a long-press launch nor a shortcut expanding into an activity.
+                release.invoke(controller, touch, speed, false, false)
+            } else {
+                cancel.invoke(controller, touch)
             }
-            start()
+        }
+
+        fun reset() {
+            reset.invoke(controller)
         }
     }
 
