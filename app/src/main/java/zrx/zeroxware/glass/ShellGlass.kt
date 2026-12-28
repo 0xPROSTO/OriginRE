@@ -63,7 +63,7 @@ internal object ShellGlass {
 
     private fun isShell(view: View, masks: GlassMasks) =
         // The control center's glass keeps vivo's state fills and plain blurs.
-        if (inSystemUi()) view in panes && (!SystemGlass.isShell(view) || !masks.dense && !masks.plain)
+        if (inSystemUi()) view in panes && (!SystemGlass.keepFill(view) || !masks.dense && !masks.plain)
         else inLauncher() && (folderGlass(view) || themeMasks(masks))
 
     /** vivo's glass theme on the home screen: E6E6E6 plain and 262626 in colour dodge, or at night black in darken and BFBFBF. */

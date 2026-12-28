@@ -41,13 +41,6 @@ internal object SheetCards {
     private var lockLook: Method? = null
     private var backgroundType: Method? = null
     private var onSheet = false
-    /**
-     * The cards on this sheet wear the home screen's glass under Like Apple ([ShellGlass.pane]).
-     * Not in the lock screen look: those masks tone the glass by what lies behind it alone, and
-     * the expanded list over the light top of the wallpaper comes out lighter than the stack; the
-     * cards keep vivo's lock screen glass, as on its lock screen.
-     */
-    private var shell = true
     /** The shade's cards (vivo set them up for it), and whether they have the lock screen look now. */
     private val cards = WeakHashMap<View, Boolean>()
 
@@ -67,8 +60,6 @@ internal object SheetCards {
                 override fun beforeSafe(param: MethodHookParam) {
                     val view = param.thisObject as? View ?: param.args[0] as? View ?: return
                     cards[view] = onSheet
-                    // On the sheet the card is the home screen's glass (under Like Apple).
-                    ShellGlass.pane(view, onSheet && shell)
                     if (onSheet) param.result = lockLook?.invoke(null, view, AWAKE)
                 }
             })
@@ -80,17 +71,15 @@ internal object SheetCards {
         }
     }
 
-    fun onSheet(on: Boolean, shellGlass: Boolean = true) {
+    fun onSheet(on: Boolean) {
         if (onSheet == on) return
         onSheet = on
-        if (on) shell = shellGlass
         // Detached cards too: a row out of the list keeps its look and may come back into it.
         for ((card, lock) in cards.entries.toList()) {
             if (lock == on) continue
             HookDiagnostics.attempt(CoverSheet.FEATURE, "card look") {
                 // A card vivo set up for the shade since may have become a heads-up one.
                 if (backgroundType?.invoke(card) != 0) return@attempt
-                ShellGlass.pane(card, on && shell)
                 if (on) lockLook?.invoke(null, card, AWAKE) else shadeLook?.invoke(null, card)
                 cards[card] = on
                 card.invalidate()

@@ -326,9 +326,9 @@ internal object CoverSheet {
         } else {
             settle(1f)
         }
-        SheetCards.onSheet(true, shellGlass = !lockLook)
-        SheetClearAll.onSheet(true)
         SystemGlass.sheet(true)
+        SheetCards.onSheet(true)
+        SheetClearAll.onSheet(true)
         list?.let(::showList)
         SheetBarClock.show(panel, lockLook)
         SheetEdge.start(panel)
@@ -744,9 +744,9 @@ internal object CoverSheet {
         lockLook = false
         SheetClock.reset()
         SheetTitles.release(panel)
+        SystemGlass.sheet(false)
         SheetCards.onSheet(false)
         SheetClearAll.onSheet(false)
-        SystemGlass.sheet(false)
         ControlCenter.release()
     }
 }

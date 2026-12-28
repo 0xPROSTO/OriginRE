@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.view.View
 import kotlin.math.abs
 import zrx.zeroxware.core.HookDiagnostics
+import zrx.zeroxware.core.fieldValue
 
 /**
  * SystemUI's glass from vivo's presets: `setMaterial(style, type)`, whose masks, blur and lens the
@@ -35,6 +36,9 @@ internal object SystemGlass {
     /** The player's glass at the top of the shade's list: shell glass while the cover sheet is on. */
     private val players = weakViews()
 
+    /** Players for which the sheet temporarily uses the media container as the only clip. */
+    private val clippedPlayers = weakViews()
+
     /** Glass views that wait to be attached, for [placeLater]. */
     private val unplaced = weakViews()
 
@@ -44,19 +48,46 @@ internal object SystemGlass {
     var shaping = false
         private set
 
-    fun isShell(view: View) = view in shell
+    /** Only control center controls can use the same material for both a plate and its state fill. */
+    fun keepFill(view: View) = !shaping && view in shell && view !in players
+
+    /**
+     * These backgrounds have their own views. In particular, volume progress and the contents
+     * of keyguard widgets are separate siblings. A notification view can change roles in place:
+     * check its current type each time vivo sets it up, leaving heads-up types 1 and 2 alone.
+     */
+    private fun panel(view: View) {
+        if (!GlassShader.active || view in shell) return
+        val on = when (view.javaClass.name) {
+            CARD -> when (view.fieldValue("mBackgroundType")) {
+                3 -> true
+                0 -> sheetOn
+                else -> false
+            }
+            LOCK_PLAYER, VOLUME_BACKGROUND, QUICK_TOOL, QUICK_PREVIEW, SHELF -> true
+            "android.widget.FrameLayout" -> view.hasId("vivo_keyguard_widget_blur_view")
+            "com.vivo.systemui.statusbar.widget.VivoFadeInView" -> view.hasId("vivo_keyguard_fullshade_collapse")
+            else -> return
+        }
+        ShellGlass.pane(view, on)
+    }
+
+    private fun View.hasId(name: String) = id != View.NO_ID &&
+        runCatching { resources.getResourceEntryName(id) == name }.getOrDefault(false)
 
     /** [view] wears [cardGlass] in place of a preset: its look is made anew, no kept call of it is. */
-    fun wearsCardGlass(view: View) = view in shell && presetStyles.containsKey(view)
+    fun wearsCardGlass(view: View) = ShellGlass.toneless(view) && GlassCalls.ownGlass(view) && presetStyles.containsKey(view)
 
     /** vivo gave [view] masks of its own: no longer the preset's, maybe a state fill ([dense]). */
     fun customized(view: View, dense: Boolean) {
+        panel(view)
         presetStyles.remove(view)
         if (dense) stateFills += view else stateFills -= view
     }
 
     /** vivo gave [view] the preset [style], 0 for none of the framework's looks. */
     fun preset(view: View, style: Int) {
+        panel(view)
         presets += view
         if (style > 0) presetStyles[view] = style else presetStyles.remove(view)
         stateFills -= view
@@ -88,7 +119,9 @@ internal object SystemGlass {
      * attached: the plugin sets glass up before its views are put in place.
      */
     fun placeLater(view: View) {
-        if (!GlassShader.active || view in shell || view.javaClass.name == QS_BACKGROUND || !GlassCalls.ownGlass(view)) return
+        if (!GlassShader.active || view in shell || !GlassCalls.ownGlass(view)) return
+        // Both players sit in MediaContainerView. The keyguard one keeps its glass off the sheet.
+        if (view.javaClass.name == LOCK_PLAYER || view.javaClass.name == QS_BACKGROUND) return
         if (view.isAttachedToWindow) return place(view)
         if (!unplaced.add(view)) return
         onceAttached(view) {
@@ -122,6 +155,7 @@ internal object SystemGlass {
 
     private fun unenroll(view: View) {
         if (!shell.remove(view)) return
+        if (clippedPlayers.remove(view)) view.clipToOutline = true
         ShellGlass.pane(view, false)
         view.post { refresh(view) }
     }
@@ -158,20 +192,42 @@ internal object SystemGlass {
             viewMethod("setMaterial", INT, INT)?.invoke(view, 0, type)
             viewMethod("chooseMaterialBlurIteration", INT)?.invoke(view, 4)
             viewMethod("setMaterialColorGain", FLOAT, FLOAT, FLOAT)?.invoke(view, 0f, 0f, 0.1f)
-            // Never quite without a mask: that would read as a plain blur, which the shell leaves alone.
             viewMethod("setMaterialCustomized", FLOAT, FLOAT, INT, FLOAT, INT, INT, FLOAT, INT, INT, FLOAT, INT, FLOAT, INT)
-                ?.invoke(view, 0.05f, 0f, look.color, look.opacity.coerceAtLeast(0.01f), 0, 0, 0f, 0, 0, 0f, 0, 1f, 0)
+                ?.invoke(view, 0.05f, 0f, look.color, look.opacity, 0, 0, 0f, 0, 0, 0f, 0, 1f, 0)
             viewMethod("setGlassEffectCustomized", FLOAT, FLOAT)?.invoke(view, 100f, 60f)
             // White at 0.56, 4 px wide, its saturation 0.35.
             viewMethod("setGlassEffectInnerStrokeLight", INT, FLOAT, FLOAT, FLOAT, FLOAT, INT, FLOAT)
                 ?.invoke(view, Color.WHITE, 0.56f, 0f, -1f, -1f, 4, 0.35f)
             viewMethod("enableMaterialG2Style", BOOLEAN)?.invoke(view, true)
+            if (view in players) playerCorners(view)
         } catch (e: Throwable) {
             HookDiagnostics.event(TAG, "NOT_APPLIED", "card glass on ${view.javaClass.simpleName}", e)
         } finally {
             shaping = false
         }
         GlassCalls.tune(view)
+    }
+
+    /**
+     * The mix card clips itself to an OriginUI path in addition to MediaContainerView's clip.
+     * Replacing the preset leaves the material's edge outside that path. Use the container's
+     * actual radius for the new material and let the container clip scrolling and swipes.
+     * The small menu buttons are nested one level deeper and keep their own geometry.
+     */
+    private fun playerCorners(view: View) {
+        val mix = view.parent as? View ?: return
+        if (mix.javaClass.name != MIX_CONTAINER) return
+        val media = mix.parent as? View ?: return
+        if (media.javaClass.name != MEDIA_CONTAINER) return
+        val radius = media.fieldValue("cornerRadius") as? Float ?: return
+        if (radius <= 0f) return
+        val setRadius = viewMethod("setMaterialCornerRadius", FLOAT) ?: return
+        setRadius.invoke(view, radius)
+        if (view.clipToOutline) {
+            clippedPlayers += view
+            view.clipToOutline = false
+        }
+        HookDiagnostics.applied(TAG, "sheet player glass radius=$radius")
     }
 
     /** The player off the sheet: its preset again, as vivo set it (the tone goes on top through the hook). */
@@ -191,13 +247,21 @@ internal object SystemGlass {
         val add = viewMethod("setMaterialMaskAdd", INT, FLOAT, INT, INT, FLOAT, INT, INT, FLOAT, INT) ?: return
         val tone = if (style.tone > 0f) Color.WHITE else Color.BLACK
         // The shell glass takes its tone from Like Apple's settings alone.
-        val opacity = if (view in shell) 0f else (0.45f * abs(style.tone)).coerceAtMost(1f)
+        val opacity = if (ShellGlass.toneless(view)) 0f else (0.45f * abs(style.tone)).coerceAtMost(1f)
         runCatching { add.invoke(view, 0, 0f, 0, tone, opacity, 0, 0, 0f, 0) }
             .onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", view.javaClass.name, it) }
     }
 
+    private const val CARD = "com.android.systemui.statusbar.notification.row.NotificationBackgroundView"
+    private const val SHELF = "com.android.systemui.statusbar.notification.shelf.NotificationShelfBackgroundView"
+    private const val LOCK_PLAYER = "com.vivo.musicwidgetmix.view.steep.lockview.LockScreenMusicWidgetV1"
+    private const val VOLUME_BACKGROUND = "com.vivo.systemuiplugin.systemui.volume.VivoVolumeSeekbarBackground"
+    private const val QUICK_TOOL = "com.vivo.systemuiplugin.keyguard.tools.QuickToolBlurView"
+    private const val QUICK_PREVIEW = "com.vivo.systemuiplugin.keyguard.tools.QuickToolExpandPreviewView"
+
     /** The control center's window view, its blurred background (a preset with its masks off), and the shade list's player. */
     private const val QS_CENTER = "com.vivo.systemuiplugin.systemui.vivoqscenter.QSCenterWindowView"
     private const val QS_BACKGROUND = "com.vivo.systemuiplugin.systemui.vivoqscenter.view.VivoQSGradientBlurView"
+    private const val MIX_CONTAINER = "com.vivo.systemuiplugin.systemui.vivoqscenter.view.Vivo4x2MixWidgetContainer"
     private const val MEDIA_CONTAINER = "com.android.systemui.statusbar.notification.stack.MediaContainerView"
 }

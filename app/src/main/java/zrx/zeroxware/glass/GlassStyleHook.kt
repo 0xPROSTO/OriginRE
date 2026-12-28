@@ -193,7 +193,7 @@ internal object GlassStyleHook {
     /** (saturation, masks): the shade's blurred background (VivoDynamicBlurBg), grey blend masks only. */
     private fun fuse(view: View, args: Array<Any?>, style: GlassStyle) {
         val masks = GlassMasks.fusion(args) ?: return
-        if (SystemGlass.isShell(view)) {
+        if (ShellGlass.toneless(view)) {
             val look = style.apple.system
             args[0] = look.saturation * style.saturation
             masks.only(look.color, look.opacity)
