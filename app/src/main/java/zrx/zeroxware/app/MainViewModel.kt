@@ -279,6 +279,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }) { result ->
         result.onSuccess { count ->
             AppLanguage.init(app)
+            (app as ZeroXWareApp).updates.syncSchedule()
             chosenLook = null
             // The app's own look is in the file too.
             val now = initialState()

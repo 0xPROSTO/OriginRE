@@ -11,6 +11,8 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- ADW and Nova style icon packs. -->
@@ -66,6 +68,11 @@
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.NoActionBar"
             tools:ignore="LockedOrientationActivity,DiscouragedApi" />
+
+        <service
+            android:name=".app.UpdateCheckJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
 
         <!-- Settings upkeep after an update or a reboot. -->
         <receiver

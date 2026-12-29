@@ -9,6 +9,8 @@ import zrx.zeroxware.core.LsposedScopeSync
  * as root or restarts other processes.
  */
 class ZeroXWareApp : Application() {
+    internal val updates by lazy { AppUpdates(this) }
+
     override fun onCreate() {
         super.onCreate()
         val context: Application = this

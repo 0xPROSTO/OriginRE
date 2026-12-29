@@ -54,6 +54,7 @@ internal fun HomeScreen(state: UiState, model: MainViewModel, open: (String) -> 
     val list = rememberLazyListState()
     Frame(
         "ZeroXWare", { GlitchTitle("ZeroXWare") }, centred = true, strength = list::under,
+        leading = { UpdateButton { open(Routes.UPDATES) } },
         actions = { IconButton({ open(Routes.APP) }) { Icon(Icons.Rounded.Settings, t("Приложение", "App")) } }
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize(), list, padding, verticalArrangement = Arrangement.spacedBy(ROW_GAP)) {

@@ -62,6 +62,7 @@ internal object Routes {
     const val HOME = "home"
     const val SEARCH = "search"
     const val APP = "app"
+    const val UPDATES = "updates"
     const val HOOKS = "hooks"
     const val ABOUT = "about"
     fun page(id: String, focus: String? = null) = "page:$id" + (focus?.let { "?$it" } ?: "")
@@ -112,6 +113,7 @@ fun ZrxApp(state: UiState, model: MainViewModel) {
                     Routes.HOME -> HomeScreen(state, model, open)
                     Routes.SEARCH -> SearchScreen(state, model, back, open)
                     Routes.APP -> AppScreen(state, model, back, open)
+                    Routes.UPDATES -> UpdatesScreen(back)
                     Routes.HOOKS -> HooksScreen(state, model, back)
                     Routes.ABOUT -> AboutScreen(back)
                     else -> {

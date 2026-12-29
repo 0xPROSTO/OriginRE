@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
     /** Values the hooks or the key calibration screen wrote while the app was in the background. */
     override fun onResume() {
         super.onResume()
+        (application as ZeroXWareApp).updates.syncSchedule()
         runCatching { settings.refreshValues() }
         // A keyboard ticked in Vector meanwhile is restarted now ([LsposedScopeSync.requestMissing]).
         LsposedScopeSync.visible = true

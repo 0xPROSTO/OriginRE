@@ -1,0 +1,194 @@
+package zrx.zeroxware.app
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.os.PersistableBundle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import java.net.URL
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import zrx.zeroxware.BuildConfig
+
+private const val REPOSITORY = "0xPROSTO/OriginRE"
+internal const val PROJECT_URL = "https://github.com/$REPOSITORY"
+private const val LATEST = "https://api.github.com/repos/$REPOSITORY/releases/latest"
+
+internal fun compareRelease(tag: String, installed: String): Int {
+    fun parts(version: String): List<Int> {
+        val fields = version.removePrefix("v").split('.')
+        require(fields.size == 3 && fields.all { it.isNotEmpty() && it.all { c -> c in '0'..'9' } })
+        return fields.map { it.toInt() }
+    }
+    val remote = parts(tag)
+    val local = parts(installed)
+    for (i in remote.indices) {
+        if (remote[i] != local[i]) return remote[i].compareTo(local[i])
+    }
+    return 0
+}
+
+internal enum class CheckInterval(val minutes: Int, val label: Txt) {
+    HALF_HOUR(30, Txt("Каждые 30 минут", "Every 30 minutes")),
+    HOUR(60, Txt("Раз в час", "Every hour")),
+    THREE_HOURS(180, Txt("Раз в 3 часа", "Every 3 hours")),
+    SIX_HOURS(360, Txt("Раз в 6 часов", "Every 6 hours")),
+    TWELVE_HOURS(720, Txt("Раз в 12 часов", "Every 12 hours")),
+    DAY(1440, Txt("Раз в 24 часа", "Every 24 hours")),
+    WEEK(10080, Txt("Раз в неделю", "Every week"));
+
+    val millis get() = TimeUnit.MINUTES.toMillis(minutes.toLong())
+}
+
+private fun fetchRelease(): String {
+    val connection = URL(LATEST).openConnection() as HttpsURLConnection
+    try {
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 12_000
+        connection.setRequestProperty("Accept", "application/vnd.github+json")
+        connection.setRequestProperty("User-Agent", "ZeroXWare-OriginRE/${BuildConfig.VERSION_NAME}")
+        check(connection.responseCode == 200)
+        val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+        check(!json.getBoolean("draft") && !json.getBoolean("prerelease"))
+        val tag = json.getString("tag_name")
+        compareRelease(tag, BuildConfig.VERSION_NAME)
+        return tag.removePrefix("v")
+    } finally {
+        connection.disconnect()
+    }
+}
+
+/** Shared by the foreground UI and the system job. Only the schedule travels in settings backups. */
+internal class AppUpdates(private val app: Context) {
+    private val prefs = app.getSharedPreferences(MainViewModel.PREFS, Context.MODE_PRIVATE)
+    private val cache = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private val scheduler = app.getSystemService(JobScheduler::class.java)!!
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var request: Job? = null
+
+    var latest by mutableStateOf(cache.getString("release", null))
+        private set
+    var lastSuccess by mutableStateOf(cache.getLong("success", 0))
+        private set
+    var failed by mutableStateOf(cache.getBoolean("failed", false))
+        private set
+    var checking by mutableStateOf(false)
+        private set
+    var enabled by mutableStateOf(prefs.getBoolean(AUTO, true))
+        private set
+    var interval by mutableStateOf(savedInterval())
+        private set
+    var scheduleFailed by mutableStateOf(false)
+        private set
+    val comparison get() = latest?.let { compareRelease(it, BuildConfig.VERSION_NAME) }
+
+    fun checkNow(): Job {
+        request?.takeIf { it.isActive }?.let { return it }
+        return scope.launch {
+            checking = true
+            val result = withContext(Dispatchers.IO) { runCatching { fetchRelease() } }
+            failed = result.isFailure
+            result.onSuccess {
+                latest = it
+                lastSuccess = System.currentTimeMillis()
+            }
+            cache.edit {
+                putBoolean("failed", failed)
+                putString("release", latest)
+                putLong("success", lastSuccess)
+            }
+            checking = false
+        }.also { request = it }
+    }
+
+    private fun savedInterval(): CheckInterval {
+        val minutes = prefs.getInt(INTERVAL, CheckInterval.DAY.minutes)
+        return CheckInterval.entries.firstOrNull { it.minutes == minutes } ?: CheckInterval.DAY
+    }
+
+    fun configure(auto: Boolean, frequency: CheckInterval = interval) {
+        prefs.edit {
+            putBoolean(AUTO, auto)
+            putInt(INTERVAL, frequency.minutes)
+        }
+        syncSchedule()
+    }
+
+    /** Reconcile restored settings and catch up if vivo deferred the job while the app was closed. */
+    fun syncSchedule() {
+        enabled = prefs.getBoolean(AUTO, true)
+        interval = savedInterval()
+        if (!enabled) {
+            JOBS.forEach { scheduler.cancel(it) }
+            scheduleFailed = false
+            return
+        }
+        val pending = JOBS.firstNotNullOfOrNull { scheduler.getPendingJob(it) }
+        val sameInterval = pending?.extras?.getInt(INTERVAL) == interval.minutes
+        val missed = sameInterval && pending.extras.getLong("due") <= System.currentTimeMillis()
+        if (!sameInterval || missed) {
+            JOBS.forEach { scheduler.cancel(it) }
+            schedule(JOBS.first())
+        }
+        if (missed || !cache.contains("failed")) checkNow()
+    }
+
+    // Finishing the current job must not remove its successor or undo a change made during the request.
+    fun scheduleAfter(params: JobParameters) {
+        if (enabled && params.extras.getInt(INTERVAL) == interval.minutes) {
+            schedule(JOBS.first { it != params.jobId })
+        }
+    }
+
+    private fun schedule(id: Int) {
+        val job = JobInfo.Builder(id, ComponentName(app, UpdateCheckJob::class.java))
+            .setPersisted(true)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setMinimumLatency(interval.millis)
+            .setExtras(PersistableBundle().apply {
+                putInt(INTERVAL, interval.minutes)
+                putLong("due", System.currentTimeMillis() + interval.millis)
+            })
+            .build()
+        scheduleFailed = runCatching { scheduler.schedule(job) }.getOrNull() != JobScheduler.RESULT_SUCCESS
+    }
+
+    private companion object {
+        const val AUTO = "updates_auto"
+        const val INTERVAL = "updates_interval_minutes"
+        val JOBS = listOf(3101, 3102)
+    }
+}
+
+class UpdateCheckJob : JobService() {
+    private val updates get() = (application as ZeroXWareApp).updates
+    private var waiter: Job? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        if (!updates.enabled) return false
+        waiter = CoroutineScope(Dispatchers.Main).launch {
+            updates.checkNow().join()
+            updates.scheduleAfter(params)
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        waiter?.cancel()
+        return updates.enabled
+    }
+}

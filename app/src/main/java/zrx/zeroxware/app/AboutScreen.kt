@@ -3,6 +3,7 @@ package zrx.zeroxware.app
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,8 +33,9 @@ import zrx.zeroxware.BuildConfig
 
 private const val FORUM_THREAD = "https://forum.zeroxware.cc/threads/20"
 
-private fun Context.openUrl(url: String) {
+internal fun Context.openUrl(url: String) {
     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        .onFailure { Toast.makeText(this, t("Не удалось открыть ссылку", "Could not open link"), Toast.LENGTH_SHORT).show() }
 }
 
 @Composable
@@ -49,15 +51,15 @@ internal fun AboutScreen(onBack: () -> Unit) {
         }
         item { InfoRow(t("Автор", "Author"), "ZeroX", Icons.Rounded.Person, Place(0, 2)) }
         item {
-            InfoRow(t("Источник", "Source"), t("zeroxware.cc или личные сообщения автору в Telegram. Других источников модуля нет",
-                "zeroxware.cc or a direct message to the author on Telegram. The module has no other sources"), Icons.Rounded.Verified, Place(1, 2))
+            InfoRow(t("Источники", "Sources"), t("Релизы на GitHub, zeroxware.cc и личные сообщения автора в Telegram",
+                "GitHub Releases, zeroxware.cc and direct messages from the author on Telegram"), Icons.Rounded.Verified, Place(1, 2))
         }
         item { Spacer(Modifier.height(16.dp)) }
         val links = listOf(
             Triple(t("Тред на форуме", "Forum thread"), "forum.zeroxware.cc", Icons.Rounded.Forum) to FORUM_THREAD,
             Triple("Telegram", "@ProjectEVA02", Icons.AutoMirrored.Rounded.Send) to "https://t.me/ProjectEVA02",
             Triple("GitHub", t("0xPROSTO, исходный код под GPLv3", "0xPROSTO, source code under GPLv3"), Icons.Rounded.Code) to
-                "https://github.com/0xPROSTO"
+                PROJECT_URL
         )
         links.forEachIndexed { i, (texts, url) ->
             item {

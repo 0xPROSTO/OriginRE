@@ -75,6 +75,7 @@ internal fun Frame(
     title: @Composable () -> Unit,
     onBack: (() -> Unit)? = null,
     centred: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     below: (@Composable () -> Unit)? = null,
     strength: () -> Float,
@@ -91,7 +92,8 @@ internal fun Frame(
             Column(Modifier.blurBehind(blur, c.surfaceContainer, strength)) {
                 val colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent)
                 val back: @Composable () -> Unit = {
-                    if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, t("Назад", "Back")) }
+                    if (leading != null) leading()
+                    else if (onBack != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, t("Назад", "Back")) }
                 }
                 if (centred) CenterAlignedTopAppBar(title, navigationIcon = back, actions = actions, colors = colors)
                 else TopAppBar(title, navigationIcon = back, actions = actions, colors = colors)

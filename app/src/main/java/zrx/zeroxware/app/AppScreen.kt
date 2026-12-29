@@ -107,8 +107,12 @@ internal fun AppScreen(state: UiState, model: MainViewModel, onBack: () -> Unit,
         }
         item { Spacer(Modifier.height(16.dp)) }
         item {
+            LinkRow(t("Обновления", "Updates"), t("Ручная проверка и частота автопроверки", "Manual checks and check frequency"),
+                Place(0, 2), trailing = { Chevron() }) { open(Routes.UPDATES) }
+        }
+        item {
             val version = "ZeroXWare ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-            LinkRow(t("О приложении", "About"), version, Place.ALONE, trailing = { Chevron() }) { open(Routes.ABOUT) }
+            LinkRow(t("О приложении", "About"), version, Place(1, 2), trailing = { Chevron() }) { open(Routes.ABOUT) }
         }
     }
 }
