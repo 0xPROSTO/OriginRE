@@ -153,7 +153,7 @@ internal object GlassIconMaterial {
         }
         // IconWindow.updateBuffer uploads the morph picture into the icon layer that SurfaceFlinger flies.
         hook(loader, LauncherNames.iconWindow(loader), LauncherNames.iconWindowUpload(loader), Bitmap::class.java, SurfaceControl::class.java) { param ->
-            if (param.args[3] == true) MorphGlass.uploaded(param.args[0] as? Bitmap, param.args[1] as? SurfaceControl ?: return@hook)
+            if (LauncherNames.isIconUpload(param.args)) MorphGlass.uploaded(param.args[0] as? Bitmap, param.args[1] as? SurfaceControl ?: return@hook)
         }
     }
 
@@ -343,20 +343,22 @@ internal object GlassIconMaterial {
         if (materialMissing) return null
         return runCatching {
             val loader = view.javaClass.classLoader
-            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c", "c9.d"), false, loader)
-            val utils = Class.forName(LauncherNames.pick(loader, "dm.l", "dn.l", "bn.l"), false, loader)
-            val shapes = LauncherNames.pick(loader, "x3.b", "y3.b", "x3.b")
+            val manager = Class.forName(LauncherNames.pick(loader, "c9.c", "d9.c", "c9.d", g493 = "d9.d"), false, loader)
+            val utils = Class.forName(LauncherNames.pick(loader, "dm.l", "dn.l", "bn.l", g493 = "dn.l"), false, loader)
+            val shapes = runCatching { Class.forName(LauncherNames.pick(loader, "x3.b", "y3.b", "x3.b"), false, loader) }.getOrNull()
+            val instance = LauncherNames.pick(loader, "b0", "b0", "b0", g493 = "g0")
+            val radius = LauncherNames.pick(loader, "R", "R", "R", g493 = "U")
             Material(
                 manager.getMethod("n").invoke(null)!!,
                 manager.getMethod(LauncherNames.pick(loader, "C", "D", "D"), View::class.java, FLOAT, RectF::class.java),
                 utils.getMethod("j", View::class.java, BOOLEAN),
                 utils.getMethod("h", View::class.java),
-                runCatching { Class.forName(shapes, false, loader).getMethod("b0").invoke(null) }.getOrNull(),
-                runCatching { Class.forName(shapes, false, loader).getMethod("R", INT, INT, INT, INT) }.getOrNull()
+                runCatching { shapes?.getMethod(instance)?.invoke(null) }.getOrNull(),
+                runCatching { shapes?.getMethod(radius, INT, INT, INT, INT) }.getOrNull()
             )
         }.onSuccess { material = it }.onFailure {
             materialMissing = true
-            HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "MaterialEffectManager / dm.l not found", it)
+            HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher glass material unavailable", it)
         }.getOrNull()
     }
 

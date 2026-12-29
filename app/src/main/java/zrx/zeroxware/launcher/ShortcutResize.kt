@@ -43,15 +43,11 @@ internal object ShortcutResize {
     const val SETTING = "zeroxware_shortcut_resize"
 
     private const val TAG = "ShortcutResize"
-    private const val FACTORY = "bd.g"
     private const val SHORTCUT_INFO = "v3.r"
     private const val VIRTUAL_INFO = "v3.t"
     private const val ITEM_INFO = "v3.m"
     private const val MODEL = "com.bbk.launcher2.launcherCommon.mode.e"
     private const val ATTRIBUTES = "com.bbk.launcher2.launcherCommon.mode.a"
-    private const val PRESENTER = "b4.l"
-    private const val ICON_VIEW = "l8.e"
-    private const val VIEW_PRESENTER = "u7.c"
     private const val ITEM_ICON = "com.bbk.launcher2.icon.ItemIcon"
     private const val MORPH_ICON = "com.bbk.launcher2.icon.morph.MorphItemIcon"
     private const val FOLDER_ICON = "com.bbk.launcher2.folder.OriginFolderIcon"
@@ -101,7 +97,8 @@ internal object ShortcutResize {
             HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "launcher generation $generation, names known for 17.0.0.422+")
             return
         }
-        fun name(g422: String, g454: String, g473: String = g454) = LauncherNames.pick(loader, g422, g422, g422, g454, g473)
+        fun name(g422: String, g454: String = g422, g473: String = g454, g493: String = g473) =
+            LauncherNames.pick(loader, g422, g422, g422, g454, g473, g493)
         fun type(name: String) = HookDiagnostics.findClass(name, false, loader)
         val shortcut = type(SHORTCUT_INFO)
         val model = type(MODEL)
@@ -109,29 +106,29 @@ internal object ShortcutResize {
         val item = type(ITEM_INFO)
         val itemIcon = type(ITEM_ICON)
         val morphIcon = type(MORPH_ICON)
-        val factory = type(FACTORY)
-        val presenter = type(PRESENTER)
-        val viewPresenter = type(VIEW_PRESENTER)
+        val factory = type(name("bd.g", g493 = "cd.g"))
+        val presenter = type(name("b4.l", g493 = "c4.m"))
+        val viewPresenter = type(name("u7.c", g493 = "v7.c"))
         val utils = type(MORPH_UTILS)
         val bool = Boolean::class.javaPrimitiveType!!
         val int = Int::class.javaPrimitiveType!!
         val built = Parts(
             shortcut = shortcut,
             virtual = runCatching { type(VIRTUAL_INFO) }.getOrNull(),
-            presenter = presenter.getDeclaredConstructor(Context::class.java, type(ICON_VIEW)).apply { isAccessible = true },
+            presenter = presenter.getDeclaredConstructor(Context::class.java, type(name("l8.e", g493 = "m8.e"))).apply { isAccessible = true },
             prepare = factory.diagnosticMethod("S", model).apply { isAccessible = true },
             setPresenter = itemIcon.diagnosticMethod("setPresenter", viewPresenter),
-            attach = item.diagnosticMethod("t4", viewPresenter),
-            bind = presenter.getMethod("j3", model, bool),
-            morph = morphIcon.diagnosticMethod(name("ma", "pa", "qa"), model, attributes, bool),
-            finish = itemIcon.diagnosticMethod(name("N6", "O6", "P6")),
-            attributes = item.diagnosticMethod("U4"),
-            show = itemIcon.diagnosticMethod(name("o8", "p8", "q8"), attributes),
-            container = item.diagnosticMethod("b"),
+            attach = item.diagnosticMethod(name("t4", g493 = "o9"), viewPresenter),
+            bind = presenter.getMethod(name("j3", g493 = "h3"), model, bool),
+            morph = morphIcon.diagnosticMethod(name("ma", "pa", "qa", "ta"), model, attributes, bool),
+            finish = itemIcon.diagnosticMethod(name("N6", "O6", "P6", "R6")),
+            attributes = item.diagnosticMethod(name("U4", g493 = "V4")),
+            show = itemIcon.diagnosticMethod(name("o8", "p8", "q8", "s8"), attributes),
+            container = item.diagnosticMethod(name("b", g493 = "a")),
             itemType = item.diagnosticMethod("getItemType"),
             spanX = item.diagnosticMethod(LauncherNames.spanXGetter(loader)),
             spanY = item.diagnosticMethod(LauncherNames.spanYGetter(loader)),
-            render = utils.diagnosticMethod("L", model, String::class.java, String::class.java, int, int, bool, Bitmap::class.java),
+            render = utils.diagnosticMethod(name("L", g493 = "M"), model, String::class.java, String::class.java, int, int, bool, Bitmap::class.java),
         )
         require(built.container.returnType == Long::class.javaPrimitiveType) { "container getter returns ${built.container.returnType}" }
         parts = built
@@ -145,7 +142,7 @@ internal object ShortcutResize {
                 param.result = view
             }
         })
-        val load = presenter.diagnosticMethod(name("j4", "k4"), model, bool, String::class.java, String::class.java, int, int, int, int, int)
+        val load = presenter.diagnosticMethod(name("j4", "k4", g493 = "D4"), model, bool, String::class.java, String::class.java, int, int, int, int, int)
         HookBridge.hookMethod(load, object : DiagnosticHook() {
             override fun beforeSafe(param: MethodHookParam) {
                 val info = param.args[0] ?: return
@@ -164,7 +161,34 @@ internal object ShortcutResize {
                 HookDiagnostics.applied(TAG, "shortcut picture ${spanX}x$spanY $shape")
             }
         })
-        HookDiagnostics.applied(TAG, "shortcut factory $FACTORY.A, morph picture $PRESENTER.${load.name}")
+        HookDiagnostics.applied(TAG, "shortcut factory ${factory.name}.A, morph picture ${presenter.name}.${load.name}")
+        if (LauncherNames.generation(loader) == LauncherNames.G493) {
+            hookMorphPicture(built, morphIcon, model)
+        }
+    }
+
+    /**
+     * 493 can skip the presenter's bitmap loader altogether. MorphItemIcon.Ga passes its third
+     * argument to both the animated and the ordinary workspace bind before vivo sizes the card.
+     * Keep the original shortcut glyph here too, without changing the app's shared drawable.
+     */
+    private fun hookMorphPicture(parts: Parts, morphIcon: Class<*>, model: Class<*>) {
+        val bind = morphIcon.diagnosticMethod(
+            "Ga", Drawable::class.java, model, Drawable::class.java, Int::class.javaPrimitiveType, String::class.java
+        )
+        HookBridge.hookMethod(bind, object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                val info = param.args[1] ?: return
+                if (!parts.shortcut.isInstance(info) || parts.virtual?.isInstance(info) == true) return
+                if (parts.container.invoke(info) != WORKSPACE || parts.itemType.invoke(info) as Int !in TYPES) return
+                if (parts.spanX.invoke(info) == 1 && parts.spanY.invoke(info) == 1) return
+                val view = param.thisObject as? View ?: return
+                val source = picture(parts, info) ?: return
+                val glyph = withoutPlate(source, source.width, source.height) ?: return
+                param.args[2] = BitmapDrawable(view.resources, glyph)
+                HookDiagnostics.applied(TAG, "shortcut glyph on workspace bind")
+            }
+        })
     }
 
     /**

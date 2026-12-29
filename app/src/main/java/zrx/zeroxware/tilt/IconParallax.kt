@@ -61,13 +61,13 @@ internal object IconParallax : TiltShift("IconParallax") {
     /**
      * The animator of folders: its D(launcher, reason, ...) is called as an animation of a folder
      * ends, the reason says which ("OFAM-layerAnimCloseEnd", "OFOCAH-closeFolderEnd", "BLFAC-openFolderAnimEnd").
-     * ob.l on 17.0.0.402, nb.l from 17.0.0.422 on.
+     * ob.l on 17.0.0.402 and 493, nb.l on 422 through 473.
      */
-    private fun folderMarker(loader: ClassLoader) = LauncherNames.pick(loader, "", "ob.l", "nb.l")
+    private fun folderMarker(loader: ClassLoader) = LauncherNames.pick(loader, "", "ob.l", "nb.l", g493 = "ob.l")
     private const val FOLDER_CLOSED = "close"
     private const val DRAG_LAYER = "com.bbk.launcher2.ui.DragLayer"
     /** float (View, int[]) of the DragLayer: the view's place in it by layout alone. */
-    private fun layoutPlace(loader: ClassLoader) = LauncherNames.pick(loader, "", "P1", "S1", "Y1")
+    private fun layoutPlace(loader: ClassLoader) = LauncherNames.pick(loader, "", "P1", "S1", "Y1", g493 = "S1")
     private const val HOME_STATE = "WORKSPACE"
     private const val FOLDER_STATE = "FOLDER"
     /** A closing folder says when it is done; without that word the icons wait this long. */

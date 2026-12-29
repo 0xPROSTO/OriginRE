@@ -380,7 +380,7 @@ internal object AppLaunchMotion {
     }
 
     /**
-     * IconWindow.updateBuffer (`u.f.q(Bitmap, SurfaceControl, String, isIcon, ...)`): the picture
+     * IconWindow.updateBuffer: the picture
      * vivo flies for the icon, glass included ([zrx.zeroxware.glass.GlassIconMaterial] puts it
      * there). Kept as a copy, since vivo recycles its pictures; a software one, which the genie
      * uploads to its own texture.
@@ -390,7 +390,7 @@ internal object AppLaunchMotion {
             val window = HookDiagnostics.findClass(LauncherNames.iconWindow(loader), false, loader)
             HookBridge.hookAllMethods(window, LauncherNames.iconWindowUpload(loader), object : DiagnosticHook() {
                 override fun beforeSafe(param: MethodHookParam) {
-                    if (param.args.size < 4 || param.args[3] != true || !SettingCache.on(SETTING)) return
+                    if (!LauncherNames.isIconUpload(param.args) || !SettingCache.on(SETTING)) return
                     val picture = param.args[0] as? Bitmap ?: return
                     if (picture.isRecycled) return
                     GenieStart.iconPicture(picture.copy(Bitmap.Config.ARGB_8888, false) ?: return)

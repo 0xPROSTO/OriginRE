@@ -131,7 +131,7 @@ object WidgetGlassHook {
     }
 
     /**
-     * q3.a keeps one struct per icon shape (J: morph state -> q3.a$b) whose q0 drawables e, f, g
+     * q3.a keeps one struct per icon shape (J, K on 493) whose q0 drawables e, f, g
      * are the hour, minute and second hands. They get the grey filter before vivo draws a tick, with
      * the keep-filter flag of their base drawable set so their draw does not drop it.
      */
@@ -142,7 +142,11 @@ object WidgetGlassHook {
         val keep = runCatching {
             HookDiagnostics.findClass(KEEP_FILTER_DRAWABLE, false, loader).getDeclaredField("b").apply { isAccessible = true }
         }.getOrNull()?.takeIf { it.type == Boolean::class.javaPrimitiveType }
-        val states = clock.getDeclaredField("J").apply { isAccessible = true }
+        val states = clock.getDeclaredField(LauncherNames.pick(loader, "J", "J", "J", g493 = "K")).apply { isAccessible = true }
+        if (!Map::class.java.isAssignableFrom(states.type)) {
+            HookDiagnostics.event("WidgetGlassHook", "UNSUPPORTED_SIGNATURE", "clock states field is not a map: $states")
+            return
+        }
         val hands: List<Field> = listOf("e", "f", "g").mapNotNull { name ->
             runCatching { struct.getDeclaredField(name).apply { isAccessible = true } }.getOrNull()
         }.filter { Drawable::class.java.isAssignableFrom(it.type) }

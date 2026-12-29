@@ -17,7 +17,7 @@ import zrx.zeroxware.core.diagnosticMethod
  * The app's icon in the corner of a pinned shortcut (a Vector shortcut shows Shell's robot). vivo
  * draws it into the shortcut's icon bitmap (DeformIconSizeStyleManager.createScaleBitmap, x3.b.r,
  * and SquareIcon.La for the small icons of a big folder) when `IEnvironment.T1()` (R1 on
- * 17.0.0.402) says so: the VGC config `launcher_shortcut_bage_show`, true unless the region config
+ * 17.0.0.402, V1 on 17.0.0.493) says so: the VGC config `launcher_shortcut_bage_show`, true unless the region config
  * turns it off. With [SETTING_SHORTCUT_BADGE] it answers false. Both draws check
  * `T1() || item.Y5()` / `w()`: the second half is the mark of a cloned app, which stays. Icons are
  * drawn when they are bound, so a change shows once the launcher restarts.
@@ -46,7 +46,7 @@ internal object HomeDeclutter {
 
     private fun installBadge(loader: ClassLoader) {
         // Before 17.0.0.402 the getter's name is not known: the badge stays.
-        val name = LauncherNames.pick(loader, "", "R1", "T1")
+        val name = LauncherNames.pick(loader, "", "R1", "T1", g493 = "V1")
         if (name.isEmpty()) {
             HookDiagnostics.event(TAG, "UNSUPPORTED_SIGNATURE", "shortcut badge flag: launcher before 17.0.0.402")
             return

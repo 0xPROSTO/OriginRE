@@ -29,7 +29,7 @@ internal object IconBadges {
     fun installShortcuts(loader: ClassLoader) {
         val composer = HookDiagnostics.findClass(LauncherNames.pick(loader, "u1.g", "v1.g", "u1.g"), false, loader, OriginOs7IconHook.FEATURE)
         val shortcut = HookDiagnostics.findClass("com.bbk.launcher2.icon.ShortcutIcon", false, loader, OriginOs7IconHook.FEATURE)
-        HookBridge.hookAllMethods(shortcut, LauncherNames.pick(loader, "w1", "A1", "A1"), object : DiagnosticHook(owner = OriginOs7IconHook.FEATURE) {
+        HookBridge.hookAllMethods(shortcut, LauncherNames.pick(loader, "w1", "A1", "A1", g493 = "B1"), object : DiagnosticHook(owner = OriginOs7IconHook.FEATURE) {
             override fun beforeSafe(param: MethodHookParam) {
                 val info = runCatching { param.thisObject.javaClass.getMethod("getInfo").invoke(param.thisObject) }.getOrNull()
                 owner.set(info?.let(OriginOs7IconHook::component))
