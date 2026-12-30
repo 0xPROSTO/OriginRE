@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Network
 import android.os.PersistableBundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,11 +16,16 @@ import androidx.core.content.edit
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.HttpsURLConnection
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import zrx.zeroxware.BuildConfig
@@ -77,22 +83,33 @@ internal data class UpdatePreferences(val auto: Boolean, val interval: CheckInte
     }
 }
 
-private fun fetchRelease(): String {
-    val connection = URL(LATEST).openConnection() as HttpsURLConnection
+private suspend fun fetchRelease(network: Network?): String = withContext(Dispatchers.IO) {
+    val url = URL(LATEST)
+    val connection = (network?.openConnection(url) ?: url.openConnection()) as HttpsURLConnection
     try {
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 12_000
-        connection.setRequestProperty("Accept", "application/vnd.github+json")
-        connection.setRequestProperty("User-Agent", "ZeroXWare-OriginRE/${BuildConfig.VERSION_NAME}")
-        check(connection.responseCode == 200)
-        val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
-        check(!json.getBoolean("draft") && !json.getBoolean("prerelease"))
-        val tag = json.getString("tag_name")
-        compareRelease(tag, BuildConfig.VERSION_NAME)
-        return tag.removePrefix("v")
+        suspendCancellableCoroutine { continuation ->
+            // JobService stops on the main thread. Interrupt blocking I/O off that thread.
+            continuation.invokeOnCancellation {
+                Dispatchers.IO.dispatch(EmptyCoroutineContext) { runCatching { connection.disconnect() } }
+            }
+            if (continuation.isActive) continuation.resumeWith(runCatching { readRelease(connection) })
+        }
     } finally {
         connection.disconnect()
     }
+}
+
+private fun readRelease(connection: HttpsURLConnection): String {
+    connection.connectTimeout = 10_000
+    connection.readTimeout = 12_000
+    connection.setRequestProperty("Accept", "application/vnd.github+json")
+    connection.setRequestProperty("User-Agent", "ZeroXWare-OriginRE/${BuildConfig.VERSION_NAME}")
+    check(connection.responseCode == 200)
+    val json = connection.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+    check(!json.getBoolean("draft") && !json.getBoolean("prerelease"))
+    val tag = json.getString("tag_name")
+    compareRelease(tag, BuildConfig.VERSION_NAME)
+    return tag.removePrefix("v")
 }
 
 /** Shared by the foreground UI and the system job. Only the schedule travels in settings backups. */
@@ -101,7 +118,8 @@ internal class AppUpdates(private val app: Context) {
     private val cache = app.getSharedPreferences("updates", Context.MODE_PRIVATE)
     private val scheduler = app.getSystemService(JobScheduler::class.java)!!
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var request: Job? = null
+    private var request by mutableStateOf<Job?>(null)
+    private var foreground: Job? = null
 
     var latest by mutableStateOf(cache.getString("release", null))
         private set
@@ -109,8 +127,7 @@ internal class AppUpdates(private val app: Context) {
         private set
     var failed by mutableStateOf(cache.getBoolean("failed", false))
         private set
-    var checking by mutableStateOf(false)
-        private set
+    val checking get() = request != null
     private var settings by mutableStateOf(UpdatePreferences.read(prefs))
     val enabled get() = settings.auto
     val interval get() = settings.interval
@@ -118,11 +135,23 @@ internal class AppUpdates(private val app: Context) {
         private set
     val comparison get() = latest?.let { compareRelease(it, BuildConfig.VERSION_NAME) }
 
-    fun checkNow(): Job {
-        request?.takeIf { it.isActive }?.let { return it }
-        return scope.launch {
-            checking = true
-            val result = withContext(Dispatchers.IO) { runCatching { fetchRelease() } }
+    fun checkNow() {
+        if (foreground?.isActive == true) return
+        foreground = scope.launch { checkRelease(null) }
+    }
+
+    /** A job owns its connection. A manual check can reuse its result or take over after a stop. */
+    suspend fun checkRelease(network: Network?) {
+        while (true) {
+            val current = request ?: break
+            current.join()
+            if (!current.isCancelled && (!failed || network == null)) return
+        }
+        request = coroutineContext.job
+        try {
+            val result = runCatching { fetchRelease(network) }
+            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            if (network != null && !enabled) return
             failed = result.isFailure
             result.onSuccess {
                 latest = it
@@ -133,8 +162,9 @@ internal class AppUpdates(private val app: Context) {
                 putString("release", latest)
                 putLong("success", lastSuccess)
             }
-            checking = false
-        }.also { request = it }
+        } finally {
+            request = null
+        }
     }
 
     fun configure(auto: Boolean, frequency: CheckInterval = interval) {
@@ -188,20 +218,27 @@ internal class AppUpdates(private val app: Context) {
 
 class UpdateCheckJob : JobService() {
     private val updates get() = (application as ZeroXWareApp).updates
-    private var waiter: Job? = null
+    private val running = mutableMapOf<Int, Job>()
 
     override fun onStartJob(params: JobParameters): Boolean {
         if (!updates.enabled) return false
-        waiter = CoroutineScope(Dispatchers.Main).launch {
-            updates.checkNow().join()
-            updates.scheduleAfter(params)
-            jobFinished(params, false)
+        running[params.jobId] = CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val network = params.network
+                if (network != null) {
+                    updates.checkRelease(network)
+                    updates.scheduleAfter(params)
+                }
+                jobFinished(params, network == null && updates.enabled)
+            } finally {
+                if (running[params.jobId] === coroutineContext.job) running.remove(params.jobId)
+            }
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
-        waiter?.cancel()
+        running.remove(params.jobId)?.cancel()
         return updates.enabled
     }
 }
