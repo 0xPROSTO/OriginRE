@@ -42,6 +42,7 @@ internal object IosStatusIcons {
         HookDiagnostics.guarded(FEATURE, "initial VPN state") { restoreVpnSlot(loader) }
         HookDiagnostics.guarded(FEATURE, "VPN icon validation") { initialCapabilities(loader) }
         HookDiagnostics.guarded(FEATURE, "battery") { battery(loader) }
+        HookDiagnostics.guarded(FEATURE, "control center battery") { controlCenterBattery(loader) }
         HookDiagnostics.guarded(FEATURE, "Wi-Fi") { wifi(loader, "$WIFI_BINDER\$updateTask\$1", "run") }
         HookDiagnostics.guarded(FEATURE, "Wi-Fi theme") { wifi(loader, "$WIFI_BINDER\$2", "onThemeChanged") }
         HookDiagnostics.guarded(FEATURE, "mobile") { mobile(loader) }
@@ -159,14 +160,15 @@ internal object IosStatusIcons {
             override fun beforeSafe(param: MethodHookParam) {
                 if (!enabled) return
                 val row = param.thisObject as ViewGroup
-                val names = ids ?: StatusIds(row).also { ids = it }
+                val names = statusIds(row)
                 // vivo measures and places the slots with mIconSpacing. The battery sits outside
                 // this container, so its gap is the row's end padding instead.
                 val gap = (4f * row.resources.displayMetrics.density).roundToInt()
-                if (row.id == names.statusIcons && (row.parent as? View)?.id == names.systemIcons) {
-                    StatusIslandFit.track(row)
+                val bar = row.id == names.statusIcons && (row.parent as? View)?.id == names.systemIcons
+                if (bar) StatusIslandFit.track(row)
+                if (bar || row.id == names.qsLeft || row.id == names.qsRight || row.id == names.qsExtra) {
                     if (spacing.getInt(row) != gap) spacing.setInt(row, gap)
-                    if (row.paddingEnd != gap) row.setPaddingRelative(row.paddingStart, row.paddingTop, gap, row.paddingBottom)
+                    if (bar || row.id == names.qsRight) row.endGap(gap)
                 }
                 var hasWifi = false
                 for (i in 0 until row.childCount) {
@@ -180,6 +182,7 @@ internal object IosStatusIcons {
                     val child = row.getChildAt(i)
                     if (mobile.isInstance(child)) arrangeMobile(child, names, hasWifi, gap)
                 }
+                if (row.id == names.qsLeft) arrangeControlCenter(row, names, hasWifi, gap)
             }
         })
         HookBridge.hookMethod(signal.diagnosticMethod("setLevel", Int::class.javaPrimitiveType,
@@ -217,12 +220,59 @@ internal object IosStatusIcons {
         private fun id(name: String) = res.getIdentifier(name, "id", HookRouter.SYSTEMUI)
         val statusIcons = id("statusIcons")
         val systemIcons = id("system_icons")
+        val qsLeft = id("vivo_split_qs_status_icons_left")
+        val qsRight = id("vivo_split_qs_status_icons_right")
+        val qsExtra = id("split_extra_icons")
+        val qsBattery = id("vivo_split_qs_realbar_battery")
+        val qsContainer = id("vivo_split_qs_status_icons_container")
+        val qsGroups = IntArray(3) { id("mobile_group_${it + 1}") }
+        val combo = id("mobile_combo")
         val type = id("mobile_type")
         val signal = id("mobile_signal")
         val activity = id("inout_container")
     }
 
     private var ids: StatusIds? = null
+    private fun statusIds(view: View) = ids ?: StatusIds(view).also { ids = it }
+
+    private fun View.endGap(gap: Int) {
+        if (paddingEnd != gap) setPaddingRelative(paddingStart, paddingTop, gap, paddingBottom)
+    }
+
+    // Split QS moves the visible mobile views out of the icon row, next to the carrier labels.
+    private fun arrangeControlCenter(row: View, names: StatusIds, hasWifi: Boolean, gap: Int) {
+        var root = row.parent as? ViewGroup ?: return
+        while (root.id != names.qsContainer) root = root.parent as? ViewGroup ?: return
+        for (id in names.qsGroups) {
+            val group = root.findViewById<ViewGroup>(id) ?: continue
+            group.endGap(gap)
+            for (i in 0 until group.childCount) {
+                val child = group.getChildAt(i)
+                if (child.id == names.combo) {
+                    arrangeMobile(child, names, hasWifi, gap)
+                } else if (child is android.widget.TextView || child.javaClass.name == "com.vivo.systemui.statusbar.network.VivoVolteIcon") {
+                    val lp = child.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+                    if (lp.marginStart != gap) {
+                        lp.marginStart = gap
+                        child.layoutParams = lp
+                    }
+                }
+            }
+        }
+    }
+
+    // Let vivo apply the user's normal percentage style instead of forcing an extra text slot.
+    private fun controlCenterBattery(loader: ClassLoader) {
+        val meter = HookDiagnostics.findClass("com.android.systemui.battery.BatteryMeterView", false, loader)
+        val mode = meter.requireField("mShowPercentMode")
+        HookBridge.hookMethod(meter.diagnosticMethod("updateShowPercent"), object : DiagnosticHook() {
+            override fun beforeSafe(param: MethodHookParam) {
+                if (!enabled) return
+                val view = param.thisObject as View
+                if (view.id == statusIds(view).qsBattery) mode.setInt(view, 0)
+            }
+        })
+    }
 
     private fun arrangeMobile(view: View, names: StatusIds, hasWifi: Boolean, gap: Int) {
         val signal = view.findViewById<ImageView>(names.signal) ?: return
