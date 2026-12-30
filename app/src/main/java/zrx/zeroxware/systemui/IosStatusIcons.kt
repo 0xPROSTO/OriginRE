@@ -21,7 +21,6 @@ import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.core.requireField
-import zrx.zeroxware.island.LockIslandHook
 
 /** Keep SystemUI's slots, accessibility descriptions, tint and animations. Only the artwork changes. */
 internal object IosStatusIcons {
@@ -152,7 +151,6 @@ internal object IosStatusIcons {
         val visible = wifi.getMethod("isIconVisible")
         val ignored = container.requireField("mIgnoredSlots")
         val spacing = container.requireField("mIconSpacing")
-        LockIslandHook.onRightEdge = StatusIslandFit::onEdge
         // The small network label normally occupies the top left of the bars. Reserve a separate
         // place for it only when the Wi-Fi slot is absent, before vivo measures the icon group.
         HookBridge.hookMethod(container.diagnosticMethod("onMeasure", Int::class.javaPrimitiveType,
@@ -165,7 +163,6 @@ internal object IosStatusIcons {
                 // this container, so its gap is the row's end padding instead.
                 val gap = (4f * row.resources.displayMetrics.density).roundToInt()
                 val bar = row.id == names.statusIcons && (row.parent as? View)?.id == names.systemIcons
-                if (bar) StatusIslandFit.track(row)
                 if (bar || row.id == names.qsLeft || row.id == names.qsRight || row.id == names.qsExtra) {
                     if (spacing.getInt(row) != gap) spacing.setInt(row, gap)
                     if (bar || row.id == names.qsRight) row.endGap(gap)

@@ -78,7 +78,6 @@ internal object LockIslandHook {
     private var failedUntil = 0L
     private var view: LockIslandView? = null
     private var windowShown = false
-    internal var onRightEdge: ((Float) -> Unit)? = null
 
     private val finishUnlock = Runnable { view?.show(LockIslandView.Mode.HIDDEN) }
 
@@ -261,7 +260,6 @@ internal object LockIslandHook {
                 LockIslandView.Anchor(cutout.exactCenterX(), cutout.bottom - cutout.width() / 2f, 20 * unit, unit)
             } else LockIslandView.Anchor(bounds.width() / 2f, 22 * unit, 20 * unit, unit)
             val island = LockIslandView(application, anchor)
-            island.onRightEdge = { edge -> if (windowShown) onRightEdge?.invoke(edge) }
             island.onHidden = {
                 unlocking = false
                 setWindowShown(false)
@@ -308,7 +306,6 @@ internal object LockIslandHook {
     private fun setWindowShown(shown: Boolean) {
         if (windowShown == shown) return
         windowShown = shown
-        if (!shown) onRightEdge?.invoke(0f)
         view?.visibility = if (shown) View.VISIBLE else View.GONE
     }
 }
