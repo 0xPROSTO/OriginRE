@@ -6,6 +6,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.PersistableBundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,29 @@ internal enum class CheckInterval(val minutes: Int, val label: Txt) {
     val millis get() = TimeUnit.MINUTES.toMillis(minutes.toLong())
 }
 
+internal data class UpdatePreferences(val auto: Boolean, val interval: CheckInterval) {
+    fun save(prefs: SharedPreferences) = prefs.edit {
+        putBoolean(AUTO, auto)
+        putInt(INTERVAL, interval.minutes)
+    }
+
+    companion object {
+        const val AUTO = "updates_auto"
+        const val INTERVAL = "updates_interval_minutes"
+
+        fun read(prefs: SharedPreferences): UpdatePreferences {
+            val values = prefs.all
+            val auto = values[AUTO]
+            val minutes = values[INTERVAL]
+            val interval = CheckInterval.entries.firstOrNull { it.minutes == minutes }
+            // An older import could store arbitrary types. Never opt in on a malformed switch.
+            val settings = UpdatePreferences(auto as? Boolean ?: (auto == null), interval ?: CheckInterval.DAY)
+            if ((auto != null && auto !is Boolean) || (minutes != null && interval == null)) settings.save(prefs)
+            return settings
+        }
+    }
+}
+
 private fun fetchRelease(): String {
     val connection = URL(LATEST).openConnection() as HttpsURLConnection
     try {
@@ -87,10 +111,9 @@ internal class AppUpdates(private val app: Context) {
         private set
     var checking by mutableStateOf(false)
         private set
-    var enabled by mutableStateOf(prefs.getBoolean(AUTO, true))
-        private set
-    var interval by mutableStateOf(savedInterval())
-        private set
+    private var settings by mutableStateOf(UpdatePreferences.read(prefs))
+    val enabled get() = settings.auto
+    val interval get() = settings.interval
     var scheduleFailed by mutableStateOf(false)
         private set
     val comparison get() = latest?.let { compareRelease(it, BuildConfig.VERSION_NAME) }
@@ -114,23 +137,14 @@ internal class AppUpdates(private val app: Context) {
         }.also { request = it }
     }
 
-    private fun savedInterval(): CheckInterval {
-        val minutes = prefs.getInt(INTERVAL, CheckInterval.DAY.minutes)
-        return CheckInterval.entries.firstOrNull { it.minutes == minutes } ?: CheckInterval.DAY
-    }
-
     fun configure(auto: Boolean, frequency: CheckInterval = interval) {
-        prefs.edit {
-            putBoolean(AUTO, auto)
-            putInt(INTERVAL, frequency.minutes)
-        }
+        UpdatePreferences(auto, frequency).save(prefs)
         syncSchedule()
     }
 
     /** Reconcile restored settings and catch up if vivo deferred the job while the app was closed. */
     fun syncSchedule() {
-        enabled = prefs.getBoolean(AUTO, true)
-        interval = savedInterval()
+        settings = UpdatePreferences.read(prefs)
         if (!enabled) {
             JOBS.forEach { scheduler.cancel(it) }
             scheduleFailed = false
@@ -167,8 +181,7 @@ internal class AppUpdates(private val app: Context) {
     }
 
     private companion object {
-        const val AUTO = "updates_auto"
-        const val INTERVAL = "updates_interval_minutes"
+        const val INTERVAL = UpdatePreferences.INTERVAL
         val JOBS = listOf(3101, 3102)
     }
 }

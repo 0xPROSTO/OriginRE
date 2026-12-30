@@ -35,7 +35,12 @@ object SettingsBackup {
         json.put("app", BuildConfig.VERSION_NAME)
         json.put("global", JSONObject(global as Map<*, *>))
         val prefs = JSONObject()
-        preferences.all.forEach { (key, value) ->
+        val updates = UpdatePreferences.read(preferences)
+        val values = preferences.all + mapOf(
+            UpdatePreferences.AUTO to updates.auto,
+            UpdatePreferences.INTERVAL to updates.interval.minutes
+        )
+        values.forEach { (key, value) ->
             val type = when (value) {
                 is Boolean -> "boolean"
                 is Int -> "int"
@@ -60,7 +65,19 @@ object SettingsBackup {
         global.keys().forEach { key ->
             if (ours(key)) values[key] = global.get(key).toString()
         }
-        return Parsed(values, json.optJSONObject("app_prefs"))
+        val prefs = json.optJSONObject("app_prefs")
+        // Validate before applying any global settings. Older backups omit both keys.
+        if (prefs != null) {
+            fun valid(key: String, type: String, accepts: (Any?) -> Boolean): Boolean {
+                if (!prefs.has(key)) return true
+                val entry = prefs.optJSONObject(key) ?: return false
+                return entry.optString("type") == type && accepts(entry.opt("value"))
+            }
+            require(valid(UpdatePreferences.AUTO, "boolean") { it is Boolean } &&
+                valid(UpdatePreferences.INTERVAL, "int") { value -> CheckInterval.entries.any { it.minutes == value } }
+            ) { t("Некорректные настройки проверки обновлений", "Invalid update check settings") }
+        }
+        return Parsed(values, prefs)
     }
 
     /** Root shell lines that set [values]; a value of "null" deletes its key. */
