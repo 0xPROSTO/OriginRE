@@ -120,6 +120,7 @@ internal class AppUpdates(private val app: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var request by mutableStateOf<Job?>(null)
     private var foreground: Job? = null
+    private var catchUp: Job? = null
 
     var latest by mutableStateOf(cache.getString("release", null))
         private set
@@ -141,7 +142,7 @@ internal class AppUpdates(private val app: Context) {
     }
 
     /** A job owns its connection. A manual check can reuse its result or take over after a stop. */
-    suspend fun checkRelease(network: Network?) {
+    private suspend fun checkRelease(network: Network?) {
         while (true) {
             val current = request ?: break
             current.join()
@@ -174,44 +175,81 @@ internal class AppUpdates(private val app: Context) {
 
     /** Reconcile restored settings and catch up if vivo deferred the job while the app was closed. */
     fun syncSchedule() {
+        val previous = settings
         settings = UpdatePreferences.read(prefs)
         if (!enabled) {
+            catchUp?.cancel()
             JOBS.forEach { scheduler.cancel(it) }
+            cache.edit { remove(DUE) }
             scheduleFailed = false
             return
         }
         val pending = JOBS.firstNotNullOfOrNull { scheduler.getPendingJob(it) }
-        val sameInterval = pending?.extras?.getInt(INTERVAL) == interval.minutes
-        val missed = sameInterval && pending.extras.getLong("due") <= System.currentTimeMillis()
-        if (!sameInterval || missed) {
-            JOBS.forEach { scheduler.cancel(it) }
-            schedule(JOBS.first())
+        val now = System.currentTimeMillis()
+        val due = when {
+            pending?.extras?.getInt(INTERVAL) == interval.minutes -> pending.extras.getLong(DUE)
+            pending != null || settings != previous -> now + interval.millis
+            cache.getInt(INTERVAL, 0) == interval.minutes && cache.contains(DUE) -> cache.getLong(DUE, now)
+            lastSuccess > 0 -> lastSuccess + interval.millis
+            else -> now
         }
-        if (missed || !cache.contains("failed")) checkNow()
+        if (pending == null || pending.extras.getInt(INTERVAL) != interval.minutes) {
+            if (pending != null) JOBS.forEach { scheduler.cancel(it) }
+            schedule(JOBS.first(), due)
+        } else if (cache.getLong(DUE, 0) != due) {
+            rememberDue(due)
+        }
+        // Leave the network-constrained job pending even if the foreground attempt fails offline.
+        if (!checking && now >= due && needsCheck(due, now)) {
+            catchUp = scope.launch { checkRelease(null) }
+        }
     }
 
-    // Finishing the current job must not remove its successor or undo a change made during the request.
-    fun scheduleAfter(params: JobParameters) {
-        if (enabled && params.extras.getInt(INTERVAL) == interval.minutes) {
-            schedule(JOBS.first { it != params.jobId })
-        }
+    private fun needsCheck(due: Long, now: Long) = lastSuccess < due || lastSuccess + interval.millis <= now
+
+    private fun current(params: JobParameters): Boolean {
+        val due = params.extras.getLong(DUE)
+        return enabled && params.extras.getInt(INTERVAL) == interval.minutes && cache.getLong(DUE, due) == due
     }
 
-    private fun schedule(id: Int) {
+    /** Return true when the scheduler should retry this job with backoff. */
+    suspend fun runScheduled(params: JobParameters): Boolean {
+        if (!current(params)) return false
+        val due = params.extras.getLong(DUE)
+        val next = if (needsCheck(due, System.currentTimeMillis())) {
+            checkRelease(params.network ?: return true)
+            System.currentTimeMillis() + interval.millis
+        } else {
+            // A foreground request already covered this deadline.
+            lastSuccess + interval.millis
+        }
+        if (!current(params)) return false
+        return !schedule(JOBS.first { it != params.jobId }, next)
+    }
+
+    private fun rememberDue(due: Long) = cache.edit {
+        putInt(INTERVAL, interval.minutes)
+        putLong(DUE, due)
+    }
+
+    private fun schedule(id: Int, due: Long): Boolean {
         val job = JobInfo.Builder(id, ComponentName(app, UpdateCheckJob::class.java))
             .setPersisted(true)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setMinimumLatency(interval.millis)
+            .setMinimumLatency((due - System.currentTimeMillis()).coerceAtLeast(0L))
             .setExtras(PersistableBundle().apply {
                 putInt(INTERVAL, interval.minutes)
-                putLong("due", System.currentTimeMillis() + interval.millis)
+                putLong(DUE, due)
             })
             .build()
         scheduleFailed = runCatching { scheduler.schedule(job) }.getOrNull() != JobScheduler.RESULT_SUCCESS
+        if (!scheduleFailed) rememberDue(due)
+        return !scheduleFailed
     }
 
     private companion object {
         const val INTERVAL = UpdatePreferences.INTERVAL
+        const val DUE = "due"
         val JOBS = listOf(3101, 3102)
     }
 }
@@ -224,12 +262,7 @@ class UpdateCheckJob : JobService() {
         if (!updates.enabled) return false
         running[params.jobId] = CoroutineScope(Dispatchers.Main).launch {
             try {
-                val network = params.network
-                if (network != null) {
-                    updates.checkRelease(network)
-                    updates.scheduleAfter(params)
-                }
-                jobFinished(params, network == null && updates.enabled)
+                jobFinished(params, updates.runScheduled(params))
             } finally {
                 if (running[params.jobId] === coroutineContext.job) running.remove(params.jobId)
             }
