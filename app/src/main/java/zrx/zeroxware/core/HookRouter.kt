@@ -34,6 +34,7 @@ import zrx.zeroxware.systemapps.AboutBannerHook
 import zrx.zeroxware.systemapps.AboutSpecsHook
 import zrx.zeroxware.systemapps.AospInstaller
 import zrx.zeroxware.systemui.AospElementsHook
+import zrx.zeroxware.systemui.IosStatusIcons
 import zrx.zeroxware.systemui.LockListOverlap
 import zrx.zeroxware.systemui.LockscreenClockHook
 import zrx.zeroxware.systemui.LockscreenNotificationsHook
@@ -102,6 +103,7 @@ object HookRouter {
                 guarded("IslandPlayerHook") { IslandPlayerHook.installMixCard() }
                 guarded("SystemNotices") { SystemNotices.installClipboardListener(loader) }
                 guarded("VpnBadge") { VpnBadge.install(loader) }
+                guarded("IosStatusIcons") { IosStatusIcons.install(loader) }
                 guarded("SpecialServices") { SpecialServices.install(loader) }
                 guarded("SoftRebootSlide") { SoftRebootSlide.install() }
             }

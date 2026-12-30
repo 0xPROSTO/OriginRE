@@ -8,6 +8,7 @@ import zrx.zeroxware.notificationcenter.ClearAllButton
 import zrx.zeroxware.notificationcenter.CoverSheet
 import zrx.zeroxware.notificationcenter.SheetList
 import zrx.zeroxware.notificationcenter.SheetLock
+import zrx.zeroxware.systemui.IosStatusIcons
 import zrx.zeroxware.tilt.ShadeParallax
 
 /** The notification shade: the sheet, notifications on glass and their icons. */
@@ -137,6 +138,13 @@ internal object ShadePages {
     val section = Section(Icons.Rounded.Notifications, Page(
         "shade", Txt("Шторка", "Shade"), Txt("Уведомления и пункт управления", "Notifications and control center"),
         groups = listOf(
+            Group(Txt("Строка состояния", "Status bar"), listOf(
+                SwitchOption(
+                    IosStatusIcons.SETTING, Txt("Значки iOS 27", "iOS 27 icons"),
+                    Txt("Сеть, Wi-Fi, батарея и системные значки", "Cellular signal, Wi-Fi, battery and system icons"),
+                    restart = Restart.SYSTEMUI
+                )
+            )),
             Group(Txt("Центр уведомлений", "Notification center"), listOf(
                 PageOption(sheetPage),
                 PageOption(notificationGlassPage),
