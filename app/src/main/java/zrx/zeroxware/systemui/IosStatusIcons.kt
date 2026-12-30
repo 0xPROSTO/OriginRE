@@ -3,7 +3,9 @@ package zrx.zeroxware.systemui
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
-import android.os.Handler
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -37,6 +39,7 @@ internal object IosStatusIcons {
         if (!installed.compareAndSet(false, true)) return
         HookDiagnostics.guarded(FEATURE, "system icons") { systemIcons(loader) }
         HookDiagnostics.guarded(FEATURE, "initial VPN state") { restoreVpnSlot(loader) }
+        HookDiagnostics.guarded(FEATURE, "VPN icon validation") { initialCapabilities(loader) }
         HookDiagnostics.guarded(FEATURE, "battery") { battery(loader) }
         HookDiagnostics.guarded(FEATURE, "Wi-Fi") { wifi(loader, "$WIFI_BINDER\$updateTask\$1", "run") }
         HookDiagnostics.guarded(FEATURE, "Wi-Fi theme") { wifi(loader, "$WIFI_BINDER\$2", "onThemeChanged") }
@@ -44,18 +47,48 @@ internal object IosStatusIcons {
     }
 
     // SecurityController.addCallback doesn't replay a VPN that was already connected when
-    // SystemUI restarted. Ask the policy to re-read it once, after the initial network callbacks.
+    // SystemUI restarted. The policy posts its own refresh to the main thread.
     private fun restoreVpnSlot(loader: ClassLoader) {
         val policy = HookDiagnostics.findClass("$BAR.phone.StatusBarSignalPolicy", false, loader)
         val update = policy.diagnosticMethod("onStateChanged")
-        val handler = policy.requireField("mHandler")
         HookBridge.hookMethod(policy.diagnosticMethod("start"), object : DiagnosticHook() {
             override fun afterSafe(param: MethodHookParam) {
-                if (!enabled || param.throwable != null) return
-                val owner = param.thisObject
-                (handler.get(owner) as Handler).postDelayed({
-                    HookDiagnostics.attempt(FEATURE, "initial VPN state") { update.invoke(owner) }
-                }, 1500L)
+                if (enabled && param.throwable == null) update.invoke(param.thisObject)
+            }
+        })
+    }
+
+    // Android delivers capabilities before link properties. vivo drops that first update because
+    // its per-network record is only created by onLinkPropertiesChanged. Replay the real callback
+    // once the record exists, preserving the warning icon for genuinely unvalidated connections.
+    private fun initialCapabilities(loader: ClassLoader) {
+        val callback = HookDiagnostics.findClass("$BAR.policy.SecurityControllerImpl\$2", false, loader)
+        val available = callback.diagnosticMethod("onAvailable", Network::class.java)
+        val capabilities = callback.diagnosticMethod("onCapabilitiesChanged", Network::class.java, NetworkCapabilities::class.java)
+        val link = callback.diagnosticMethod("onLinkPropertiesChanged", Network::class.java, LinkProperties::class.java)
+        val lost = callback.diagnosticMethod("onLost", Network::class.java)
+        // All four callbacks run on the connectivity thread. Forget the pair before replaying it.
+        val pending = HashMap<Network, NetworkCapabilities?>()
+        HookBridge.hookMethod(lost, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) { pending.remove(param.args[0] as Network) }
+        })
+        HookBridge.hookMethod(link, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val network = param.args[0] as Network
+                val caps = pending.remove(network) ?: return
+                if (param.throwable == null) capabilities.invoke(param.thisObject, network, caps)
+            }
+        })
+        HookBridge.hookMethod(capabilities, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                val network = param.args[0] as Network
+                val caps = param.args[1] as NetworkCapabilities
+                if (network in pending && caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) pending[network] = caps
+            }
+        })
+        HookBridge.hookMethod(available, object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                if (enabled) pending[param.args[0] as Network] = null
             }
         })
     }
