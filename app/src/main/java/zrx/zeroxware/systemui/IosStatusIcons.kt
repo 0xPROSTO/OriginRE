@@ -151,7 +151,7 @@ internal object IosStatusIcons {
         val visible = wifi.getMethod("isIconVisible")
         val ignored = container.requireField("mIgnoredSlots")
         val spacing = container.requireField("mIconSpacing")
-        val keyguard = container.requireField("mIsKeyguardStatusBar")
+        LockIslandHook.onRightEdge = StatusIslandFit::onEdge
         // The small network label normally occupies the top left of the bars. Reserve a separate
         // place for it only when the Wi-Fi slot is absent, before vivo measures the icon group.
         HookBridge.hookMethod(container.diagnosticMethod("onMeasure", Int::class.javaPrimitiveType,
@@ -162,11 +162,9 @@ internal object IosStatusIcons {
                 val names = ids ?: StatusIds(row).also { ids = it }
                 // vivo measures and places the slots with mIconSpacing. The battery sits outside
                 // this container, so its gap is the row's end padding instead.
-                // The lock island is a separate window. vivo only reserves the camera cutout
-                // beneath it, so leave more room for the capsule by tightening the whole row.
-                val compact = keyguard.getBoolean(row) && SettingCache.on(LockIslandHook.SETTING)
-                val gap = ((if (compact) 4f else 6.5f) * row.resources.displayMetrics.density).roundToInt()
+                val gap = (4f * row.resources.displayMetrics.density).roundToInt()
                 if (row.id == names.statusIcons && (row.parent as? View)?.id == names.systemIcons) {
+                    StatusIslandFit.track(row)
                     if (spacing.getInt(row) != gap) spacing.setInt(row, gap)
                     if (row.paddingEnd != gap) row.setPaddingRelative(row.paddingStart, row.paddingTop, gap, row.paddingBottom)
                 }

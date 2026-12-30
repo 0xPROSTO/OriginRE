@@ -39,6 +39,8 @@ internal class LockIslandView(context: Context, private val anchor: Anchor) : Vi
         private set
     /** Called once the capsule has shrunk into the camera. */
     var onHidden: (() -> Unit)? = null
+    /** Screen coordinate of the animated capsule's edge, including spring overshoot. */
+    var onRightEdge: ((Float) -> Unit)? = null
 
     private val u = anchor.unit
     private val restWidth = 112 * u
@@ -184,6 +186,7 @@ internal class LockIslandView(context: Context, private val anchor: Anchor) : Vi
         // The black dot fades only once it is inside the camera's own black, so it never shows grey.
         val alpha = if (mode == Mode.HIDDEN) ((w - anchor.hole * DOT_END) / (anchor.hole * (1 - DOT_END))).coerceIn(0f, 1f) else 1f
         val left = anchor.cx - w / 2
+        onRightEdge?.invoke(left + w)
         // The capsule hangs from the top of the resting one and grows down and sideways.
         val boxTop = if (h < restHeight) anchor.cy - h / 2 else top
         val r = min(w, h) / 2
