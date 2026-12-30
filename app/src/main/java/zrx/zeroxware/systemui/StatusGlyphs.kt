@@ -50,7 +50,11 @@ internal object StatusGlyphs {
         val res = view.resources
         val h = (12 * res.displayMetrics.density).roundToInt()
         val w = (h * 1.29f).roundToInt()
-        view.show(mask(res, "wifi$level", w, h) { canvas, paint ->
+        // Keep the wider gaps either side of Wi-Fi local to the glyph. The other slots, including
+        // the VPN badge, retain the spacing chosen by StatusIconContainer.
+        val inset = (h * .26f).roundToInt()
+        view.show(mask(res, "wifi$level", w + 2 * inset, h) { canvas, paint ->
+            canvas.translate(inset.toFloat(), 0f)
             canvas.scale(w / 189f, h / 147f)
             paint.style = Paint.Style.STROKE
             paint.strokeCap = Paint.Cap.ROUND
@@ -74,6 +78,7 @@ internal object StatusGlyphs {
             "vivo_zen_important_white", "stat_sys_dnd" -> MOON
             "vivo_ringer_silent_white", "stat_sys_ringer_silent" -> SILENT
             "vivo_headset_white" -> HEADPHONES
+            "vivo_permission_location_icon", "vivo_permission_location_icon_portrait", "ic_location" -> ARROW
             "vivo_wifi_hotspot_white", "vivo_stat_sys_hotspot" -> HOTSPOT
             else -> return null
         }
@@ -98,6 +103,8 @@ internal object StatusGlyphs {
         "M1 6.7H3L5.5 9.8H10L6 .9H8.8L16.3 9.8H20C25 9.8 25 14.2 20 14.2H16.3L8.8 23.1H6L10 14.2H5.5L3 17.3H1L2 12Z"
     private const val MOON =
         "M12.4 1C9.6 7.8 16.3 15.3 23 12.2A11 11 0 1 1 12.4 1Z"
+    private const val ARROW =
+        "M20.9 1.1Q23.8 -.1 22.8 2.8L15 21.8Q14 24.2 13 21.7L10 14L2.3 11Q-.2 10 2.2 9Z"
     private const val SILENT =
         "M2 1Q2.8 .2 3.6 1L22.4 20.6Q23.5 21.8 21.9 22.7Q21.3 22.8 20.8 22.3L2 2.8Q1.2 1.9 2 1Z " +
         "M7.9 3.2Q8.9 2.5 10 2.3Q12 -1.9 14 2.3C19.8 3.7 18.6 10.3 19.5 14.8Z " +

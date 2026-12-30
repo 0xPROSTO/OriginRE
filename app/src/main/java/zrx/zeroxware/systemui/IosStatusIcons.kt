@@ -3,12 +3,14 @@ package zrx.zeroxware.systemui
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
+import android.os.Handler
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import de.robv.android.xposed.XC_MethodHook.MethodHookParam
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import zrx.zeroxware.core.DiagnosticHook
 import zrx.zeroxware.core.HookBridge
@@ -28,13 +30,34 @@ internal object IosStatusIcons {
 
     // A restart replaces all the slots together, including those that haven't changed in hours.
     private val enabled by lazy { SettingCache.on(SETTING) }
+    private val installed = AtomicBoolean()
 
     fun install(loader: ClassLoader) {
+        // SystemUI also loads resource-only package contexts with their own class loaders.
+        if (!installed.compareAndSet(false, true)) return
         HookDiagnostics.guarded(FEATURE, "system icons") { systemIcons(loader) }
+        HookDiagnostics.guarded(FEATURE, "initial VPN state") { restoreVpnSlot(loader) }
         HookDiagnostics.guarded(FEATURE, "battery") { battery(loader) }
         HookDiagnostics.guarded(FEATURE, "Wi-Fi") { wifi(loader, "$WIFI_BINDER\$updateTask\$1", "run") }
         HookDiagnostics.guarded(FEATURE, "Wi-Fi theme") { wifi(loader, "$WIFI_BINDER\$2", "onThemeChanged") }
         HookDiagnostics.guarded(FEATURE, "mobile") { mobile(loader) }
+    }
+
+    // SecurityController.addCallback doesn't replay a VPN that was already connected when
+    // SystemUI restarted. Ask the policy to re-read it once, after the initial network callbacks.
+    private fun restoreVpnSlot(loader: ClassLoader) {
+        val policy = HookDiagnostics.findClass("$BAR.phone.StatusBarSignalPolicy", false, loader)
+        val update = policy.diagnosticMethod("onStateChanged")
+        val handler = policy.requireField("mHandler")
+        HookBridge.hookMethod(policy.diagnosticMethod("start"), object : DiagnosticHook() {
+            override fun afterSafe(param: MethodHookParam) {
+                if (!enabled || param.throwable != null) return
+                val owner = param.thisObject
+                (handler.get(owner) as Handler).postDelayed({
+                    HookDiagnostics.attempt(FEATURE, "initial VPN state") { update.invoke(owner) }
+                }, 1500L)
+            }
+        })
     }
 
     private fun systemIcons(loader: ClassLoader) {
