@@ -12,18 +12,39 @@ import android.util.LruCache
 import android.widget.ImageView
 import androidx.core.graphics.PathParser
 import kotlin.math.roundToInt
+import zrx.zeroxware.core.pixels
 
 /** Small white masks, one per size and signal level. Each slot gets its own tintable drawable. */
 internal object StatusGlyphs {
     private val cache = LruCache<String, Bitmap>(48)
 
-    private inline fun mask(res: Resources, name: String, width: Int, height: Int, draw: (Canvas, Paint) -> Unit): Bitmap {
+    fun height(res: Resources) = (12 * res.displayMetrics.density).roundToInt()
+
+    private inline fun mask(res: Resources, name: String, width: Int, height: Int, trim: Boolean = false,
+                            draw: (Canvas, Paint) -> Unit): Bitmap {
         val key = "$name/$width/$height/${res.displayMetrics.densityDpi}"
         cache.get(key)?.let { return it }
         val bitmap = Bitmap.createBitmap(res.displayMetrics, width, height, Bitmap.Config.ARGB_8888)
         draw(Canvas(bitmap), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        cache.put(key, bitmap)
-        return bitmap
+        val result = if (trim) bitmap.trimSides() else bitmap
+        cache.put(key, result)
+        return result
+    }
+
+    // The original square slot leaves invisible side bearings on narrow glyphs such as the alarm.
+    // Trim only the sides, once per cached mask, keeping the drawing's height and baseline.
+    private fun Bitmap.trimSides(): Bitmap {
+        val data = pixels() ?: return this
+        var left = width
+        var right = -1
+        for (i in data.indices) {
+            if (Color.alpha(data[i]) < 64) continue
+            val x = i % width
+            left = minOf(left, x)
+            right = maxOf(right, x)
+        }
+        if (right < left || right - left + 1 == width) return this
+        return Bitmap.createBitmap(this, left, 0, right - left + 1, height)
     }
 
     private fun ImageView.show(bitmap: Bitmap) {
@@ -32,7 +53,7 @@ internal object StatusGlyphs {
 
     fun cell(view: ImageView, bars: Int, row: Int = 0) {
         val res = view.resources
-        val h = (12 * res.displayMetrics.density).roundToInt()
+        val h = height(res)
         val w = (h * 1.49f).roundToInt()
         view.show(mask(res, "cell$row/$bars", w, h) { canvas, paint ->
             canvas.scale(w / 219f, h / 147f)
@@ -48,13 +69,9 @@ internal object StatusGlyphs {
 
     fun wifi(view: ImageView, level: Int) {
         val res = view.resources
-        val h = (12 * res.displayMetrics.density).roundToInt()
+        val h = height(res)
         val w = (h * 1.29f).roundToInt()
-        // Keep the wider gaps either side of Wi-Fi local to the glyph. The other slots, including
-        // the VPN badge, retain the spacing chosen by StatusIconContainer.
-        val inset = (h * .26f).roundToInt()
-        view.show(mask(res, "wifi$level", w + 2 * inset, h) { canvas, paint ->
-            canvas.translate(inset.toFloat(), 0f)
+        view.show(mask(res, "wifi$level", w, h) { canvas, paint ->
             canvas.scale(w / 189f, h / 147f)
             paint.style = Paint.Style.STROKE
             paint.strokeCap = Paint.Cap.ROUND
@@ -85,7 +102,7 @@ internal object StatusGlyphs {
         val w = original.intrinsicWidth
         val h = original.intrinsicHeight
         if (w <= 0 || h <= 0) return null
-        val bitmap = mask(res, name, w, h) { canvas, paint ->
+        val bitmap = mask(res, name, w, h, trim = true) { canvas, paint ->
             val size = minOf(w, h).toFloat()
             canvas.translate((w - size) / 2f, (h - size) / 2f)
             canvas.scale(size / 24f, size / 24f)

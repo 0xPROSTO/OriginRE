@@ -149,6 +149,7 @@ internal object IosStatusIcons {
         val mobile = HookDiagnostics.findClass("$BAR.pipeline.mobile.ui.view.ModernStatusBarMobileView", false, loader)
         val visible = wifi.getMethod("isIconVisible")
         val ignored = container.requireField("mIgnoredSlots")
+        val spacing = container.requireField("mIconSpacing")
         // The small network label normally occupies the top left of the bars. Reserve a separate
         // place for it only when the Wi-Fi slot is absent, before vivo measures the icon group.
         HookBridge.hookMethod(container.diagnosticMethod("onMeasure", Int::class.javaPrimitiveType,
@@ -156,6 +157,14 @@ internal object IosStatusIcons {
             override fun beforeSafe(param: MethodHookParam) {
                 if (!enabled) return
                 val row = param.thisObject as ViewGroup
+                val names = ids ?: StatusIds(row).also { ids = it }
+                // vivo measures and places the slots with mIconSpacing. The battery sits outside
+                // this container, so its gap is the row's end padding instead.
+                val gap = iconGap(row)
+                if (row.id == names.statusIcons && (row.parent as? View)?.id == names.systemIcons) {
+                    if (spacing.getInt(row) != gap) spacing.setInt(row, gap)
+                    if (row.paddingEnd != gap) row.setPaddingRelative(row.paddingStart, row.paddingTop, gap, row.paddingBottom)
+                }
                 var hasWifi = false
                 for (i in 0 until row.childCount) {
                     val child = row.getChildAt(i)
@@ -166,7 +175,7 @@ internal object IosStatusIcons {
                 }
                 for (i in 0 until row.childCount) {
                     val child = row.getChildAt(i)
-                    if (mobile.isInstance(child)) arrangeMobile(child, hasWifi)
+                    if (mobile.isInstance(child)) arrangeMobile(child, names, hasWifi, gap)
                 }
             }
         })
@@ -200,18 +209,21 @@ internal object IosStatusIcons {
         }
     }
 
-    private class MobileIds(view: View) {
+    private class StatusIds(view: View) {
         private val res = view.resources
         private fun id(name: String) = res.getIdentifier(name, "id", HookRouter.SYSTEMUI)
+        val statusIcons = id("statusIcons")
+        val systemIcons = id("system_icons")
         val type = id("mobile_type")
         val signal = id("mobile_signal")
         val activity = id("inout_container")
     }
 
-    private var ids: MobileIds? = null
+    private var ids: StatusIds? = null
 
-    private fun arrangeMobile(view: View, hasWifi: Boolean) {
-        val names = ids ?: MobileIds(view).also { ids = it }
+    private fun iconGap(view: View) = (6.5f * view.resources.displayMetrics.density).roundToInt()
+
+    private fun arrangeMobile(view: View, names: StatusIds, hasWifi: Boolean, gap: Int) {
         val signal = view.findViewById<ImageView>(names.signal) ?: return
         val type = view.findViewById<ImageView>(names.type) ?: return
         val lp = type.layoutParams as? FrameLayout.LayoutParams ?: return
@@ -221,7 +233,7 @@ internal object IosStatusIcons {
         if (height <= 0) return
         val width = if (hasWifi || label == null) 0 else
             (height * .81f * label.intrinsicWidth / label.intrinsicHeight.coerceAtLeast(1)).roundToInt()
-        val margin = if (width == 0) 0 else art.intrinsicWidth + (height * .42f).roundToInt()
+        val margin = if (width == 0) 0 else art.intrinsicWidth + gap
         if (lp.width != width || lp.marginStart != margin || lp.height != height) {
             lp.width = width
             lp.height = height
@@ -259,7 +271,7 @@ internal object IosStatusIcons {
                 if (!enabled) return
                 val view = param.thisObject as View
                 val params = param.result as? ViewGroup.LayoutParams ?: return
-                params.width = (25.5f * view.resources.displayMetrics.density).roundToInt()
+                params.width = StatusBattery.widthForHeight(StatusGlyphs.height(view.resources))
             }
         })
     }

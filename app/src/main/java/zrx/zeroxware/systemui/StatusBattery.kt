@@ -7,9 +7,12 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
 import androidx.core.graphics.PathParser
+import kotlin.math.roundToInt
 
 /** Horizontal meter. All coordinates share a 310 × 147 grid with a 283-unit body. */
 internal object StatusBattery {
+    fun widthForHeight(height: Int) = (height * 310f / 147f).roundToInt()
+
     private val body = PathParser.createPathFromPathData(
         "M54 0H229C266 0 283 17 283 54V93C283 130 266 147 229 147H54C17 147 0 130 0 93V54C0 17 17 0 54 0Z"
     )
