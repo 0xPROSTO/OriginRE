@@ -241,13 +241,21 @@ internal object ShortcutResize {
             val pixels = IntArray(width * height)
             bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
             val plate = plateColour(pixels, width, height) ?: return@attempt bitmap
+            var originalAlpha = 0L
+            var remainingAlpha = 0L
             for (i in pixels.indices) {
                 val c = pixels[i]
                 val alpha = c ushr 24
                 if (alpha == 0) continue
                 val keep = ((distance(c, plate) - KEY_LOW) / (KEY_HIGH - KEY_LOW)).coerceIn(0f, 1f)
-                pixels[i] = ((alpha * keep).toInt() shl 24) or (c and 0xFFFFFF)
+                val retained = (alpha * keep).toInt()
+                originalAlpha += alpha
+                remainingAlpha += retained
+                pixels[i] = (retained shl 24) or (c and 0xFFFFFF)
             }
+            // A solid glyph touching the sample lines can itself look like a plate.
+            // Keep the scaled original if only antialiasing noise would survive.
+            if (remainingAlpha * 100 < originalAlpha) return@attempt bitmap
             bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
             bitmap
         }
@@ -293,13 +301,18 @@ internal object ShortcutResize {
             .onFailure { HookDiagnostics.event(TAG, "CALLBACK_ERROR", "getOriginIconDrawable", it) }
             .getOrNull() ?: return null
         (drawable as? BitmapDrawable)?.bitmap?.takeIf { !it.isRecycled }?.let { return it }
-        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: return null
-        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: return null
-        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
-            val bounds = drawable.copyBounds()
-            drawable.setBounds(0, 0, width, height)
-            drawable.draw(Canvas(bitmap))
-            drawable.bounds = bounds
+        return HookDiagnostics.attempt(TAG, "render shortcut drawable") {
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: return@attempt null
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: return@attempt null
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val bounds = drawable.copyBounds()
+                try {
+                    drawable.setBounds(0, 0, width, height)
+                    drawable.draw(Canvas(bitmap))
+                } finally {
+                    drawable.bounds = bounds
+                }
+            }
         }
     }
 }
