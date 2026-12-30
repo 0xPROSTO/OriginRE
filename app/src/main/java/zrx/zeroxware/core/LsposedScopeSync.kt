@@ -69,7 +69,7 @@ object LsposedScopeSync {
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { requestMissing() }
 
-    /** Whether the app's screen is up: only then is Vector's command line asked, see [viaCli]. */
+    /** Only the foreground app may use the CLI or restart newly granted processes. */
     @Volatile var visible = false
 
     @Synchronized fun start(app: Context) {
@@ -215,7 +215,9 @@ object LsposedScopeSync {
      * read the whole scope would look new.
      */
     private fun restartGranted(app: Context, granted: List<String>) {
-        if (granted.isEmpty()) return
+        // A scheduled update can start the process and bind Vector while the keyboard is in use.
+        // Keep KNOWN untouched until onResume requests the scope again.
+        if (!visible || granted.isEmpty()) return
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val known = prefs.getStringSet(KNOWN, null)
         prefs.edit { putStringSet(KNOWN, granted.toSet()) }
