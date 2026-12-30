@@ -21,6 +21,7 @@ import zrx.zeroxware.core.HookRouter
 import zrx.zeroxware.core.SettingCache
 import zrx.zeroxware.core.diagnosticMethod
 import zrx.zeroxware.core.requireField
+import zrx.zeroxware.island.LockIslandHook
 
 /** Keep SystemUI's slots, accessibility descriptions, tint and animations. Only the artwork changes. */
 internal object IosStatusIcons {
@@ -150,6 +151,7 @@ internal object IosStatusIcons {
         val visible = wifi.getMethod("isIconVisible")
         val ignored = container.requireField("mIgnoredSlots")
         val spacing = container.requireField("mIconSpacing")
+        val keyguard = container.requireField("mIsKeyguardStatusBar")
         // The small network label normally occupies the top left of the bars. Reserve a separate
         // place for it only when the Wi-Fi slot is absent, before vivo measures the icon group.
         HookBridge.hookMethod(container.diagnosticMethod("onMeasure", Int::class.javaPrimitiveType,
@@ -160,7 +162,10 @@ internal object IosStatusIcons {
                 val names = ids ?: StatusIds(row).also { ids = it }
                 // vivo measures and places the slots with mIconSpacing. The battery sits outside
                 // this container, so its gap is the row's end padding instead.
-                val gap = iconGap(row)
+                // The lock island is a separate window. vivo only reserves the camera cutout
+                // beneath it, so leave more room for the capsule by tightening the whole row.
+                val compact = keyguard.getBoolean(row) && SettingCache.on(LockIslandHook.SETTING)
+                val gap = ((if (compact) 4f else 6.5f) * row.resources.displayMetrics.density).roundToInt()
                 if (row.id == names.statusIcons && (row.parent as? View)?.id == names.systemIcons) {
                     if (spacing.getInt(row) != gap) spacing.setInt(row, gap)
                     if (row.paddingEnd != gap) row.setPaddingRelative(row.paddingStart, row.paddingTop, gap, row.paddingBottom)
@@ -220,8 +225,6 @@ internal object IosStatusIcons {
     }
 
     private var ids: StatusIds? = null
-
-    private fun iconGap(view: View) = (6.5f * view.resources.displayMetrics.density).roundToInt()
 
     private fun arrangeMobile(view: View, names: StatusIds, hasWifi: Boolean, gap: Int) {
         val signal = view.findViewById<ImageView>(names.signal) ?: return
